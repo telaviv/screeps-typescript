@@ -4,10 +4,22 @@ global.mocha = require('mocha')
 global.chai = require('chai')
 global.sinon = require('sinon')
 global.chai.use(require('sinon-chai'))
-global.Memory = {}
+global.Memory = { rooms: {}, creeps: {} }
 
 // Override ts-node compiler options
 process.env.TS_NODE_PROJECT = 'tsconfig.test.json'
+// Load every project file so global types declared in one module are visible in all tests
+process.env.TS_NODE_FILES = 'true'
+
+// Some modules read Game as they load. Tests replace this with their own mock.
+global.Game = {
+    time: 1,
+    cpu: { limit: 100, getUsed: () => 0 },
+    rooms: {},
+    creeps: {},
+    spawns: {},
+    structures: {},
+}
 
 function setupGlobals(globalObject) {
     globalObject._ = _
