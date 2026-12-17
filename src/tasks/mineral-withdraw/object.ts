@@ -87,6 +87,8 @@ export class MineralWithdrawObject {
 
     @mprofile('MineralWithdrawObject:get')
     public static get(id: Id<MineralWithdrawable>, mineralId: Id<Mineral>): MineralWithdrawObject {
+        // Must run before the lookup, or an object cached on an earlier tick is returned forever
+        MineralWithdrawObject.ensureCache()
         if (OBJECT_CACHE.has(id)) {
             return OBJECT_CACHE.get(id) as MineralWithdrawObject
         }

@@ -9,6 +9,12 @@ import { isMineralWithdrawTask } from './utils'
 import { moveToRoom, moveWithinRoom } from 'utils/travel'
 import { wrap } from 'utils/profiling'
 
+/**
+ * Minerals are collected only once the container is nearly full, so workers leave with full loads
+ * and spend most of their time on energy. The remaining space lets harvesting go on meanwhile.
+ */
+const MIN_MINERALS_TO_COLLECT = 1500
+
 export const addMineralWithdrawTask = wrap((creep: ResourceCreep): MineralWithdrawTask | null => {
     const home = getHome(creep)
     if (!home) {
@@ -38,8 +44,9 @@ export const addMineralWithdrawTask = wrap((creep: ResourceCreep): MineralWithdr
         return null
     }
 
-    // Don't create task if container has less than 250 minerals
-    if (withdrawObject.resourcesAvailable(mineralType) < 250) {
+    // Once the mineral has run out the container will not fill up any further, so take what is left
+    const minimum = mineralManager.mineralAmount === 0 ? 1 : MIN_MINERALS_TO_COLLECT
+    if (withdrawObject.resourcesAvailable(mineralType) < minimum) {
         return null
     }
 

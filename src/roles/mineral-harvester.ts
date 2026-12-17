@@ -118,7 +118,7 @@ export class MineralHarvesterCreep {
 
     /**
      * Checks if the creep can harvest the mineral.
-     * Returns false if mineral is in cooldown, depleted, or container is full.
+     * Returns false if mineral is in cooldown, depleted, or the harvest would not fit in the container.
      */
     private canHarvest(): boolean {
         const mineral = this.mineral
@@ -126,7 +126,9 @@ export class MineralHarvesterCreep {
             return false
         }
 
-        if (this.creep.memory.lastHarvest && Game.time - this.creep.memory.lastHarvest < 5) {
+        // The extractor is still cooling down on the fifth tick, so a harvest works every sixth tick
+        const lastHarvest = this.creep.memory.lastHarvest
+        if (lastHarvest && Game.time - lastHarvest <= EXTRACTOR_COOLDOWN) {
             return false
         }
 
@@ -134,15 +136,15 @@ export class MineralHarvesterCreep {
             return false
         }
 
-        // Check if container is full
+        // This creep has no CARRY, so whatever does not fit in the container lands on the ground
         const container = this.creep.pos
             .lookFor(LOOK_STRUCTURES)
             .find((s): s is StructureContainer => s.structureType === STRUCTURE_CONTAINER)
-        if (container && container.store.getFreeCapacity() === 0) {
-            return false
-        }
-
-        return true
+        const harvestAmount = Math.min(
+            this.creep.getActiveBodyparts(WORK) * HARVEST_MINERAL_POWER,
+            mineral.mineralAmount,
+        )
+        return container !== undefined && container.store.getFreeCapacity() >= harvestAmount
     }
 
     /** Checks if the creep is at its designated harvest position */

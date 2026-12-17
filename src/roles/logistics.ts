@@ -239,6 +239,12 @@ class RoleLogistics {
         this.creep.memory.currentTask = NO_TASK
     }
 
+    /** Checks if the creep holds anything other than energy */
+    private isCarryingMinerals(): boolean {
+        const store = this.creep.store
+        return store.getUsedCapacity() > store.getUsedCapacity(RESOURCE_ENERGY)
+    }
+
     /** Updates task state based on energy levels and room conditions */
     @profile
     private updateMemory() {
@@ -246,6 +252,13 @@ class RoleLogistics {
         const currentTask = memory.currentTask
         const rq = new RoomQuery(this.creep.room)
         const homeRoom = Game.rooms[memory.home]
+
+        // Go by what the creep holds: the checks below only look at energy, so a creep holding
+        // just minerals would be told to collect energy and never deliver them
+        if (memory.tasks.length === 0 && this.isCarryingMinerals()) {
+            memory.currentTask = TASK_MINERAL_DEPOSIT
+            return
+        }
 
         if (
             currentTask === TASK_COLLECTING &&
@@ -269,11 +282,6 @@ class RoleLogistics {
             } else {
                 memory.currentTask = memory.preference
             }
-        } else if (
-            currentTask === TASK_MINERAL_WITHDRAW &&
-            this.creep.store.getUsedCapacity() > 0
-        ) {
-            memory.currentTask = TASK_MINERAL_DEPOSIT
         } else if (currentTask !== TASK_COLLECTING && hasNoEnergy(this.creep)) {
             memory.currentTask = TASK_COLLECTING
         }
