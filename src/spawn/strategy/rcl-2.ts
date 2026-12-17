@@ -438,7 +438,10 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
 
 /**
  * Spawns creeps for a remote mine in priority order:
- * scout/claimer → defenders → reservers → healers → workers → harvesters → haulers → repairers
+ * scout/claimer → defenders → healers → workers → harvesters → haulers → repairers → reservers
+ *
+ * If someone else has reserved the controller, only defenders, healers and claimers are spawned,
+ * because nothing can be harvested until that reservation is gone.
  */
 const createMineWorkers = wrap(
     (spawn: StructureSpawn, capacity: number, mineManager: MineManager): void => {
@@ -492,6 +495,13 @@ const createMineWorkers = wrap(
 
         if (mineManager.needsHealer()) {
             roleHealer.create(spawn, mineManager.name)
+        }
+
+        if (mineManager.isReservedByOther()) {
+            if (mineManager.needsReservationCleared()) {
+                roleClaimer.create(spawn, mineManager.name, { reserve: true, capacity })
+            }
+            return
         }
 
         // Use lower capacity until BOTH conditions are met:

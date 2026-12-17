@@ -815,6 +815,17 @@ function debugMineWorkerSpawn(mineName: string, baseRoomName: string) {
         return
     }
 
+    // Check for someone else's reservation
+    if (mineManager.isReservedByOther()) {
+        console.log('Reserved by someone else: nothing can be harvested until that is cleared')
+        console.log(
+            mineManager.needsReservationCleared()
+                ? '✅ Should spawn claimer'
+                : '⏳ Waiting for attackers or claimers already assigned',
+        )
+        return
+    }
+
     // Check capacity adjustment
     console.log(`\n--- Step 4: Capacity Adjustment ---`)
     const mineRoom = mineManager.room

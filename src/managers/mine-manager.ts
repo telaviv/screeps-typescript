@@ -363,12 +363,41 @@ export class MineManager {
         return !!this.room
     }
 
+    /** Checks if we hold the reservation. Someone else's reservation does not count. */
     controllerReserved(): boolean {
-        return !!this.room.controller?.reservation
+        return this.room.controller?.reservation?.username === global.USERNAME
+    }
+
+    /**
+     * Checks if someone else (e.g. an invader core) holds the reservation. Sources cannot be
+     * harvested until it is gone, and it outlives the core that made it.
+     */
+    isReservedByOther(): boolean {
+        return !!this.room?.controller?.reservation && !this.controllerReserved()
+    }
+
+    /**
+     * Checks if claimers should be sent to attack someone else's reservation. An invader core
+     * keeps renewing its reservation, so it has to be destroyed first.
+     */
+    needsReservationCleared(): boolean {
+        return (
+            this.isReservedByOther() &&
+            !this.hasInvaderCore() &&
+            this.hasCapacityToReserve() &&
+            !this.hasEnoughReservers() &&
+            this.hasClaimSpotAvailable()
+        )
     }
 
     /** Comprehensive check if the mine needs any creep spawning */
     needsAttention(): boolean {
+        if (this.isReservedByOther()) {
+            return (
+                (this.needsProtection() && !this.hasEnoughDefenders()) ||
+                this.needsReservationCleared()
+            )
+        }
         return (
             !this.hasVision() ||
             (this.hasCapacityToReserve() &&
@@ -576,8 +605,12 @@ export class MineManager {
         return totalSpots > claimerCount
     }
 
+    /** Ticks left on our own reservation, or 0 if we do not hold it */
     controllerReservationTicksLeft(): number {
-        return this.room?.controller?.reservation?.ticksToEnd ?? 0
+        if (!this.room || !this.controllerReserved()) {
+            return 0
+        }
+        return this.room.controller?.reservation?.ticksToEnd ?? 0
     }
 
     sourceCount(): number {
