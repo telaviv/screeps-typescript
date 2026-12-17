@@ -660,7 +660,11 @@ class ScoutManager {
         if (controller && controller.owner) {
             scoutMemory.controllerOwner = controller.owner.username
             scoutMemory.controllerProgress = controller.progressTotal
+            scoutMemory.enemyThatsMining = undefined
         } else {
+            // Clear the previous owner, or an abandoned room stays off limits while we can see it
+            scoutMemory.controllerOwner = undefined
+            scoutMemory.controllerProgress = undefined
             scoutMemory.hasInvaderCore = ScoutManager.hasInvaderCore(room)
             scoutMemory.enemyThatsMining = ScoutManager.enemyThatsMining(room)
         }
@@ -684,9 +688,7 @@ class ScoutManager {
         }
         scoutMemory.version = SCOUT_VERSION
         scoutMemory.updatedAt = this.gameTime
-        if (controller?.safeMode) {
-            scoutMemory.safeMode = controller.safeMode
-        }
+        scoutMemory.safeMode = controller?.safeMode
 
         // Check if this is a respawn room and detect respawn blocks
         const roomStatus = Game.map.getRoomStatus(room.name)
