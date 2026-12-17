@@ -60,6 +60,14 @@ function stepOffRoad(creep: ResourceCreep): void {
     }
 }
 
+/**
+ * Search limit for a whole trip, not per room. Rooms within scouting range can need about
+ * 15,000 operations, and a limit that is too low looks the same as a room with no path.
+ */
+const MAX_TRAVEL_OPS = 20000
+/** Ticks a permanent traveler waits after a failed search, because those use the full limit */
+const NO_PATH_RETRY_TICKS = 50
+
 /** Completes when creep reaches the destination room center. Permanent tasks wait for construction features. */
 export const run = wrap((task: TravelTask, creep: ResourceCreep): boolean => {
     if (creep.room.name === task.destination && creep.pos.inRangeTo(25, 25, 23)) {
@@ -81,8 +89,12 @@ export const run = wrap((task: TravelTask, creep: ResourceCreep): boolean => {
         completeRequest(creep)
         return true
     }
+    const blockedAt = Memory.pathBlockedRooms?.[task.destination]
+    if (task.permanent && blockedAt !== undefined && Game.time - blockedAt < NO_PATH_RETRY_TICKS) {
+        return false
+    }
     const err = moveToRoom(creep, task.destination, {
-        maxOps: 2000,
+        maxOps: MAX_TRAVEL_OPS,
         reusePath: 100,
         ...(task.ignoreDenylist && {
             routeCallback: () => undefined,
