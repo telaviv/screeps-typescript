@@ -1,0 +1,138 @@
+import { expect } from 'chai'
+import { SinonStub, restore, stub } from 'sinon'
+import { PREFERENCE_WORKER, TASK_UPGRADING } from '../../../src/roles/logistics-constants'
+import runStrategy, {
+    needsGeneralWorker,
+    needsMobileUpgrader,
+} from '../../../src/spawn/strategy/rcl-2'
+import * as constructionFeatures from '../../../src/construction-features'
+import * as strategyUtils from '../../../src/spawn/strategy/utils'
+import * as virtualStorage from '../../../src/utils/virtual-storage'
+import DefenseDepartment from '../../../src/defense-department'
+import { RoomManager } from '../../../src/managers/room-manager'
+import RoomQuery from '../../../src/spawn/room-query'
+import SourcesManager from '../../../src/managers/sources-manager'
+import WarDepartment, { WarStatus } from '../../../src/war-department'
+import roleStaticLinkHauler from '../../../src/roles/static-link-hauler'
+import roleStaticUpgrader from '../../../src/roles/static-upgrader'
+import { clearAll } from '../../../src/utils/time-cache'
+
+const ROOM = 'W1N1'
+
+describe('upgraders in rooms with links', () => {
+    let room: Room
+    let creeps: Record<string, unknown>
+
+    const addCreep = (role: string, preference?: string) => {
+        const name = `${role}:${Object.keys(creeps).length}`
+        creeps[name] = { name, room, memory: { role, preference, home: ROOM, tasks: [] } }
+    }
+
+    beforeEach(() => {
+        creeps = {}
+        room = { name: ROOM, memory: {} } as unknown as Room
+        ;(global as any).Game = {
+            time: 1,
+            cpu: { limit: 100, getUsed: () => 0 },
+            creeps,
+            rooms: { [ROOM]: room },
+        }
+        clearAll()
+    })
+
+    it('wants a mobile upgrader when there is no controller link', () => {
+        addCreep('logistics', PREFERENCE_WORKER)
+        expect(needsMobileUpgrader(new RoomQuery(room), false)).to.equal(true)
+    })
+
+    it('only wants one', () => {
+        addCreep('logistics', TASK_UPGRADING)
+        expect(needsMobileUpgrader(new RoomQuery(room), false)).to.equal(false)
+    })
+
+    it('leaves upgrading to the static upgrader once there is a controller link', () => {
+        expect(needsMobileUpgrader(new RoomQuery(room), true)).to.equal(false)
+        addCreep('static-upgrader')
+        clearAll()
+        expect(needsMobileUpgrader(new RoomQuery(room), false)).to.equal(false)
+    })
+
+    it('still replaces the general worker when only an upgrader is left', () => {
+        addCreep('logistics', TASK_UPGRADING)
+        expect(needsGeneralWorker(new RoomQuery(room))).to.equal(true)
+        addCreep('logistics', PREFERENCE_WORKER)
+        clearAll()
+        expect(needsGeneralWorker(new RoomQuery(room))).to.equal(false)
+    })
+
+    describe('spawn strategy with three links', () => {
+        let spawnCreep: SinonStub
+        let canCreateStatic: SinonStub
+        let spawn: StructureSpawn
+
+        beforeEach(() => {
+            spawnCreep = stub().returns(OK)
+            Object.assign(room, {
+                energyAvailable: 2300,
+                energyCapacityAvailable: 2300,
+                find: () => [],
+            })
+            spawn = { id: 'spawn', name: 'Spawn1', room, spawning: null, spawnCreep } as any
+            stub(constructionFeatures, 'getStationaryPoints').returns({ sources: { a: 1 } } as any)
+            stub(strategyUtils, 'isEnergyRestricted').returns(false)
+            stub(strategyUtils, 'shouldOperateAtLimitedCapacity').returns(false)
+            stub(virtualStorage, 'getVirtualStorage').returns(null)
+            stub(DefenseDepartment.prototype, 'needsDefenders').returns(false)
+            stub(DefenseDepartment.prototype, 'needsHealer').returns(false)
+            stub(DefenseDepartment.prototype, 'hasOverwhelmingHealing').returns(false)
+            stub(RoomManager.prototype, 'getScoutRoomTasks').returns([])
+            stub(RoomManager.prototype, 'canClaimRoom').returns(false)
+            stub(RoomQuery.prototype, 'linkCount').returns(3)
+            stub(RoomQuery.prototype, 'allRoadsBuilt').returns(true)
+            stub(SourcesManager.prototype, 'hasAllContainerHarvesters').returns(true)
+            stub(SourcesManager.prototype, 'hasEnoughHarvesters').returns(true)
+            stub(WarDepartment.prototype, 'status').get(() => WarStatus.NONE)
+            stub(roleStaticLinkHauler, 'canCreate').returns(false)
+            canCreateStatic = stub(roleStaticUpgrader, 'canCreate').returns(false)
+            addCreep('harvester')
+            addCreep('energy-hauler')
+            addCreep('energy-hauler')
+            addCreep('mason')
+        })
+
+        afterEach(() => restore())
+
+        /** Runs the strategy over the ticks in which it is throttled */
+        const firstSpawned = (): string | undefined => {
+            for (let time = 1; time <= 4 && !spawnCreep.called; time++) {
+                Game.time = time
+                clearAll()
+                runStrategy(spawn)
+            }
+            return spawnCreep.called ? spawnCreep.firstCall.args[2].memory.preference : undefined
+        }
+
+        it('builds an upgrader', () => {
+            addCreep('logistics', PREFERENCE_WORKER)
+            expect(firstSpawned()).to.equal(TASK_UPGRADING)
+        })
+
+        it('builds the general worker before the upgrader', () => {
+            expect(firstSpawned()).to.equal(PREFERENCE_WORKER)
+        })
+
+        it('replaces the general worker while an upgrader is alive', () => {
+            addCreep('logistics', TASK_UPGRADING)
+            expect(firstSpawned()).to.equal(PREFERENCE_WORKER)
+        })
+
+        it('prefers the static upgrader when there is a controller link', () => {
+            addCreep('logistics', PREFERENCE_WORKER)
+            canCreateStatic.returns(true)
+            const create = stub(roleStaticUpgrader, 'create').returns(OK)
+            firstSpawned()
+            expect(create.called).to.equal(true)
+            expect(spawnCreep.called).to.equal(false)
+        })
+    })
+})

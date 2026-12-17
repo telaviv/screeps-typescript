@@ -274,6 +274,29 @@ const swarmStrategy = wrap((spawn: StructureSpawn): void => {
     createLatentWorkers(spawn, capacity)
 }, 'rcl-2:swarm-strategy')
 
+/**
+ * Checks if the room has no logistics creep for general work. Upgraders are not counted
+ * because they never build or repair.
+ */
+export function needsGeneralWorker(roomQuery: RoomQuery): boolean {
+    const upgraders = roomQuery.getLogisticsCreepCount({ preference: TASK_UPGRADING })
+    return roomQuery.getCreepCount('logistics') - upgraders < 1
+}
+
+/**
+ * Checks if the room needs an upgrader that fetches its own energy. A static upgrader takes
+ * energy from the controller link, which is the last link built (RCL 7). Until then upgrading
+ * would be left to general workers, who only do it once every rampart is above the fragile
+ * limit. That limit rises from 20k to 100k hits at RCL 6, so they may never get to it.
+ */
+export function needsMobileUpgrader(roomQuery: RoomQuery, canCreateStatic: boolean): boolean {
+    return (
+        !canCreateStatic &&
+        roomQuery.getCreepCount('static-upgrader') === 0 &&
+        roomQuery.getLogisticsCreepCount({ preference: TASK_UPGRADING }) < UPGRADERS_COUNT
+    )
+}
+
 /** Post-link spawn strategy: uses link network with static haulers/upgraders */
 const linkStrategy = wrap((spawn: StructureSpawn): void => {
     if (spawn.room.energyAvailable < MIN_USEFUL_LINK_ENERGY) {
@@ -310,7 +333,7 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
         }
     }
 
-    if (roomQuery.getCreepCount('logistics') < 1) {
+    if (needsGeneralWorker(roomQuery)) {
         RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, { capacity, noSuicide: true })
         return
     } else if (roomQuery.getCreepCount('energy-hauler') < 1) {
@@ -364,6 +387,11 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
         roleStaticUpgrader.canCreate(spawn, capacity)
     ) {
         roleStaticUpgrader.create(spawn, room.name, capacity)
+        return
+    }
+
+    if (needsMobileUpgrader(roomQuery, roleStaticUpgrader.canCreate(spawn, capacity))) {
+        RoleLogistics.createCreep(spawn, TASK_UPGRADING, { capacity })
         return
     }
 
