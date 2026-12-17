@@ -22,12 +22,13 @@ import {
 } from 'construction-features'
 import { deltaToDirection } from 'utils/mine-travel'
 import BuildManager from 'managers/build-manager'
-import { buildRoadGraph } from 'utils/road-graph'
+import { buildRoadGraph, isRoadGraphCurrent } from 'utils/road-graph'
 import {
     findSpawnlessRooms,
     findSpawnRooms,
     getBuildableStructures,
     getConstructionSites,
+    getObstacleKeys,
     getRoomType,
     RoomType,
 } from 'utils/room'
@@ -155,7 +156,8 @@ function rebuildRoadGraph(roomName: string): void {
         Logger.warning('rebuildRoadGraph: no features for room', roomName)
         return
     }
-    memory.roadGraph = buildRoadGraph(features)
+    const room = Game.rooms[roomName]
+    memory.roadGraph = buildRoadGraph(features, room ? getObstacleKeys(room) : undefined)
     Logger.warning(
         'rebuildRoadGraph: built graph with',
         Object.keys(memory.roadGraph.nodes).length,
@@ -837,6 +839,7 @@ function calculateRoomMovement() {
 /**
  * Lazily builds road graphs for rooms where all roads are now complete, and garbage-collects
  * graphs for rooms where roads are no longer all present (e.g. a road was destroyed).
+ * Also rebuilds graphs when a building starts or stops covering a planned road.
  * Runs each survey tick for all currently visible rooms that have construction features.
  */
 const updateRoadGraphs = Profiling.wrap(() => {
@@ -852,9 +855,15 @@ const updateRoadGraphs = Profiling.wrap(() => {
         if (memory.roadGraph && !allBuilt) {
             Logger.warning('updateRoadGraphs:gc', room.name, '(road removed)')
             delete memory.roadGraph
-        } else if (!memory.roadGraph && allBuilt) {
-            Logger.warning('updateRoadGraphs:build', room.name)
-            memory.roadGraph = buildRoadGraph(features.features)
+        } else if (allBuilt) {
+            const obstacleKeys = getObstacleKeys(room)
+            if (
+                !memory.roadGraph ||
+                !isRoadGraphCurrent(memory.roadGraph, features.features, obstacleKeys)
+            ) {
+                Logger.warning('updateRoadGraphs:build', room.name)
+                memory.roadGraph = buildRoadGraph(features.features, obstacleKeys)
+            }
         }
     }
 }, 'updateRoadGraphs')

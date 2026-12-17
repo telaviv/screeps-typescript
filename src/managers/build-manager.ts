@@ -25,6 +25,7 @@ import {
     getFactory,
     getLabs,
     getLinks,
+    getObstacleKeys,
     getRamparts,
     getRoads,
     hasBuildingAt,
@@ -369,6 +370,9 @@ export default class BuildManager {
         }
 
         const toBuild = constructionPosition.find(({ x, y }) => {
+            if (type === STRUCTURE_ROAD && this.isUnderBuilding({ x, y })) {
+                return false
+            }
             return !structures.some((structure) => structure.pos.x === x && structure.pos.y === y)
         })
         if (toBuild === undefined) {
@@ -599,6 +603,17 @@ export default class BuildManager {
         return Boolean(pos)
     }, 'BuildManager:canBuildRoad')
 
+    /**
+     * Checks if a building stands on a planned road tile. The plan describes the finished base,
+     * so these roads have to wait until the building is moved.
+     */
+    private isUnderBuilding({ x, y }: Position): boolean {
+        const obstacleKeys = TimeCache.get(`build-manager:obstacleKeys:${this.room.name}`, () =>
+            getObstacleKeys(this.room),
+        )
+        return obstacleKeys.has(`${x},${y}`)
+    }
+
     /** Gets the next swamp position needing a road */
     private getNextSwampRoad(): Position | undefined {
         return TimeCache.get(`build-manager:getNextSwampRoad:${this.room.name}`, () => {
@@ -612,7 +627,7 @@ export default class BuildManager {
                     STRUCTURE_ROAD,
                 )
                 const hasSwamp = this.room.getTerrain().get(pos.x, pos.y) === TERRAIN_MASK_SWAMP
-                return !hasBuilding && hasSwamp
+                return !hasBuilding && hasSwamp && !this.isUnderBuilding(pos)
             })
         })
     }
@@ -625,9 +640,11 @@ export default class BuildManager {
                 return undefined
             }
             return this.constructionFeatures[STRUCTURE_ROAD].find((pos) => {
-                return !hasBuildingAt(
-                    new RoomPosition(pos.x, pos.y, this.room.name),
-                    STRUCTURE_ROAD,
+                return (
+                    !hasBuildingAt(
+                        new RoomPosition(pos.x, pos.y, this.room.name),
+                        STRUCTURE_ROAD,
+                    ) && !this.isUnderBuilding(pos)
                 )
             })
         })

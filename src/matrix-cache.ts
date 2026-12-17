@@ -8,7 +8,7 @@ import {
 import * as Logger from 'utils/logger'
 import { mprofile, profile, wrap } from 'utils/profiling'
 import { SubscriptionEvent } from 'pub-sub/constants'
-import { getObstacles } from 'utils/room'
+import { getObstacleKeys, getObstacles } from 'utils/room'
 import hash from 'utils/hash'
 import { subscribe } from 'pub-sub/pub-sub'
 
@@ -475,7 +475,7 @@ export class MatrixCacheManager {
      */
     @profile
     private generateMineTravelMatrix(): CostMatrix {
-        const matrix = new PathFinder.CostMatrix()
+        let matrix = new PathFinder.CostMatrix()
 
         // Start with default: everything 255 (road-only: only roads/entrance will be 1)
         for (let x = 0; x < 50; x++) {
@@ -484,15 +484,8 @@ export class MatrixCacheManager {
             }
         }
 
-        // Add built roads and road construction sites as cost 1
-        if (this.room) {
-            const roads = this.room.find(FIND_STRUCTURES, {
-                filter: (s) => s.structureType === STRUCTURE_ROAD,
-            })
-            for (const road of roads) {
-                matrix.set(road.pos.x, road.pos.y, ROAD_COST)
-            }
-        }
+        // Add built roads as cost 1
+        matrix = this.addRoads(matrix)
 
         // Add entrance/exit positions as cost 1
         const entranceExitPositions = this.getMineTravelEntranceExitPositions()
@@ -610,6 +603,7 @@ export class MatrixCacheManager {
 
     /**
      * Sets road positions to low cost for faster pathing.
+     * Roads underneath a building (e.g. a spawn) are skipped because creeps cannot enter them.
      * @param matrix - The matrix to modify
      */
     @profile
@@ -620,7 +614,11 @@ export class MatrixCacheManager {
         const roads = this.room.find(FIND_STRUCTURES, {
             filter: (s) => s.structureType === STRUCTURE_ROAD,
         })
+        const obstacleKeys = getObstacleKeys(this.room)
         for (const road of roads) {
+            if (obstacleKeys.has(`${road.pos.x},${road.pos.y}`)) {
+                continue
+            }
             matrix.set(road.pos.x, road.pos.y, ROAD_COST)
         }
         return matrix

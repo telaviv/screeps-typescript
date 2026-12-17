@@ -7,8 +7,24 @@ function posKey(x: number, y: number): string {
     return `${x},${y}`
 }
 
-export function buildRoadGraph(features: ConstructionFeatures): RoadGraph {
-    const roads = features[STRUCTURE_ROAD] ?? []
+/**
+ * Planned roads that can be walked on. The plan describes the finished base, so a planned road
+ * can run under a building that has not been moved yet (e.g. the first spawn).
+ */
+function getWalkableRoads(features: ConstructionFeatures, obstacleKeys: Set<string>): Position[] {
+    return (features[STRUCTURE_ROAD] ?? []).filter((p) => !obstacleKeys.has(posKey(p.x, p.y)))
+}
+
+/**
+ * Builds a graph of the planned roads in a room.
+ * @param features - The planned construction features
+ * @param obstacleKeys - "x,y" keys of tiles occupied by buildings, which are left out of the graph
+ */
+export function buildRoadGraph(
+    features: ConstructionFeatures,
+    obstacleKeys: Set<string> = new Set(),
+): RoadGraph {
+    const roads = getWalkableRoads(features, obstacleKeys)
 
     const roadSet = new Set<string>(roads.map((p) => posKey(p.x, p.y)))
 
@@ -73,6 +89,19 @@ export function buildRoadGraph(features: ConstructionFeatures): RoadGraph {
     }
 
     return { nodes, obstacles }
+}
+
+/** Checks that a graph contains exactly the planned roads that are not under a building */
+export function isRoadGraphCurrent(
+    graph: RoadGraph,
+    features: ConstructionFeatures,
+    obstacleKeys: Set<string>,
+): boolean {
+    const walkable = new Set(getWalkableRoads(features, obstacleKeys).map((p) => posKey(p.x, p.y)))
+    return (
+        walkable.size === Object.keys(graph.nodes).length &&
+        Array.from(walkable).every((key) => graph.nodes[key] !== undefined)
+    )
 }
 
 interface QueueEntry {

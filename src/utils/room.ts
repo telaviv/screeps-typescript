@@ -466,6 +466,14 @@ export function getObstacles(room: Room): Structure[] {
     })
 }
 
+/**
+ * Returns "x,y" keys for every tile with an obstacle structure on it.
+ * A road can lie underneath a building, so a road alone does not make a tile walkable.
+ */
+export function getObstacleKeys(room: Room): Set<string> {
+    return new Set(getObstacles(room).map(({ pos }) => `${pos.x},${pos.y}`))
+}
+
 export function getObstacleAt(
     room: Room,
     x: number,
