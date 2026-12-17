@@ -8,7 +8,7 @@ import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
 import { getSpawns, getTowers } from 'utils/room'
 import { LogisticsCreep } from './logistics-constants'
 import { fromBodyPlan } from 'utils/parts'
-import { getRenewInformation, wander } from 'utils/creep'
+import { getRenewInformation, moveOffExitTile } from 'utils/creep'
 import { getVirtualControllerLink, getVirtualStorage } from '../utils/virtual-storage'
 import { isWithdrawTask } from 'tasks/withdraw/utils'
 import { moveWithinRoom } from 'utils/travel'
@@ -58,8 +58,11 @@ export class EnergyHaulerCreep {
         if (this.creep.spawning) {
             return
         }
+        if (moveOffExitTile(this.creep)) {
+            return
+        }
         if (this.nothingToDo()) {
-            wander(this.creep)
+            this.idleNearSpawn()
             return
         }
 
@@ -107,16 +110,33 @@ export class EnergyHaulerCreep {
     @profile
     nothingToDo(): boolean {
         const towers = getTowers(this.creep.room)
+        // Towers must be at least 75% full before the hauler considers them "filled."
+        // The old threshold (25%) meant a tower at 26% energy was ignored entirely.
         const towersFilled = towers.every(
             (tower) =>
                 tower.store.getFreeCapacity(RESOURCE_ENERGY) <
-                tower.store.getCapacity(RESOURCE_ENERGY) * 0.75,
+                tower.store.getCapacity(RESOURCE_ENERGY) * 0.25,
         )
         return (
             towersFilled &&
             this.creep.room.energyAvailable === this.creep.room.energyCapacityAvailable &&
             (this.creep.ticksToLive ?? 0) > 1400
         )
+    }
+
+    /** Moves to the closest spawn and waits there when genuinely idle. */
+    private idleNearSpawn(): void {
+        const spawns = getSpawns(this.creep.room)
+        if (spawns.length === 0) {
+            return
+        }
+        const sortedSpawns = sortBy(spawns, (spawn) => spawn.pos.getRangeTo(this.creep))
+        const closestSpawn = sortedSpawns[0]
+        if (!this.creep.pos.isNearTo(closestSpawn)) {
+            moveWithinRoom(this.creep, { pos: closestSpawn.pos, range: 1 }, { reusePath: 20 })
+        } else if (this.canAutoRenew()) {
+            this.autoRenewCreep(closestSpawn)
+        }
     }
 
     canAutoRenew(): boolean {
@@ -162,6 +182,14 @@ export class EnergyHaulerCreep {
         })
     }
 
+    /**
+     * Whether the energy being carried came from this structure. This must not expire: an
+     * empty hauler withdraws from storage again, so returning it there just loops forever.
+     */
+    private lastWithdrewFrom(id: string): boolean {
+        return this.creep.memory.lastWithdraw?.id === id
+    }
+
     @profile
     deliverEnergy(): void {
         const success = TransferTask.makeRequest(this.creep, { excludeVirtualStorage: true })
@@ -170,10 +198,7 @@ export class EnergyHaulerCreep {
         }
         const virtualStorage = getVirtualStorage(this.creep.memory.home)
         if (virtualStorage) {
-            if (
-                this.creep.memory.lastWithdraw &&
-                this.creep.memory.lastWithdraw.id === virtualStorage.id
-            ) {
+            if (this.lastWithdrewFrom(virtualStorage.id)) {
                 return
             }
             const transferred = TransferTask.makeRequest(this.creep, { structure: virtualStorage })
@@ -185,10 +210,7 @@ export class EnergyHaulerCreep {
         // Try virtual controller link container
         const virtualControllerLink = getVirtualControllerLink(this.creep.memory.home)
         if (virtualControllerLink && virtualControllerLink.structureType === STRUCTURE_CONTAINER) {
-            if (
-                this.creep.memory.lastWithdraw &&
-                this.creep.memory.lastWithdraw.id === virtualControllerLink.id
-            ) {
+            if (this.lastWithdrewFrom(virtualControllerLink.id)) {
                 return
             }
             TransferTask.makeRequest(this.creep, { structure: virtualControllerLink })

@@ -642,8 +642,19 @@ export const moveWithinRoom = wrap(
                         if (path) {
                             // eslint-disable-next-line no-underscore-dangle
                             if ((creep.memory._dlWait ?? 0) >= ROAD_STUCK_THRESHOLD) {
-                                // Stuck on road graph — go directly to target via cartographer
-                                return moveToCartographer(creep, target)
+                                // Stuck on road graph — route directly to target via cartographer,
+                                // but keep the room constraint so the pathfinder cannot escape
+                                // through a room exit into an adjacent room.
+                                const stuckMatrix = MatrixCacheManager.getRoomMatrix(
+                                    roomName,
+                                    creep.getActiveBodyparts(MOVE) / creep.body.length < 0.5,
+                                )
+                                return moveToCartographer(creep, target, {
+                                    roomCallback: (rn: string) =>
+                                        rn === roomName ? stuckMatrix : false,
+                                    routeCallback: (_from: string, toRoom: string) =>
+                                        toRoom === roomName ? undefined : Infinity,
+                                })
                                 // // Stuck on road graph — pass up to 5 lookahead waypoints to
                                 // // cartographer so it can route around whatever is blocking
                                 // const lookahead = path.slice(1, 6)

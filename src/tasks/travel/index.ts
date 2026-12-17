@@ -60,7 +60,7 @@ function stepOffRoad(creep: ResourceCreep): void {
     }
 }
 
-/** Completes when creep reaches room center and construction features exist */
+/** Completes when creep reaches the destination room center. Permanent tasks wait for construction features. */
 export const run = wrap((task: TravelTask, creep: ResourceCreep): boolean => {
     if (creep.room.name === task.destination && creep.pos.inRangeTo(25, 25, 23)) {
         if (getConstructionFeaturesV3(creep.room)) {
@@ -72,10 +72,14 @@ export const run = wrap((task: TravelTask, creep: ResourceCreep): boolean => {
             return true
         }
         // In the destination room and in range but no construction features yet.
-        // Permanent scouts stay put — calling moveToRoom risks ERR_NO_PATH completing the task.
+        // Permanent scouts stay put and wait for features to be placed.
         if (task.permanent) {
             return false
         }
+        // Non-permanent: room was visited and data recorded — complete the task.
+        // Falling through to moveToRoom would return OK (already within range) and stall forever.
+        completeRequest(creep)
+        return true
     }
     const err = moveToRoom(creep, task.destination, {
         maxOps: 2000,

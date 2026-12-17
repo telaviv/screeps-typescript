@@ -1,7 +1,7 @@
 import { Game } from '../mock'
 global.Game = Game
 
-import { stub } from 'sinon'
+import { SinonStub, stub } from 'sinon'
 import { expect } from 'chai'
 
 import { DistanceTTL, ScoutManager } from '../../../src/managers/scout-manager'
@@ -111,5 +111,80 @@ describe.skip('ScoutManager', () => {
             const nextRoomToScout = scoutManager.findNextRoomToScout()
             expect(nextRoomToScout).to.equal('W3N8')
         })
+    })
+})
+
+describe('ScoutManager.run spawn requests', () => {
+    const HOME = 'W3N3'
+    const globals = global as any
+    let savedGame: any
+    let savedMemory: any
+    let stubs: SinonStub[]
+
+    const addScout = (name: string, destination?: string) => {
+        globals.Game.creeps[name] = {
+            name,
+            memory: {
+                role: 'scout',
+                tasks: destination ? [{ type: 'travel', destination, permanent: false }] : [],
+            },
+        }
+    }
+
+    const runManager = () => {
+        const world = {
+            getClosestRooms: () =>
+                ['W1N1', 'W2N2', 'W4N4', 'W5N3'].map((roomName) => ({ roomName, distance: 1 })),
+        }
+        new ScoutManager(world as any, new Map([[HOME, 0]]), {}, 100).run()
+    }
+
+    const queuedRooms = () =>
+        (globals.Memory.rooms[HOME].tasks ?? []).map((task: any) => task.data.room)
+
+    beforeEach(() => {
+        savedGame = globals.Game
+        savedMemory = globals.Memory
+        globals.Memory = { rooms: { [HOME]: {} } }
+        globals.Game = {
+            ...savedGame,
+            creeps: {},
+            rooms: { [HOME]: { name: HOME, memory: globals.Memory.rooms[HOME] } },
+        }
+        const proto = ScoutManager.prototype as any
+        stubs = [
+            stub(proto, 'recordScoutData'),
+            stub(proto, 'checkFirstBaseScoutingComplete'),
+            stub(proto, 'findBestRoomToCreateScout').returns(HOME),
+        ]
+    })
+
+    afterEach(() => {
+        stubs.forEach((s) => s.restore())
+        globals.Game = savedGame
+        globals.Memory = savedMemory
+    })
+
+    it('requests a scout when there are none, and does not queue a second', () => {
+        runManager()
+        runManager()
+        expect(queuedRooms()).to.deep.equal(['W1N1'])
+    })
+
+    it('does not request another scout while one is already busy', () => {
+        addScout('scout1', 'W1N1')
+        runManager()
+        expect(queuedRooms()).to.deep.equal([])
+    })
+
+    it('gives every idle scout a different room', () => {
+        addScout('scout1')
+        addScout('scout2')
+        runManager()
+        const destinations = ['scout1', 'scout2'].map(
+            (name) => globals.Game.creeps[name].memory.tasks[0].destination,
+        )
+        expect(destinations).to.deep.equal(['W1N1', 'W2N2'])
+        expect(queuedRooms()).to.deep.equal([])
     })
 })

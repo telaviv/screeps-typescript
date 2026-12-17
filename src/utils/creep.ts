@@ -112,6 +112,33 @@ const OBSTACLE_STRUCTURE_TYPES = new Set<string>([
     STRUCTURE_LINK,
 ])
 
+/**
+ * Moves a creep one step away from a room exit tile if it is currently standing on one.
+ * A creep on an exit tile that does not move gets teleported to the adjacent room, which
+ * causes oscillation when any logic path skips issuing a move command.
+ * Returns true when a move was issued so the caller can skip remaining task logic.
+ */
+export function moveOffExitTile(creep: Creep): boolean {
+    const { x, y } = creep.pos
+    if (y === 0) {
+        creep.move(BOTTOM)
+        return true
+    }
+    if (y === 49) {
+        creep.move(TOP)
+        return true
+    }
+    if (x === 0) {
+        creep.move(RIGHT)
+        return true
+    }
+    if (x === 49) {
+        creep.move(LEFT)
+        return true
+    }
+    return false
+}
+
 export function wander(creep: Creep): MoveToReturnCode {
     const allDirs: DirectionConstant[] = [
         TOP,

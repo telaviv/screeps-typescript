@@ -12,6 +12,7 @@ import { profile, wrap } from 'utils/profiling'
 import { LogisticsCreep } from './logistics-constants'
 import { fromBodyPlan } from 'utils/parts'
 import { getLinks } from 'utils/room'
+import { moveOffExitTile } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
 
 const ROLE = 'rebalancer'
@@ -45,6 +46,9 @@ export class RebalancerCreep {
     @profile
     run(): void {
         if (this.creep.spawning) {
+            return
+        }
+        if (moveOffExitTile(this.creep)) {
             return
         }
         if (getLinks(this.creep.room).length === 3) {

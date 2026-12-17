@@ -52,7 +52,7 @@ import { pruneStaleMoveFromPositions } from 'construction-movement'
 import { getConstructionFeaturesV3, getMinePaths } from 'construction-features'
 import { isMiningTask } from 'tasks/mining/utils'
 import { spawnCreep } from 'utils/spawn'
-import { wander } from 'utils/creep'
+import { moveOffExitTile, wander } from 'utils/creep'
 import { addMineralWithdrawTask } from 'tasks/mineral-withdraw'
 import { followMinePath } from 'utils/mine-travel'
 
@@ -78,7 +78,7 @@ const TASK_EMOJIS = {
     [TASK_WALL_REPAIRS]: '🧱',
     [TASK_BASE_DEFENSE]: '🛡️',
     [TASK_TRAVELING]: '🚎',
-    [TASK_DISMANTLING]: ',🚜',
+    [TASK_DISMANTLING]: '🚜',
     [TASK_MINERAL_WITHDRAW]: '❌',
     [TASK_MINERAL_DEPOSIT]: '💰',
     [NO_TASK]: '🤔',
@@ -126,6 +126,12 @@ class RoleLogistics {
     @profile
     public run(): void {
         if (this.creep.spawning) {
+            return
+        }
+        // Escape room exit tiles before running any task logic.  Any code path that does not
+        // issue a move will leave the creep on the exit tile, causing the engine to teleport it
+        // back to the previous room on the next tick and creating an infinite oscillation loop.
+        if (moveOffExitTile(this.creep)) {
             return
         }
         if (this.creep.memory.tasks.length > 0 || this.creep.memory.currentTask !== NO_TASK) {
@@ -529,6 +535,9 @@ class RoleLogistics {
     /** Checks if the room needs dismantling of misplaced structures */
     @profile
     private needsDismantling(): boolean {
+        if (this.creep.room.controller?.my) {
+            return false
+        }
         const features = getConstructionFeaturesV3(this.creep.room)
         if (!features || features.type === 'none' || !features.movement) {
             return false

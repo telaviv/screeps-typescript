@@ -30,6 +30,8 @@ const SCOUT_VERSION = '1.2.0'
 
 /** Maximum distance to scout from owned rooms */
 const MAX_SCOUT_DISTANCE = MAX_CLAIM_DISTANCE + ENEMY_DISTANCE_BUFFER
+/** How many roaming (non-permanent) scouts to keep per owned room, including queued ones */
+const SCOUTS_PER_OWNED_ROOM = 1
 /** Average seconds per tick on shard 0 */
 const TIME_PER_TICK = 4.7 // seconds on shard 0
 /** How long a path-blocked room stays blacklisted (24 hours in ticks) */
@@ -398,26 +400,38 @@ class ScoutManager {
         // Auto-assign mines when first base has all distance-1 rooms scouted
         this.checkFirstBaseScoutingComplete()
 
-        const roomToScout = this.findNextRoomToScout()
-        if (!roomToScout) {
-            return
-        }
         const scouts = getScouts()
-        if (
-            scouts.some((scout) =>
-                scout.memory.tasks.some(
-                    (task) => isTravelTask(task) && task.destination === roomToScout,
-                ),
-            )
-        ) {
-            return
+
+        // Build the set of rooms already covered by active (including completed-but-not-yet-
+        // cleaned) tasks so we don't double-assign the same room.
+        const coveredDestinations = new Set<string>(
+            scouts
+                .flatMap((s) => s.memory.tasks)
+                .filter(isTravelTask)
+                .map((t) => t.destination),
+        )
+
+        // Assign tasks to ALL idle scouts in one pass so no idle scout is starved.
+        const idleScouts = scouts.filter((s) => s.memory.tasks.length === 0)
+        for (const idleScout of idleScouts) {
+            const nextRoom = this.findNextRoomToScout(coveredDestinations)
+            if (!nextRoom) return
+            idleScout.memory.tasks.push(createTravelTask(idleScout.name, nextRoom))
+            coveredDestinations.add(nextRoom)
         }
-        const idleScout = scouts.find((s) => s.memory.tasks.length === 0)
-        if (idleScout) {
-            idleScout.memory.tasks.push(createTravelTask(idleScout.name, roomToScout))
-            return
-        }
-        if (RoomManager.getAllScoutTasks().some((task) => task.data.room === roomToScout)) {
+
+        if (idleScouts.length > 0) return
+
+        // All scouts are busy. Only request another while under the cap: scout requests are
+        // spawned ahead of most other creeps, so an uncapped fleet starves the room.
+        const pendingScoutTasks = RoomManager.getAllScoutTasks()
+        const maxScouts = this.ownedRooms.length * SCOUTS_PER_OWNED_ROOM
+        if (scouts.length + pendingScoutTasks.length >= maxScouts) return
+
+        const roomToScout = this.findNextRoomToScout(coveredDestinations)
+        if (!roomToScout) return
+
+        if (pendingScoutTasks.some((task) => task.data.room === roomToScout)) {
             return
         }
         const scoutRoom = this.findBestRoomToCreateScout(roomToScout)
@@ -471,9 +485,12 @@ class ScoutManager {
         }
     }
 
-    /** Finds the next room that needs scouting */
+    /**
+     * Finds the next room that needs scouting.
+     * @param skipRooms - Rooms to exclude (e.g. already assigned to another scout this tick)
+     */
     @profile
-    findNextRoomToScout(): string | null {
+    findNextRoomToScout(skipRooms: Set<string> = new Set()): string | null {
         const closestRooms = this.world.getClosestRooms(this.ownedRooms, MAX_SCOUT_DISTANCE)
         Logger.debug(
             'scout-manager:findNextRoomToScout:closestRooms',
@@ -509,6 +526,10 @@ class ScoutManager {
             }
             // Skip rooms where pathfinding recently failed
             if (isPathBlocked) {
+                continue
+            }
+            // Skip rooms already assigned to another scout this tick
+            if (skipRooms.has(roomName)) {
                 continue
             }
             if (roomType === RoomType.ROOM && (!hasFeatures || !hasValidScout)) {
