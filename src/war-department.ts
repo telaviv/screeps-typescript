@@ -169,6 +169,15 @@ export default class WarDepartment {
         return invaderCores?.some((c) => c.hits > 1000) || false
     }
 
+    /** Checks for a level 0 invader core, which has no towers or creeps defending it */
+    public hasUndefendedInvaderCore(): boolean {
+        const invaderCores: StructureInvaderCore[] | undefined = this.targetRoom?.find(
+            FIND_STRUCTURES,
+            { filter: { structureType: STRUCTURE_INVADER_CORE } },
+        )
+        return invaderCores?.some((c) => c.level === 0) || false
+    }
+
     /** Checks if hostile attack power exceeds defensible threshold (>10 parts) */
     public hasOverwhelmingForce(): boolean {
         if (!this.targetRoom?.controller?.my && !this.targetRoom?.controller?.safeMode) {

@@ -4,6 +4,7 @@ import { PREFERENCE_WORKER, TASK_UPGRADING } from '../../../src/roles/logistics-
 import * as constructionFeatures from '../../../src/construction-features'
 import * as roomPosition from '../../../src/utils/room-position'
 import * as strategyUtils from '../../../src/spawn/strategy/utils'
+import * as warCreeps from '../../../src/spawn/strategy/create-war-creeps'
 import * as virtualStorage from '../../../src/utils/virtual-storage'
 import DefenseDepartment from '../../../src/defense-department'
 import { MineManager } from '../../../src/managers/mine-manager'
@@ -33,6 +34,7 @@ describe('mines reserved by someone else', () => {
     let spawn: StructureSpawn
     let mineHasHarvesters: boolean
     let originalUsername: string
+    let warStatus: WarStatus
     let originalRoomPosition: unknown
 
     const addCreep = (role: string, memory = {}, claimParts = 0) => {
@@ -127,7 +129,8 @@ describe('mines reserved by someone else', () => {
         stub(SourcesManager.prototype, 'createHarvester').callsFake((s: any) =>
             s.spawnCreep([], 'harvester', { memory: { role: 'harvester' } }),
         )
-        stub(WarDepartment.prototype, 'status').get(() => WarStatus.NONE)
+        warStatus = WarStatus.NONE
+        stub(WarDepartment.prototype, 'status').get(() => warStatus)
         stub(roleStaticLinkHauler, 'canCreate').returns(false)
         stub(roleStaticUpgrader, 'canCreate').returns(false)
 
@@ -172,6 +175,23 @@ describe('mines reserved by someone else', () => {
         structures = [{ structureType: STRUCTURE_INVADER_CORE, hits: 1, hitsMax: 1 }]
         expect(manager().needsReservationCleared()).to.equal(false)
         expect(firstSpawned()).to.equal('attack')
+    })
+
+    describe('while a war creep is wanted', () => {
+        beforeEach(() => {
+            reserve('Invader', 3909)
+            warStatus = WarStatus.CLAIM
+            stub(warCreeps, 'createImportantWarCreeps').returns(ERR_NOT_ENOUGH_ENERGY)
+        })
+
+        it('saves energy for it instead of building a mine claimer', () => {
+            base.energyAvailable = 1760
+            expect(firstSpawned()).to.equal(undefined)
+        })
+
+        it('does not wait for a creep that costs more than the room can hold', () => {
+            expect(firstSpawned()).to.equal('claimer')
+        })
     })
 
     it('only counts our own reservation ticks', () => {

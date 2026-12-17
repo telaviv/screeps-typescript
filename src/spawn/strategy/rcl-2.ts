@@ -237,7 +237,7 @@ const swarmStrategy = wrap((spawn: StructureSpawn): void => {
     const warDepartment = new WarDepartment(spawn.room)
     if (warDepartment.status !== WarStatus.NONE) {
         const err = createImportantWarCreeps(spawn, warDepartment)
-        if (err === OK) {
+        if (err === OK || isSavingEnergy(room, err)) {
             return
         }
     }
@@ -295,6 +295,14 @@ export function needsMobileUpgrader(roomQuery: RoomQuery, canCreateStatic: boole
         roomQuery.getCreepCount('static-upgrader') === 0 &&
         roomQuery.getLogisticsCreepCount({ preference: TASK_UPGRADING }) < UPGRADERS_COUNT
     )
+}
+
+/**
+ * Checks if a creep could not be paid for yet but can be once the room fills up. Callers should
+ * then stop, because cheaper creeps further down would keep spending the energy it needs.
+ */
+function isSavingEnergy(room: Room, err: number | null): boolean {
+    return err === ERR_NOT_ENOUGH_ENERGY && room.energyAvailable < room.energyCapacityAvailable
 }
 
 /** Post-link spawn strategy: uses link network with static haulers/upgraders */
@@ -359,7 +367,7 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
     const warDepartment = new WarDepartment(spawn.room)
     if (warDepartment.status !== WarStatus.NONE) {
         const err = createImportantWarCreeps(spawn, warDepartment)
-        if (err === OK) {
+        if (err === OK || isSavingEnergy(room, err)) {
             return
         }
     }

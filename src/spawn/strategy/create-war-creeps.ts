@@ -10,9 +10,16 @@ import RoomQuery from 'spawn/room-query'
 import SourcesManager from 'managers/sources-manager'
 import { isEnergyRestricted } from './utils'
 import { isTravelTask } from 'tasks/travel/utils'
-import roleClaimer from 'roles/claim'
+import roleClaimer, { ClaimerMemory } from 'roles/claim'
 import roleScout from 'roles/scout'
 import { wrap } from 'utils/profiling'
+
+/** Counts our creeps of a role sent to a room, so creeps working in the mines do not count. */
+function countSentTo(role: string, room: Room, target: string): number {
+    return getCreeps(role, room).filter(
+        (creep) => (creep.memory as AttackerMemory | ClaimerMemory).roomName === target,
+    ).length
+}
 
 /**
  * Spawns creeps for war operations based on WarStatus.
@@ -51,7 +58,8 @@ export const createImportantWarCreeps = wrap((spawn: StructureSpawn, warDepartme
         return null
     }
 
-    if (warDepartment.needsProtection && roomQuery.getCreepCount('attack') < ATTACKERS_COUNT) {
+    const attackersSent = countSentTo('attack', room, warDepartment.target)
+    if (warDepartment.needsProtection && attackersSent < ATTACKERS_COUNT) {
         return roleAttacker.create(spawn, warDepartment.target, capacity)
     }
 
@@ -102,14 +110,24 @@ export const createImportantWarCreeps = wrap((spawn: StructureSpawn, warDepartme
     }
 
     if (status === WarStatus.CLAIM || status === WarStatus.CLEAR_OWNER) {
-        if (warDepartment.hasStrongInvaderCore() && warDepartment.claimerSpotsAvailable() <= 1) {
+        if (warDepartment.hasStrongInvaderCore()) {
+            // A standing core renews its reservation every tick, so claimers would be wasted
+            if (warDepartment.hasUndefendedInvaderCore() && attackersSent < ATTACKERS_COUNT) {
+                return roleAttacker.create(spawn, warDepartment.target, capacity)
+            }
             return null
-        } else if (roomQuery.getCreepCount('claimer') === 0) {
-            return roleClaimer.create(spawn, warDepartment.target, {
-                minimal: warDepartment.canMinimallyClaim(),
-            })
+        }
+        const claimersSent = countSentTo('claimer', room, warDepartment.target)
+        if (claimersSent === 0) {
+            const minimal = warDepartment.canMinimallyClaim()
+            // Someone's reservation takes many CLAIM parts to clear, so wait for a full size claimer
+            return roleClaimer.create(
+                spawn,
+                warDepartment.target,
+                minimal ? { minimal } : { capacity },
+            )
         } else if (
-            warDepartment.claimerSpotsAvailable() > roomQuery.getCreepCount('claimer') &&
+            warDepartment.claimerSpotsAvailable() > claimersSent &&
             !warDepartment.canMinimallyClaim()
         ) {
             return roleClaimer.create(spawn, warDepartment.target)
