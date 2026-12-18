@@ -1,10 +1,11 @@
 import { expect } from 'chai'
-import { restore } from 'sinon'
+import { restore, stub } from 'sinon'
 
 // Loaded first: it declares the RoomMemory.scout type that the modules below rely on
 import '../../src/managers/scout-manager'
 import { MatrixCacheManager } from '../../src/matrix-cache'
 import { ROOM_MEMORY_EXPIRATION, clearStaleRoomMemory } from '../../src/main'
+import SignRunner, { SIGN_RETRY_TIME, SIGN_TIMEOUT, needsSign } from '../../src/tasks/sign'
 
 const setGame = (time: number, rooms: Record<string, unknown> = {}) => {
     ;(global as any).Game = { time, rooms, cpu: { limit: 100, getUsed: () => 0, bucket: 10000 } }
@@ -100,6 +101,51 @@ describe('memory pruning', () => {
             ;(global as any).Game.time = NOW + 1
             clearStaleRoomMemory()
             expect(Memory.rooms.W1N1).to.not.equal(undefined)
+        })
+    })
+
+    describe('signing', () => {
+        const task = (timestamp: number) => ({
+            type: 'sign' as const,
+            id: '1',
+            timestamp,
+            complete: false,
+            creep: 'worker',
+            source: '' as Id<Source>,
+            roomName: 'W1N1',
+            message: 'hi',
+        })
+        let room: any
+
+        beforeEach(() => {
+            room = { name: 'W1N1', memory: {}, controller: { pos: { x: 18, y: 33 } } }
+            setGame(5000, { W1N1: room })
+        })
+
+        it('walks to the controller with the game pathing, which ignores planned points', () => {
+            const creep: any = {
+                name: 'worker',
+                room,
+                signController: () => ERR_NOT_IN_RANGE,
+                moveTo: stub().returns(OK),
+            }
+            SignRunner.run(task(4990), creep)
+            expect(creep.moveTo.calledOnceWith(room.controller, { range: 1 })).to.equal(true)
+        })
+
+        it('gives up after the timeout and waits before trying the room again', () => {
+            const creep: any = { name: 'worker', room }
+            expect(SignRunner.cleanup(task(5000 - SIGN_TIMEOUT), creep)).to.equal(false)
+            expect(SignRunner.cleanup(task(5000 - SIGN_TIMEOUT - 1), creep)).to.equal(true)
+            expect(room.memory.signFailed).to.equal(5000)
+            expect(needsSign(room)).to.equal(false)
+            ;(global as any).Game.time = 5000 + SIGN_RETRY_TIME
+            expect(needsSign(room)).to.equal(true)
+        })
+
+        it('does not sign a room that is already signed', () => {
+            room.memory.signed = true
+            expect(needsSign(room)).to.equal(false)
         })
     })
 })

@@ -184,7 +184,7 @@ class RoleLogistics {
     @profile
     private canSign(): boolean {
         const home = Game.rooms[this.creep.memory.home]
-        if (!home || home.memory.signed) {
+        if (!home || !SignTask.needsSign(home)) {
             return false
         }
         const task = findTaskByType('sign')
