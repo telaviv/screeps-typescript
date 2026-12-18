@@ -32,6 +32,8 @@ const MATRIX_CACHE_ID = 'matrix-cache'
 const DEPRECATED_TAGS: MatrixTag[] = []
 /** Number of ticks before a cached matrix is eligible for eviction */
 const EVICTION_TIME = 2500
+/** Each cached matrix is checked for age on about one tick in this many */
+const EVICTION_CHECK_INTERVAL = 100
 
 /** Cost values for different terrain types in pathfinding */
 interface TerrainCosts {
@@ -350,36 +352,32 @@ export class MatrixCacheManager {
     }
 
     /**
-     * Clears stale cached matrices based on eviction time and hash.
+     * Clears cached matrices that are rebuilt every tick, deprecated, or older than EVICTION_TIME.
+     * Each entry is checked for age on about one tick in EVICTION_CHECK_INTERVAL, picked by a
+     * hash of the room, key and tick, so the checks are spread out over time.
+     * base-defense-bounds is defense state, not a cache, so age never removes it.
      * @param clearAll - If true, clears all caches regardless of age
      */
     @mprofile('MatrixCacheManager.clearCaches')
     public static clearCaches(clearAll = false): void {
         for (const [roomName, roomMemory] of Object.entries(Memory.rooms)) {
-            for (const key of Object.keys(roomMemory.matrixCache ?? {})) {
-                if (!roomMemory.matrixCache || !roomMemory.matrixCache[key as keyof MatrixCache]) {
-                    continue
-                }
+            const cache = roomMemory.matrixCache
+            if (!cache) {
+                continue
+            }
+            for (const key of Object.keys(cache)) {
                 if (clearAll) {
-                    delete roomMemory.matrixCache[key as keyof MatrixCache]
-                    continue
-                }
-                const time = roomMemory.matrixCache[key as keyof MatrixCache].time
-                if (Game.time - time > EVICTION_TIME && hash(`${roomName}:${key}`) % 100 === 0) {
-                    delete roomMemory.matrixCache[key as keyof MatrixCache]
+                    delete cache[key]
                 } else if (DEPRECATED_TAGS.some((tag) => keyToTags(key).includes(tag))) {
-                    delete roomMemory.matrixCache[key as keyof MatrixCache]
-                } else if (
-                    [
-                        tagsToKey(['default-terrain']),
-                        tagsToKey(['default-terrain', 'no-edges']),
-                    ].includes(key)
-                ) {
-                    continue
+                    delete cache[key]
                 } else if (keyToTags(key).includes('no-obstacles') || key === 'mine-travel') {
-                    delete roomMemory.matrixCache[key as keyof MatrixCache]
-                } else if (hash(`${roomName}:${key}`) % 100 === 0) {
-                    delete roomMemory.matrixCache[key as keyof MatrixCache]
+                    delete cache[key]
+                } else if (
+                    key !== 'base-defense-bounds' &&
+                    Game.time - cache[key].time > EVICTION_TIME &&
+                    hash(`${roomName}:${key}:${Game.time}`) % EVICTION_CHECK_INTERVAL === 0
+                ) {
+                    delete cache[key]
                 }
             }
         }

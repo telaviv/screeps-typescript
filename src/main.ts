@@ -158,6 +158,33 @@ const clearCreepMemory = wrap(() => {
     }
 }, 'main:clearCreepMemory')
 
+/** Ticks between checks for room memory that has expired */
+const ROOM_MEMORY_CHECK_INTERVAL = 1000
+/** Room memory not updated for this many ticks (about a week) is deleted */
+export const ROOM_MEMORY_EXPIRATION = 200000
+
+/**
+ * Deletes the memory of rooms that have not been seen for ROOM_MEMORY_EXPIRATION ticks.
+ * Rooms with an active war or mines, or that were manually denied, are kept.
+ * A room's memory is created again the next time it is seen.
+ */
+export const clearStaleRoomMemory = wrap(() => {
+    if (Game.time % ROOM_MEMORY_CHECK_INTERVAL !== 0) {
+        return
+    }
+    for (const [name, memory] of Object.entries(Memory.rooms)) {
+        if (Game.rooms[name] || Game.time - (memory.updated ?? 0) <= ROOM_MEMORY_EXPIRATION) {
+            continue
+        }
+        const hasWar = memory.war !== undefined && memory.war.status !== 'none'
+        const hasMines = (memory.mines?.length ?? 0) > 0
+        if (hasWar || hasMines || memory.scout?.manuallyDenied) {
+            continue
+        }
+        delete Memory.rooms[name]
+    }
+}, 'main:clearStaleRoomMemory')
+
 /**
  * Executes per-tick logic for an owned room.
  * Handles construction, link management, tower/spawn operations, and mine management.
@@ -332,6 +359,7 @@ const initialize = wrap(() => {
     }
 
     clearCreepMemory()
+    clearStaleRoomMemory()
     runScoutManager()
     // ScoutManager subscriptions run every tick to pick up rooms that newly gained features.
     ScoutManager.addSubscriptions()
