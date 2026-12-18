@@ -3,9 +3,10 @@ import { HostileRecorder } from 'hostiles'
 import { getCreeps, getLogisticsCreeps } from 'utils/creep'
 import roleAttacker, { calculateParts as calculateAttackerParts } from 'roles/attacker'
 import roleHealer from 'roles/healer'
-import roleBaseRepairer, {
+import {
     convertLogisticsToBaseRepairer,
     isBaseRepairer,
+    revertBaseRepairerToLogistics,
 } from 'roles/base-repairer'
 import { LogisticsCreep } from 'roles/logistics-constants'
 import { MatrixCacheManager } from 'matrix-cache'
@@ -169,6 +170,10 @@ export default class DefenseDepartment {
         if (!this.room.controller?.my) {
             return false
         }
+        // A room without a spawn has no walls to repair and cannot spawn attackers
+        if (this.room.find(FIND_MY_SPAWNS).length === 0) {
+            return false
+        }
 
         const hostileHealPower = this.calculateHostileHealingPower()
         if (hostileHealPower === 0) {
@@ -300,11 +305,13 @@ export default class DefenseDepartment {
      */
     @profile
     private revertBaseRepairersToLogistics(): void {
-        const allCreeps = this.room.find(FIND_MY_CREEPS)
-        const baseRepairers = allCreeps.filter(isBaseRepairer)
+        // Creeps from this room that are elsewhere were converted too
+        const baseRepairers = Object.values(Game.creeps)
+            .filter(isBaseRepairer)
+            .filter((creep) => creep.memory.home === this.room.name)
 
         for (const creep of baseRepairers) {
-            roleBaseRepairer.run(creep) // Will trigger transformToLogistics
+            revertBaseRepairerToLogistics(creep)
         }
     }
 }

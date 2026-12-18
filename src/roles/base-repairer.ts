@@ -59,6 +59,12 @@ class RoleBaseRepairer {
             return
         }
 
+        // Back to normal work once the home room has left base defense, wherever the creep is
+        if (Memory.rooms[this.creep.memory.home]?.baseDefense?.state !== 'repair') {
+            this.transformToLogistics()
+            return
+        }
+
         // Get the base defense matrix
         const matrix: CostMatrix | null = MatrixCacheManager.getBaseDefenseBounds(
             this.creep.room.name,
@@ -250,6 +256,11 @@ class RoleBaseRepairer {
     public static staticRun(creep: BaseRepairerCreep): void {
         new RoleBaseRepairer(creep).run()
     }
+}
+
+/** Turns a base-repairer back into the logistics creep it was before base defense */
+export function revertBaseRepairerToLogistics(creep: BaseRepairerCreep): void {
+    RoleBaseRepairer.transformToLogistics(creep)
 }
 
 export default {
