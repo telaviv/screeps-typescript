@@ -225,6 +225,7 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
         roomName,
         sources: sourcesArray,
         controller: controllerPosition,
+        mineral: mineralPosition,
         stamp: BUNKER,
     })
 
@@ -685,16 +686,36 @@ const assignRoomFeatures = Profiling.wrap(() => {
     }
 }, 'assignRoomFeatures')
 
+/** Ticks a builder loses to each trip for more energy */
+const REFILL_TICKS = 20
+/** Do not count the last part of a builder's life, or time it spends finishing other work */
+const BUILDER_RESERVE_TICKS = 200
+/** Builders must be able to finish the new spawn this many times over */
+const SPAWN_RELOCATION_MARGIN = 2
+
+/** Estimates how much construction progress a creep can add in the rest of its life */
+function getRemainingBuildProgress(creep: Creep): number {
+    const buildPerTick = creep.getActiveBodyparts(WORK) * BUILD_POWER
+    const load = creep.store.getCapacity()
+    if (!buildPerTick || !load) {
+        return 0
+    }
+    const ticks = Math.max((creep.ticksToLive ?? 0) - BUILDER_RESERVE_TICKS, 0)
+    return (ticks * load) / (load / buildPerTick + REFILL_TICKS)
+}
+
 /**
- * Checks if a room has sufficient workers to handle spawn relocation.
- * Requires at least 1 workers with more than 1400 ticks to live.
- * @param room - The room to check for workers
- * @returns True if the room has sufficient workers, false otherwise
+ * Checks if a room can replace its only spawn. Until the new one is finished no creeps can be
+ * spawned, so the builders that are alive now have to do all of it with energy that is already
+ * stored.
+ * @param room - The room to check
  */
-function hasSufficientWorkersForSpawnRelocation(room: Room): boolean {
-    const workers = getLogisticsCreeps({ room, preference: PREFERENCE_WORKER })
-    const healthyWorkers = workers.filter((worker) => (worker.ticksToLive ?? 0) > 1400)
-    return healthyWorkers.length >= 1
+export function canRelocateSpawn(room: Room): boolean {
+    const needed = CONSTRUCTION_COST[STRUCTURE_SPAWN] * SPAWN_RELOCATION_MARGIN
+    const stored = room.storage?.store.getUsedCapacity(RESOURCE_ENERGY) ?? 0
+    const builders = getLogisticsCreeps({ room, preference: PREFERENCE_WORKER })
+    const progress = builders.reduce((acc, creep) => acc + getRemainingBuildProgress(creep), 0)
+    return stored >= needed && progress >= needed
 }
 
 /**
@@ -743,28 +764,25 @@ const clearRooms = Profiling.wrap(() => {
             continue // Should not happen due to filter above, but be safe
         }
 
-        // Check if we have sufficient workers before destroying spawn
-        const movementHasSpawn = constructionFeatures.movement.spawn !== undefined
+        // Check if the new spawn can be finished before destroying this one
+        const movement = calculateBuildingDiff(room, features, constructionFeatures.movement)
+        const movementHasSpawn = movement.spawn !== undefined
         // Only apply spawn safety checks if this room's movement involves spawn
         if (movementHasSpawn) {
             if (findSpawnlessRooms().length > 0 || findSpawnRooms().length === 1) {
                 continue
             }
-            if (!hasSufficientWorkersForSpawnRelocation(room)) {
+            if (!canRelocateSpawn(room)) {
                 Logger.warning(
-                    'clearRooms:insufficient-workers',
+                    'clearRooms:cannot-relocate-spawn',
                     room.name,
-                    'Waiting for 1 workers with > 1400 TTL before relocating spawn',
+                    'Waiting for more builders or stored energy before relocating spawn',
                 )
                 continue
             }
         }
 
-        constructionFeatures.movement = calculateBuildingDiff(
-            room,
-            features,
-            constructionFeatures.movement ?? undefined,
-        )
+        constructionFeatures.movement = movement
         clearInvalidConstructionSites(room, features)
         destroyMovementStructures(room)
         // Note: movement will be cleared by handleMovementEventLog when all structures are destroyed

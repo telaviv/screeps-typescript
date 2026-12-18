@@ -8,6 +8,7 @@ import {
     isValidRoomPosition,
     placeBunker,
 } from '../../../src/stamps/placement'
+import { calculateStationaryPoints } from '../../../src/stamps/stationary-points'
 import { Position } from '../../../src/types'
 
 // Mock RoomTerrain for testing
@@ -59,6 +60,39 @@ describe('Bunker Placement', () => {
             expect(isValidRoomPosition({ x: 50, y: 25 })).to.be.false
             expect(isValidRoomPosition({ x: 25, y: -1 })).to.be.false
             expect(isValidRoomPosition({ x: 25, y: 50 })).to.be.false
+        })
+    })
+
+    describe('placeBunker with W55S32 fixture', () => {
+        // The best-scoring spot puts an extension and a road on the only two
+        // open tiles next to the source at (23, 26).
+        const fixture = JSON.parse(
+            fs.readFileSync(path.join(__dirname, '../../fixtures/terrain/W55S32.json'), 'utf8'),
+        ) as TerrainFixture & { mineral: Position }
+        const terrain = new MockRoomTerrain(fixture.terrain)
+        const sources = fixture.sources.map((pos, i) => ({ id: `source${i}`, ...pos }))
+
+        it('leaves every source a tile for its container', () => {
+            const result = placeBunker({
+                terrain,
+                roomName: fixture.roomName,
+                sources,
+                controller: fixture.controller,
+                mineral: fixture.mineral,
+                stamp: bunkerStamp,
+            })
+
+            expect(result.success).to.be.true
+            const points = calculateStationaryPoints(
+                terrain,
+                result.buildings,
+                sources,
+                fixture.controller,
+                fixture.mineral,
+            )
+            const container = points.sources.source0
+            expect(Math.abs(container.x - 23)).to.be.at.most(1)
+            expect(Math.abs(container.y - 26)).to.be.at.most(1)
         })
     })
 

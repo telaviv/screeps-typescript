@@ -15,6 +15,8 @@ export interface BunkerPlacementInput {
     roomName: string
     sources: Position[]
     controller: Position
+    /** Needs a free tile next to it for its container, like the sources and controller */
+    mineral?: Position
     stamp: Stamp
 }
 
@@ -103,31 +105,102 @@ export function placeBunker(input: BunkerPlacementInput): BunkerPlacementResult 
         ({ x: xa, y: ya }, { x: xb, y: yb }) => sumTransform[xa][ya] - sumTransform[xb][yb],
     )
 
-    // Select best position
-    const bestPosition = possiblePositions[0]
-    const score = sumTransform[bestPosition.x][bestPosition.y]
-
-    // Calculate top-left corner of stamp placement
-    const topLeft = {
-        x: bestPosition.x - minDistance,
-        y: bestPosition.y - minDistance,
+    // Select the best position that still leaves room for the creeps that work
+    // next to the sources, mineral and controller
+    for (const position of possiblePositions) {
+        // Calculate top-left corner of stamp placement
+        const topLeft = {
+            x: position.x - minDistance,
+            y: position.y - minDistance,
+        }
+        // Translate stamp buildings to room coordinates
+        const buildings = translateStampToRoom(stamp, topLeft, metadata)
+        if (leavesWorkTiles(terrain, buildings, input)) {
+            return {
+                success: true,
+                origin: topLeft,
+                center: position,
+                buildings,
+                score: sumTransform[position.x][position.y],
+                metadata: {
+                    stampMetadata: metadata,
+                    possiblePositions: possiblePositions.length,
+                    selectedPosition: position,
+                },
+            }
+        }
     }
 
-    // Translate stamp buildings to room coordinates
-    const buildings = translateStampToRoom(stamp, topLeft, metadata)
-
     return {
-        success: true,
-        origin: topLeft,
-        center: bestPosition,
-        buildings,
-        score,
+        success: false,
+        origin: null,
+        center: null,
+        buildings: new Map(),
+        score: Infinity,
         metadata: {
             stampMetadata: metadata,
             possiblePositions: possiblePositions.length,
-            selectedPosition: bestPosition,
+            selectedPosition: null,
         },
     }
+}
+
+/**
+ * Tiles next to a position that are not walls and not covered by a bunker
+ * building that blocks creeps (ramparts and containers don't block).
+ */
+function freeTilesAround(
+    terrain: Pick<RoomTerrain, 'get'>,
+    blocked: Set<string>,
+    { x, y }: Position,
+): string[] {
+    const free: string[] = []
+    for (let nx = Math.max(0, x - 1); nx <= Math.min(49, x + 1); nx++) {
+        for (let ny = Math.max(0, y - 1); ny <= Math.min(49, y + 1); ny++) {
+            const key = `${nx},${ny}`
+            if (
+                (nx !== x || ny !== y) &&
+                terrain.get(nx, ny) !== TERRAIN_MASK_WALL &&
+                !blocked.has(key)
+            ) {
+                free.push(key)
+            }
+        }
+    }
+    return free
+}
+
+/**
+ * Whether a bunker layout leaves each source its own free tile for a container,
+ * and a free tile next to the mineral and the controller.
+ */
+function leavesWorkTiles(
+    terrain: Pick<RoomTerrain, 'get'>,
+    buildings: Map<string, Position[]>,
+    { sources, controller, mineral }: BunkerPlacementInput,
+): boolean {
+    const blocked = new Set<string>()
+    for (const [structureType, positions] of buildings.entries()) {
+        if (structureType === 'rampart' || structureType === 'container') {
+            continue
+        }
+        for (const pos of positions) {
+            blocked.add(`${pos.x},${pos.y}`)
+        }
+    }
+    const sourceTiles = new Set<string>()
+    for (const source of sources) {
+        const free = freeTilesAround(terrain, blocked, source)
+        if (free.length === 0) {
+            return false
+        }
+        free.forEach((key) => sourceTiles.add(key))
+    }
+    if (sourceTiles.size < sources.length) {
+        return false
+    }
+    const others = mineral ? [controller, mineral] : [controller]
+    return others.every((pos) => freeTilesAround(terrain, blocked, pos).length > 0)
 }
 
 /**
