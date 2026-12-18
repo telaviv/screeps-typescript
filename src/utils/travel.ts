@@ -11,6 +11,7 @@ import { MatrixCacheManager } from 'matrix-cache'
 import BuildManager from 'managers/build-manager'
 import { RoadGraph } from 'types'
 import { MoveToReturnCode } from './creep'
+import { RoomType, getRoomType } from './room'
 import { safeRoomCallback } from './world'
 import { wrap } from './profiling'
 import { trackPosition } from './deadlock'
@@ -101,16 +102,41 @@ function roomCallback(roomName: string, forceSafe?: true): CostMatrix | boolean 
     return MatrixCacheManager.getTravelMatrix(roomName)
 }
 
-function routeCallback(fromRoom: string, toRoom: string): number | undefined {
+/**
+ * Route cost of a room. Source keeper rooms are left out unless allowed: keepers kill small
+ * creeps, and a route that only passes nearby can still cut across a keeper room's corner.
+ * Callers retry with them allowed when there is no other way.
+ */
+function routeCallback(
+    fromRoom: string,
+    toRoom: string,
+    allowKeeperRooms = false,
+): number | undefined {
     if (!safeRoomCallback(toRoom)) {
+        return Infinity
+    }
+    if (!allowKeeperRooms && touchesKeeperRoom(fromRoom, toRoom)) {
         return Infinity
     }
     return undefined
 }
 
+/**
+ * Whether a step of a route enters or leaves a source keeper room, other than the given rooms.
+ * Cartographer passes a corner room it wants to add as the first argument, so both are checked.
+ */
+function touchesKeeperRoom(fromRoom: string, toRoom: string, except: string[] = []): boolean {
+    return [fromRoom, toRoom].some(
+        (room) => !except.includes(room) && getRoomType(room) === RoomType.SOURCE_KEEPER,
+    )
+}
+
 const moveToRoomRouteCallback =
-    (room: string, currentRoom: string) =>
+    (room: string, currentRoom: string, allowKeeperRooms = false) =>
     (fromRoom: string, toRoom: string): number | undefined => {
+        if (!allowKeeperRooms && touchesKeeperRoom(fromRoom, toRoom, [room, currentRoom])) {
+            return Infinity
+        }
         if (
             toRoom === room ||
             fromRoom === room ||
@@ -119,7 +145,7 @@ const moveToRoomRouteCallback =
         ) {
             return undefined
         }
-        return routeCallback(fromRoom, toRoom)
+        return routeCallback(fromRoom, toRoom, true)
     }
 
 const moveToRoomRoomCallback =
@@ -211,15 +237,18 @@ export const moveToRoom = wrap(
         }
 
         const moveToCartographerStartCPU = Game.cpu.getUsed()
-        const err = moveToCartographer(
-            creep,
-            { pos: new RoomPosition(25, 25, roomName), range: MAX_ROOM_RANGE },
-            {
+        const target = { pos: new RoomPosition(25, 25, roomName), range: MAX_ROOM_RANGE }
+        const moveAround = (allowKeeperRooms: boolean) =>
+            moveToCartographer(creep, target, {
                 roomCallback: moveToRoomRoomCallback(roomName, creep.room.name),
-                routeCallback: moveToRoomRouteCallback(roomName, creep.room.name),
+                routeCallback: moveToRoomRouteCallback(roomName, creep.room.name, allowKeeperRooms),
                 ...cartographerOpts,
-            },
-        )
+            })
+        let err = moveAround(false)
+        if (err === ERR_NO_PATH && !cartographerOpts.routeCallback) {
+            // The only way may lead through a source keeper room
+            err = moveAround(true)
+        }
         if (err === ERR_NO_PATH) {
             Logger.error('moveToCartographer:no-path', creep.name, creep.room.name, roomName)
         }
@@ -424,7 +453,9 @@ export const moveTo = (
                 swampCost: 5,
                 maxOps: 2000,
                 roomCallback,
-                routeCallback,
+                // The only way may lead through a source keeper room
+                routeCallback: (fromRoom: string, toRoom: string) =>
+                    routeCallback(fromRoom, toRoom, true),
                 ...opts,
             })
             // Logger.error(`moveTo: ${Game.cpu.getUsed() - startCPU}`, creep.name, target, err)
@@ -480,11 +511,22 @@ export function moveTowardMinePath(creep: Creep, path: MinePathEntry[]): MoveToR
     }
 
     // Not on road graph or no A* path — use cartographer
-    const firstInRoom = stepsInRoom[0]
-    return moveWithinRoom(creep, {
-        pos: new RoomPosition(firstInRoom.x, firstInRoom.y, roomName),
-        range: 0,
-    })
+    return moveOntoMinePath(creep, stepsInRoom)
+}
+
+/**
+ * Walks a creep that is off the road graph to the nearest free step of a mine path.
+ * Creeps are obstacles in the room matrix, so aiming for one fixed step fails with
+ * ERR_NO_PATH whenever another creep stands on it (such as a worker next to storage).
+ */
+function moveOntoMinePath(creep: Creep, stepsInRoom: MinePathEntry[]): MoveToReturnCode {
+    return moveWithinRoomToNearest(
+        creep,
+        stepsInRoom.map((step) => ({
+            pos: new RoomPosition(step.x, step.y, step.roomName),
+            range: 0,
+        })),
+    )
 }
 
 /**
@@ -531,11 +573,7 @@ function moveTowardMinePathAvoidingStuck(creep: Creep, path: MinePathEntry[]): M
     }
 
     // Not on road graph or no A* path — use cartographer
-    const firstInRoom = stepsInRoom[0]
-    return moveWithinRoom(creep, {
-        pos: new RoomPosition(firstInRoom.x, firstInRoom.y, roomName),
-        range: 0,
-    })
+    return moveOntoMinePath(creep, stepsInRoom)
 }
 
 /** Moves within current room to the nearest of multiple targets, using per-room cost matrix */
