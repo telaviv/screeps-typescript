@@ -25,6 +25,8 @@ type WallId = Id<Wall>
 
 /** Modulo divisor for throttling repair actions based on WORK parts */
 const WORK_MODULO = 3
+/** Repairs are throttled to save energy while storage holds less than this */
+const LOW_STORAGE_ENERGY = 50000
 
 /** Mason creep with typed memory */
 export interface Mason extends ResourceCreep {
@@ -153,7 +155,7 @@ export class MasonCreep {
         }
 
         this.repairTarget = structure.id
-        if (Game.time % (Math.floor(this.creep.getActiveBodyparts(WORK) / WORK_MODULO) + 1) !== 0) {
+        if (!this.isRepairTick()) {
             Logger.debug('mason:repair:skip', this.creep.name, structure.id)
             return
         }
@@ -164,6 +166,16 @@ export class MasonCreep {
         } else if (err !== OK && err !== ERR_TIRED) {
             Logger.warning('logistics:repair-wall:failure', this.creep.name, err)
         }
+    }
+
+    /** Checks if the mason may repair now: every tick, or only some ticks when energy is low */
+    private isRepairTick(): boolean {
+        const stored = this.room.storage?.store.getUsedCapacity(RESOURCE_ENERGY) ?? 0
+        if (stored >= LOW_STORAGE_ENERGY) {
+            return true
+        }
+        const interval = Math.floor(this.creep.getActiveBodyparts(WORK) / WORK_MODULO) + 1
+        return Game.time % interval === 0
     }
 
     /**
