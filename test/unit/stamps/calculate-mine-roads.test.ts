@@ -173,4 +173,37 @@ describe('calculateMineRoads', () => {
 
         assert.equal(roadsOnTower.length, 0, 'Should not place mine roads on positions with towers')
     })
+    it('does not run mine roads through spots where base creeps stand for good', () => {
+        // A road straight east from storage, as a road to a source would be, with a harvester's
+        // spot on it
+        const baseBunkerBuildings = new Map<string, { x: number; y: number }[]>()
+        const road = []
+        for (let x = 26; x < 49; x++) {
+            road.push({ x, y: 25 })
+        }
+        baseBunkerBuildings.set('road', road)
+        const harvesterSpot = { x: 30, y: 25 }
+        ;(global as any).Memory.rooms.E53S29.scout.controllerPosition = { x: 20, y: 20 }
+
+        const results = calculateMineRoads(
+            'E52S29',
+            { x: 25, y: 25 },
+            [{ name: 'E53S29' }],
+            baseBunkerBuildings,
+            [harvesterSpot],
+        )
+
+        assert.equal(results.length, 1, 'Should calculate roads for the mine')
+        const result = results[0]
+        const onSpot = (p: { x: number; y: number; roomName?: string }) =>
+            p.x === harvesterSpot.x &&
+            p.y === harvesterSpot.y &&
+            (p.roomName === undefined || p.roomName === 'E52S29')
+        assert.isFalse(result.minerRoads.some(onSpot), 'no mine road on the harvester spot')
+        for (const path of Object.values(result.sourcePaths)) {
+            assert.isFalse(path.some(onSpot), 'no source path through the harvester spot')
+        }
+        assert.isNotNull(result.controllerPath)
+        assert.isFalse(result.controllerPath!.some(onSpot), 'no controller path through it')
+    })
 })

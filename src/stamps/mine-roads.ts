@@ -69,7 +69,8 @@ function findNearestSourceId(
 
 /**
  * Builds the multi-room cost callback for pathfinding from base to mine.
- * Prefers bunker road tiles, blocks all other bunker structures, and blocks source tiles.
+ * Prefers bunker road tiles, blocks all other bunker structures, the base's stationary points
+ * (where harvesters and link haulers stand all their lives), and source tiles.
  */
 function buildMineRoadCostCallback(
     baseRoomName: string,
@@ -77,8 +78,14 @@ function buildMineRoadCostCallback(
     baseBunkerBuildings: Map<string, Position[]>,
     mineName: string,
     sourcePositions: Position[],
+    baseStationaryPoints: Position[],
 ): MultiRoomCostCallback {
     const obstacles = new Set<string>()
+    // A road to a source ends on the harvester's tile, so without this a mine road could follow
+    // it and run on through the harvester, which never moves out of the way
+    for (const pos of baseStationaryPoints) {
+        obstacles.add(`${baseRoomName}:${pos.x},${pos.y}`)
+    }
     const roadPositions = new Set<string>()
 
     for (const pos of baseBunkerBuildings.get('road') ?? []) {
@@ -308,6 +315,7 @@ function calculateMineRoad(
     baseBunkerBuildings: Map<string, Position[]>,
     sourceEntries: [string, Position][],
     controllerPos: Position | undefined,
+    baseStationaryPoints: Position[],
 ): MineRoadResult | null {
     const getCost = buildMineRoadCostCallback(
         baseRoomName,
@@ -315,6 +323,7 @@ function calculateMineRoad(
         baseBunkerBuildings,
         mineName,
         sourceEntries.map(([, pos]) => pos),
+        baseStationaryPoints,
     )
 
     const sourceResult = calculateSourcePaths(
@@ -353,6 +362,8 @@ function calculateMineRoad(
  * @param storage - Position of storage link in base room (start of all paths)
  * @param mines - List of mines assigned to this base room
  * @param baseBunkerBuildings - Map of structure types to positions in the base bunker
+ * @param baseStationaryPoints - Tiles in the base where creeps stand for good (harvesters,
+ *   mineral harvester, controller link hauler); roads must not pass through them
  * @returns Array of mine road results
  */
 export function calculateMineRoads(
@@ -360,6 +371,7 @@ export function calculateMineRoads(
     storage: Position,
     mines: Mine[],
     baseBunkerBuildings: Map<string, Position[]>,
+    baseStationaryPoints: Position[] = [],
 ): MineRoadResult[] {
     const results: MineRoadResult[] = []
 
@@ -381,6 +393,7 @@ export function calculateMineRoads(
             baseBunkerBuildings,
             Object.entries(scout.sourcePositions),
             scout.controllerPosition,
+            baseStationaryPoints,
         )
 
         if (result) {

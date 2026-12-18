@@ -17,6 +17,7 @@ import {
     getConstructionFeatures,
     getConstructionFeaturesV3,
     getStationaryPoints,
+    isStationaryBase,
     constructionFeaturesV3NeedsUpdate,
     MinerInformation,
 } from 'construction-features'
@@ -156,8 +157,7 @@ function rebuildRoadGraph(roomName: string): void {
         Logger.warning('rebuildRoadGraph: no features for room', roomName)
         return
     }
-    const room = Game.rooms[roomName]
-    memory.roadGraph = buildRoadGraph(features, room ? getObstacleKeys(room) : undefined)
+    memory.roadGraph = buildRoadGraph(features, getRoadGraphObstacleKeys(roomName))
     Logger.warning(
         'rebuildRoadGraph: built graph with',
         Object.keys(memory.roadGraph.nodes).length,
@@ -288,7 +288,20 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
     // Use storage link stationary point - it's always accessible and walkable
     const startPos = stationaryPoints.storageLink
 
-    const mineRoadResults = calculateMineRoads(roomName, startPos, mines, placementResult.buildings)
+    // Creeps stand on these for good, so mine roads must go around them. The storage link is
+    // left out: every mine road starts there.
+    const baseStationaryPoints: Position[] = [
+        ...Object.values(stationaryPoints.sources),
+        stationaryPoints.mineral,
+        stationaryPoints.controllerLink,
+    ]
+    const mineRoadResults = calculateMineRoads(
+        roomName,
+        startPos,
+        mines,
+        placementResult.buildings,
+        baseStationaryPoints,
+    )
 
     // Combine all roads
     const mineRoadsInBase: Position[] = []
@@ -855,6 +868,29 @@ function calculateRoomMovement() {
 }
 
 /**
+ * Tiles to leave out of a room's road graph: tiles with buildings on them, and the stationary
+ * points where harvesters, the mineral harvester and the controller link hauler stand for good.
+ * A road can run onto a harvester's tile, and a route through it would wait on the harvester.
+ * The storage link is kept, because every mine path starts there.
+ */
+export function getRoadGraphObstacleKeys(room: Room | string): Set<string> {
+    const roomObject = typeof room === 'string' ? Game.rooms[room] : room
+    const keys = roomObject ? getObstacleKeys(roomObject) : new Set<string>()
+    const points = getStationaryPoints(room)
+    if (!points) {
+        return keys
+    }
+    const stationary: Position[] = Object.values(points.sources)
+    if (isStationaryBase(points)) {
+        stationary.push(points.mineral, points.controllerLink)
+    }
+    for (const pos of stationary) {
+        keys.add(`${pos.x},${pos.y}`)
+    }
+    return keys
+}
+
+/**
  * Lazily builds road graphs for rooms where all roads are now complete, and garbage-collects
  * graphs for rooms where roads are no longer all present (e.g. a road was destroyed).
  * Also rebuilds graphs when a building starts or stops covering a planned road.
@@ -874,7 +910,7 @@ const updateRoadGraphs = Profiling.wrap(() => {
             Logger.warning('updateRoadGraphs:gc', room.name, '(road removed)')
             delete memory.roadGraph
         } else if (allBuilt) {
-            const obstacleKeys = getObstacleKeys(room)
+            const obstacleKeys = getRoadGraphObstacleKeys(room)
             if (
                 !memory.roadGraph ||
                 !isRoadGraphCurrent(memory.roadGraph, features.features, obstacleKeys)
