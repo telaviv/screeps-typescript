@@ -36,7 +36,7 @@ import { isTravelTask } from 'tasks/travel/utils'
 import roleEnergyHauler, { EnergyHauler } from 'roles/energy-hauler'
 import roleMason, { MasonCreep } from 'roles/mason'
 import DefenseDepartment from 'defense-department'
-import { MineManager } from 'managers/mine-manager'
+import { MIN_HAULER_CAPACITY, MineManager } from 'managers/mine-manager'
 import RoleLogistics from 'roles/logistics'
 import { RoomManager } from 'managers/room-manager'
 import RoomQuery from 'spawn/room-query'
@@ -453,8 +453,23 @@ function createWorkersForMines(
     capacity: number,
     roomQuery: RoomQuery,
 ): boolean {
-    const mines = sortBy(roomQuery.getMineManagers(), (mm) => mm.hasEnoughHarvesters())
+    // Mines without a harvester first, then the ones shortest of haulers
+    const mines = sortBy(roomQuery.getMineManagers(), [
+        (mm) => mm.hasEnoughHarvesters(),
+        (mm) => -mm.haulerShortfallRatio(),
+    ])
+    for (const mineManager of mines) {
+        retireSurplusHaulers(mineManager)
+    }
     return mines.some((mm) => mm.needsAttention() && createMineWorkers(spawn, capacity, mm))
+}
+
+/** Stops renewing haulers the mine can do without, so they die instead of piling up */
+function retireSurplusHaulers(mineManager: MineManager): void {
+    for (const hauler of mineManager.getSurplusHaulers() as RemoteHauler[]) {
+        Logger.info('createWorkersForMines:surplus-hauler', mineManager.name, hauler.name)
+        roleRemoteHauler.cancelAutoRenew(hauler)
+    }
 }
 
 /** Spawns a harvester if the mine needs one, even if the mine is not visible */
@@ -580,6 +595,9 @@ const createMineWorkers = wrap(
             )
         }
 
+        // Haulers wait for the energy they need: smaller ones would only be topped up again
+        const haulerCapacity = effectiveCapacity
+
         // Ensure we never try to spawn with more energy than available
         effectiveCapacity = Math.min(effectiveCapacity, spawn.room.energyAvailable)
 
@@ -605,12 +623,13 @@ const createMineWorkers = wrap(
                 roleRemoteHauler.cancelAutoRenew(hauler)
             }
         }
-
-        if (!mineManager.hasEnoughHaulers()) {
+        const haulerShortfall = mineManager.getHaulerShortfall()
+        if (haulerShortfall > 0) {
             roleRemoteHauler.create(spawn, {
                 remote: mineManager.name,
-                capacity: effectiveCapacity,
+                capacity: haulerCapacity,
                 roadsBuilt,
+                carryCapacity: Math.max(haulerShortfall, MIN_HAULER_CAPACITY),
             })
             return true
         }

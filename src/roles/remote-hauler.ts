@@ -517,8 +517,11 @@ export class RemoteHaulerCreep {
 
 interface CreateOpts {
     remote: string
+    /** Most energy to spend on the body */
     capacity: number
     roadsBuilt: boolean
+    /** CARRY capacity wanted. The body is no bigger than needed for it. */
+    carryCapacity?: number
 }
 const roleRemoteHauler = {
     run: wrap((creep: RemoteHauler) => {
@@ -538,9 +541,16 @@ const roleRemoteHauler = {
         for (const id of sourceIds) {
             pickupTracker[id as Id<Source>] = false
         }
+        const carryParts =
+            opts.carryCapacity !== undefined
+                ? Math.max(1, Math.ceil(opts.carryCapacity / CARRY_CAPACITY))
+                : MAX_CREEP_SIZE
         const body = opts.roadsBuilt
-            ? fromBodyPlan(opts.capacity, [CARRY, CARRY, MOVE], { fixed: [WORK, MOVE] })
-            : fromBodyPlan(opts.capacity, [CARRY, MOVE])
+            ? fromBodyPlan(opts.capacity, [CARRY, CARRY, MOVE], {
+                  fixed: [WORK, MOVE],
+                  maxCopies: Math.ceil(carryParts / 2),
+              })
+            : fromBodyPlan(opts.capacity, [CARRY, MOVE], { maxCopies: carryParts })
         const err = spawn.spawnCreep(body, name, {
             memory: {
                 role: ROLE,

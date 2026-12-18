@@ -1,4 +1,4 @@
-import { sum } from 'lodash'
+import { sortBy, sum } from 'lodash'
 
 import * as Logger from 'utils/logger'
 import { ATTACKERS_COUNT } from 'spawn/strategy/constants'
@@ -7,6 +7,7 @@ import {
     getConstructionFeatures,
     getConstructionFeaturesV3,
     getConstructionFeaturesV3Type,
+    getMinePaths,
     getStationaryPointsMine,
 } from 'construction-features'
 import { HostileRecorder } from 'hostiles'
@@ -30,8 +31,14 @@ const MAX_BUILD_PARTS = 15
 /** Construction progress left per WORK part that should be building */
 const PROGRESS_PER_BUILD_PART = 1000
 const MAX_BUILDER_COUNT = 4
-/** Estimated round-trip time for haulers to remote mines */
-const HAULER_ROUND_TRIP_TIME = 100
+/** Round trip for a hauler while the mine paths are not calculated yet */
+const DEFAULT_HAULER_ROUND_TRIP_TIME = 100
+/** Ticks a hauler loses on each round trip picking up, dropping off and waiting in traffic */
+const HAULER_STOP_TICKS = 10
+/** Extra CARRY capacity to cover delays on the road */
+const HAULER_CAPACITY_BUFFER = 1.2
+/** Smallest hauler worth spawning, in CARRY capacity: a smaller one costs more CPU than it hauls */
+export const MIN_HAULER_CAPACITY = 10 * CARRY_CAPACITY
 
 /** Remote mining room configuration stored in memory */
 export interface Mine {
@@ -636,26 +643,105 @@ export class MineManager {
         )
     }
 
+    /** Ticks for a hauler to go from the base's storage to the source and back */
+    haulerRoundTripTicks(sourceId: Id<Source>): number {
+        const path = getMinePaths(this.roomName)?.[`storage:source-${this.roomName}-${sourceId}`]
+        if (!path || path.length === 0) {
+            return DEFAULT_HAULER_ROUND_TRIP_TIME
+        }
+        return 2 * path.length + HAULER_STOP_TICKS
+    }
+
     /**
-     * Checks if hauler capacity matches energy production.
-     * Reserved rooms produce 10 energy/tick, unreserved produce 5.
-     * Uses 1.5x buffer to account for pathing delays, congestion, and spikes.
+     * CARRY capacity the haulers need to keep up with the sources: the energy each source
+     * produces during one round trip from the base, plus a buffer.
+     * A reserved source produces 10 energy a tick, an unreserved one 5.
      */
-    public hasEnoughHaulers(): boolean {
-        // Haulers need the roads, but not the container: they also pick up dropped energy
+    requiredHaulerCapacity(): number {
+        if (!this.room) {
+            return 0
+        }
+        const sourceCapacity = this.hasCapacityToReserve()
+            ? SOURCE_ENERGY_CAPACITY
+            : SOURCE_ENERGY_NEUTRAL_CAPACITY
+        const energyPerTick = sourceCapacity / ENERGY_REGEN_TIME
+        const energyPerRoundTrip = sum(
+            this.room
+                .find(FIND_SOURCES)
+                .map((source) => energyPerTick * this.haulerRoundTripTicks(source.id)),
+        )
+        return Math.ceil(energyPerRoundTrip * HAULER_CAPACITY_BUFFER)
+    }
+
+    /**
+     * Haulers that will still be working by the time a replacement could arrive.
+     * Haulers that renew themselves always count.
+     */
+    private lastingHaulers(): Creep[] {
+        const roundTrips = this.room
+            ? this.room.find(FIND_SOURCES).map((source) => this.haulerRoundTripTicks(source.id))
+            : []
+        const roundTrip =
+            roundTrips.length > 0 ? Math.max(...roundTrips) : DEFAULT_HAULER_ROUND_TRIP_TIME
+        const travelTicks = roundTrip / 2
+        return this.getHaulers().filter((hauler) => {
+            if (
+                (hauler.memory as RemoteHaulerMemory).autoRenew ||
+                hauler.ticksToLive === undefined
+            ) {
+                return true
+            }
+            const replacementTicks = hauler.body.length * CREEP_SPAWN_TIME + travelTicks
+            return hauler.ticksToLive > replacementTicks
+        })
+    }
+
+    /**
+     * CARRY capacity the mine is short of. Haulers need the roads, but not the container: they
+     * also pick up dropped energy. Until the roads are finished no haulers are asked for.
+     */
+    getHaulerShortfall(): number {
         if (!this.roadsFinished()) {
-            return true
+            return 0
         }
+        const capacity = sum(this.lastingHaulers().map(haulerCapacity))
+        return Math.max(0, this.requiredHaulerCapacity() - capacity)
+    }
 
-        const energyProducedPerRoundTrip =
-            this.sourceCount() * (this.hasCapacityToReserve() ? 10 : 5) * HAULER_ROUND_TRIP_TIME
-        let haulerCapacity = 0
-        for (const hauler of this.getHaulers()) {
-            haulerCapacity += hauler.getActiveBodyparts(CARRY) * CARRY_CAPACITY
+    /** The share of the required hauler capacity that is missing, from 0 to 1 */
+    haulerShortfallRatio(): number {
+        if (!this.room) {
+            return 0
         }
+        const required = this.requiredHaulerCapacity()
+        return required > 0 ? this.getHaulerShortfall() / required : 0
+    }
 
-        // Increase the capacity requirement to account for slack/buffer
-        return haulerCapacity >= 1.5 * energyProducedPerRoundTrip
+    /** Checks if hauler capacity matches energy production */
+    public hasEnoughHaulers(): boolean {
+        return this.getHaulerShortfall() === 0
+    }
+
+    /**
+     * Renewing haulers the mine can do without, smallest first. They should be left to die
+     * instead of being renewed, so the mine does not keep more haulers than it needs.
+     */
+    getSurplusHaulers(): Creep[] {
+        if (!this.room || !this.roadsFinished()) {
+            return []
+        }
+        const haulers = this.lastingHaulers()
+        let spare = sum(haulers.map(haulerCapacity)) - this.requiredHaulerCapacity()
+        const surplus: Creep[] = []
+        const renewing = haulers.filter((h) => (h.memory as RemoteHaulerMemory).autoRenew)
+        for (const hauler of sortBy(renewing, haulerCapacity)) {
+            if (haulerCapacity(hauler) > spare) {
+                break
+            }
+            spare -= haulerCapacity(hauler)
+            surplus.push(hauler)
+        }
+        return surplus
     }
 
     hasClaimSpotAvailable(): boolean {
@@ -767,4 +853,8 @@ export class MineDecider {
         const mines = Memory.rooms[miner].mines
         mines.push({ name: mine })
     }
+}
+
+function haulerCapacity(hauler: Creep): number {
+    return hauler.getActiveBodyparts(CARRY) * CARRY_CAPACITY
 }

@@ -376,4 +376,100 @@ describe('creeps for mines', () => {
         expect(manager().controllerReserved()).to.equal(true)
         expect(manager().controllerReservationTicksLeft()).to.equal(3909)
     })
+
+    describe('haulers', () => {
+        const PATH_KEY = `storage:source-${MINE}-source`
+        const hauler = (carry: number, memory = {}) => {
+            addCreep(
+                'remote-hauler',
+                { remote: MINE, autoRenew: true, ...memory },
+                { [CARRY]: carry },
+            )
+            return Object.values(creeps).pop() as any
+        }
+        const spawnedCarry = () =>
+            spawnCreep.firstCall.args[0].filter((part: string) => part === CARRY).length
+
+        beforeEach(() => {
+            addHarvester({ [WORK]: 5 })
+            reserve(ME, 4000)
+            // 29 steps from the storage to the source: a round trip of 68 ticks
+            stub(constructionFeatures, 'getMinePaths').returns({ [PATH_KEY]: Array(29) } as any)
+        })
+
+        it('works out the capacity needed from the path to the source', () => {
+            // 10 energy a tick for 68 ticks, plus a fifth
+            expect(manager().requiredHaulerCapacity()).to.equal(816)
+        })
+
+        it('assumes a round trip of 100 ticks before the paths are calculated', () => {
+            ;(constructionFeatures.getMinePaths as SinonStub).returns(null)
+            expect(manager().requiredHaulerCapacity()).to.equal(1200)
+        })
+
+        it('builds a hauler only as big as the capacity that is missing', () => {
+            hauler(6)
+            expect(manager().getHaulerShortfall()).to.equal(516)
+            expect(firstSpawned()).to.equal('remote-hauler')
+            expect(spawnedCarry()).to.equal(12)
+        })
+
+        it('does not build a tiny hauler for a small gap', () => {
+            hauler(15)
+            expect(firstSpawned()).to.equal('remote-hauler')
+            expect(spawnedCarry()).to.equal(10)
+        })
+
+        it('waits for the energy for the hauler instead of building a smaller one', () => {
+            base.energyAvailable = 1000
+            firstSpawned()
+            expect(spawnedCarry()).to.equal(18)
+        })
+
+        it('keeps renewing a deliberately small hauler', () => {
+            hauler(6)
+            firstSpawned()
+            expect(spawnCreep.firstCall.args[2].memory.creationCapacity).to.equal(2300)
+        })
+
+        it('lets haulers the mine can do without stop renewing, smallest first', () => {
+            const big = hauler(20)
+            const small = [hauler(4), hauler(4)]
+            expect(manager().getSurplusHaulers()).to.deep.equal(small)
+            firstSpawned()
+            expect(small.map((creep) => creep.memory.autoRenew)).to.deep.equal([false, false])
+            expect(big.memory.autoRenew).to.equal(true)
+        })
+
+        it('replaces a hauler that dies before a new one could arrive', () => {
+            const old = hauler(20, { autoRenew: false })
+            old.body = Array(30)
+            old.ticksToLive = 500
+            expect(manager().hasEnoughHaulers()).to.equal(true)
+            old.ticksToLive = 100
+            expect(manager().getHaulerShortfall()).to.equal(816)
+        })
+
+        it('serves the mine shortest of haulers first', () => {
+            const next = 'W56S37'
+            // Wants only a reserver, which comes after haulers
+            const reservation = { username: ME, ticksToEnd: 3000 }
+            Game.rooms[next] = {
+                ...mine,
+                name: next,
+                controller: { ...mine.controller, reservation },
+            }
+            base.memory.mines.unshift({ name: next })
+            const nextManager = new MineManager(next, base)
+            stub(MineManager.prototype, 'hasEnoughHarvesters').returns(true)
+            stub(MineManager.prototype, 'getHaulerShortfall').callsFake(function (
+                this: MineManager,
+            ) {
+                return this.name === MINE ? 816 : 0
+            })
+            expect(nextManager.haulerShortfallRatio()).to.equal(0)
+            expect(firstSpawned()).to.equal('remote-hauler')
+            expect(spawnCreep.firstCall.args[2].memory.remote).to.equal(MINE)
+        })
+    })
 })
