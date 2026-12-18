@@ -1,20 +1,28 @@
 import { expect } from 'chai'
-import { SinonStub, restore, stub } from 'sinon'
+import { restore, stub } from 'sinon'
 import { PREFERENCE_WORKER, TASK_COLLECTING } from '../../../src/roles/logistics-constants'
 import * as mineralManager from '../../../src/managers/mineral-manager'
 import * as creepUtils from '../../../src/utils/creep'
 import * as energyTask from '../../../src/tasks/usage-utils'
 import * as taskRunner from '../../../src/tasks/runner'
+import * as PickupTask from '../../../src/tasks/pickup'
+import * as TransferTask from '../../../src/tasks/transfer'
+import * as WithdrawTask from '../../../src/tasks/withdraw'
 import * as travel from '../../../src/utils/travel'
 import { clearAll } from '../../../src/utils/time-cache'
 import RoleLogistics from '../../../src/roles/logistics'
+import roleEnergyHauler from '../../../src/roles/energy-hauler'
+import * as roomUtils from '../../../src/utils/room'
+import * as virtualStorage from '../../../src/utils/virtual-storage'
 
 const HOME = 'W57S37'
 
 /** Minimal Store with a capacity shared between resources, like a creep or container */
 class FakeStore {
     [resource: string]: any
-    constructor(private capacity: number, contents: Record<string, number>) {
+    constructor(capacity: number, contents: Record<string, number>) {
+        // Like the real Store, only resources show up as keys
+        Object.defineProperty(this, 'capacity', { value: capacity })
         Object.assign(this, contents)
     }
     getUsedCapacity(resource?: string): number {
@@ -33,9 +41,9 @@ describe('mineral delivery', () => {
     let room: any
     let container: any
     let storage: any
-    let creep: any
-    let travelTicks: number
-    let mineralAmount: number
+    let hauler: any
+    let needsEnergy: boolean
+    let said: string[]
 
     const move = (from: any, to: any, resource: string, amount: number) => {
         const moved = Math.min(amount, from[resource] ?? 0, to.getFreeCapacity())
@@ -43,45 +51,22 @@ describe('mineral delivery', () => {
         to[resource] = (to[resource] ?? 0) + moved
     }
 
-    /** Runs the worker like the main loop does; every trip takes a few ticks */
-    const runTicks = (ticks: number) => {
-        for (let i = 0; i < ticks; i++) {
-            Game.time++
-            clearAll()
-            RoleLogistics.staticRun(creep)
-            taskRunner.cleanup()
+    /** Adds a creep that needs three ticks to reach whatever it withdraws from or transfers to */
+    const addCreep = (name: string, capacity: number, energy: number, memory: any) => {
+        let travelTicks = 3
+        const arrive = () => {
+            if (travelTicks-- > 0) return false
+            travelTicks = 3
+            return true
         }
-    }
-
-    const arrive = () => {
-        if (travelTicks-- > 0) return false
-        travelTicks = 3
-        return true
-    }
-
-    beforeEach(() => {
-        travelTicks = 3
-        mineralAmount = 5000
-        room = { name: HOME, memory: { signed: true }, find: () => [] }
-        container = { id: 'container', room, pos: {}, store: new FakeStore(2000, { H: 2000 }) }
-        storage = { id: 'storage', room, pos: {}, store: new FakeStore(1000000, { energy: 10 }) }
-        room.storage = storage
-        room.find = (type: number) => (type === FIND_MINERALS ? [{ mineralType: 'H' }] : [])
-        creep = {
-            name: 'worker',
+        const creep: any = {
+            name,
             room,
-            pos: { x: 20, y: 20, roomName: HOME },
-            ticksToLive: 1000,
-            store: new FakeStore(200, { energy: 0 }),
-            say: () => OK,
-            memory: {
-                role: 'logistics',
-                home: HOME,
-                preference: PREFERENCE_WORKER,
-                currentTask: TASK_COLLECTING,
-                tasks: [],
-                idleTimestamp: null,
-            },
+            pos: { x: 20, y: 20, roomName: HOME, isNearTo: () => true, getRangeTo: () => 1 },
+            ticksToLive: 1450,
+            store: new FakeStore(capacity, { energy }),
+            say: (message: string) => said.push(message),
+            memory: { home: HOME, tasks: [], idleTimestamp: null, ...memory },
             withdraw: (target: any, resource: string, amount: number) => {
                 if (!arrive()) return ERR_NOT_IN_RANGE
                 move(target.store, creep.store, resource, amount)
@@ -93,66 +78,173 @@ describe('mineral delivery', () => {
                 move(creep.store, target.store, resource, Infinity)
                 return OK
             },
+            drop: (resource: string) => {
+                creep.store[resource] = 0
+                return OK
+            },
         }
+        Game.creeps[name] = creep
+        return creep
+    }
+    const addHauler = (name: string, capacity: number, energy = 0) =>
+        addCreep(name, capacity, energy, { role: 'energy-hauler' })
+
+    /** Runs every creep like the main loop does */
+    const runTicks = (ticks: number) => {
+        for (let i = 0; i < ticks; i++) {
+            Game.time++
+            clearAll()
+            for (const creep of Object.values(Game.creeps) as any[]) {
+                if (creep.memory.role === 'logistics') RoleLogistics.staticRun(creep)
+                else roleEnergyHauler.run(creep)
+            }
+            taskRunner.cleanup()
+        }
+    }
+
+    beforeEach(() => {
+        needsEnergy = false
+        said = []
+        room = {
+            name: HOME,
+            memory: { signed: true },
+            energyAvailable: 2300,
+            energyCapacityAvailable: 2300,
+            find: (type: number) => (type === FIND_MY_CREEPS ? Object.values(Game.creeps) : []),
+        }
+        container = { id: 'container', room, pos: {}, store: new FakeStore(2000, { H: 2000 }) }
+        storage = { id: 'storage', room, pos: {}, store: new FakeStore(1000000, { energy: 10 }) }
+        room.storage = storage
         ;(global as any).Game = {
             time: 1,
             cpu: { limit: 100, getUsed: () => 0 },
-            creeps: { worker: creep },
+            creeps: {},
             rooms: { [HOME]: room },
             getObjectById: (id: string) => (id === 'container' ? container : null),
         }
         ;(global as any).Memory = { rooms: { [HOME]: room.memory }, creeps: {} }
+        hauler = addHauler('hauler', 1000)
         stub(mineralManager, 'getMineralManager').returns({
             container,
             id: 'mineral',
             mineralType: 'H',
-            get mineralAmount() {
-                return mineralAmount
-            },
         } as any)
         stub(travel, 'moveWithinRoom').returns(OK)
         stub(creepUtils, 'moveOffExitTile').returns(false)
         stub(creepUtils, 'wander')
         stub(energyTask, 'addEnergyTask').returns(false)
+        stub(roomUtils, 'getTowers').returns([])
+        stub(roomUtils, 'getSpawns').returns([])
+        stub(virtualStorage, 'getVirtualStorage').returns(null)
+        stub(virtualStorage, 'getVirtualControllerLink').returns(null)
+        stub(TransferTask, 'hasUnclaimedDemand').callsFake(() => needsEnergy)
+        stub(PickupTask, 'makeRequest').returns(null as any)
+        stub(WithdrawTask, 'makeRequest').returns(null as any)
         stub(RoleLogistics.prototype as any, 'assignWorkerPreference')
     })
 
     afterEach(() => restore())
 
     it('brings a full load from the container to storage', () => {
+        container.store.H = 1000
         runTicks(12)
-        expect(storage.store.H).to.be.at.least(200)
+        expect(storage.store.H).to.equal(1000)
+        expect(hauler.store.H).to.equal(0)
     })
 
-    it('keeps delivering instead of holding on to a load', () => {
-        for (let i = 0; i < 10; i++) {
-            container.store.H = 2000
-            runTicks(10)
-        }
-        expect(storage.store.H).to.be.at.least(1600)
+    it('shows a diamond on the way there and back', () => {
+        runTicks(8)
+        expect(said).to.deep.equal(Array(8).fill('🚚💎'))
     })
 
-    it('leaves the minerals alone until the container is nearly full', () => {
-        container.store.H = 1499
-        runTicks(12)
-        expect(container.store.H).to.equal(1499)
-        container.store.H = 1500
-        runTicks(12)
-        expect(container.store.H).to.equal(1300)
+    it('makes space first when the hauler is full of energy', () => {
+        hauler.store.energy = 1000
+        runTicks(16)
+        expect(storage.store.energy).to.equal(1010)
+        expect(storage.store.H).to.equal(1000)
     })
 
-    it('collects everything left once the mineral has run out', () => {
-        mineralAmount = 0
-        container.store.H = 250
-        runTicks(30)
-        expect(container.store.H).to.equal(0)
-        expect(storage.store.H).to.equal(250)
+    it('finishes the trip when the room needs energy again halfway', () => {
+        runTicks(5)
+        expect(hauler.store.H).to.equal(1000)
+        needsEnergy = true
+        runTicks(6)
+        expect(storage.store.H).to.equal(1000)
     })
 
-    it('delivers when the worker already carried some energy', () => {
-        creep.store.energy = 50
+    it('delivers energy first when something needs it', () => {
+        needsEnergy = true
+        hauler.store.energy = 1000
         runTicks(12)
-        expect(storage.store.H).to.be.at.least(150)
-        expect(creep.store.energy).to.equal(50)
+        expect(container.store.H).to.equal(2000)
+        expect(storage.store.energy).to.equal(10)
+    })
+
+    it('does not wait for a filled room when everything missing is on its way', () => {
+        room.energyAvailable = 300
+        runTicks(12)
+        expect(storage.store.H).to.equal(1000)
+    })
+
+    it('collects any amount when it has nothing else to do', () => {
+        container.store.H = 18
+        hauler.store.energy = 1000
+        runTicks(16)
+        expect(storage.store.energy).to.equal(1010)
+        expect(storage.store.H).to.equal(18)
+    })
+
+    it('finishes an energy task instead of idling with it', () => {
+        hauler.memory.tasks = [{ type: 'withdraw', withdrawId: 'storage' }]
+        const run = stub(taskRunner, 'run').callsFake(() => {
+            hauler.memory.tasks = []
+            return true
+        })
+        runTicks(1)
+        expect(run.calledOnce).to.equal(true)
+        run.restore()
+        runTicks(12)
+        expect(storage.store.H).to.equal(1000)
+    })
+
+    it('keeps its energy when there are no minerals to collect', () => {
+        container.store.H = 0
+        hauler.store.energy = 1000
+        runTicks(12)
+        expect(hauler.store.energy).to.equal(1000)
+    })
+
+    it('sends one hauler at a time', () => {
+        const other = addHauler('other-hauler', 500, 500)
+        runTicks(5)
+        expect(hauler.store.H).to.equal(1000)
+        expect(container.store.H).to.equal(1000)
+        expect(other.store.energy).to.equal(500)
+    })
+
+    it('leaves the trip to a hauler that will live long enough', () => {
+        hauler.ticksToLive = 150
+        hauler.store.energy = 1000
+        addHauler('small-hauler', 500)
+        runTicks(12)
+        expect(hauler.store.energy).to.equal(1000)
+        expect(storage.store.H).to.equal(500)
+    })
+
+    it('does not collect when storage is full', () => {
+        storage.store = new FakeStore(1000, { energy: 1000 })
+        runTicks(12)
+        expect(container.store.H).to.equal(2000)
+    })
+
+    it('is not done by workers', () => {
+        Game.creeps = {}
+        addCreep('worker', 200, 0, {
+            role: 'logistics',
+            preference: PREFERENCE_WORKER,
+            currentTask: TASK_COLLECTING,
+        })
+        runTicks(12)
+        expect(container.store.H).to.equal(2000)
     })
 })

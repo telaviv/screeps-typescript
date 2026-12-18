@@ -9,11 +9,20 @@ import { isMineralWithdrawTask } from './utils'
 import { moveToRoom, moveWithinRoom } from 'utils/travel'
 import { wrap } from 'utils/profiling'
 
-/**
- * Minerals are collected only once the container is nearly full, so workers leave with full loads
- * and spend most of their time on energy. The remaining space lets harvesting go on meanwhile.
- */
-const MIN_MINERALS_TO_COLLECT = 1500
+/** Checks if the room's mineral container holds minerals that nobody is collecting yet */
+export const hasMineralsToCollect = wrap((room: Room): boolean => {
+    const mineralManager = getMineralManager(room)
+    const container = mineralManager?.container
+    // Require real storage (not terminal or virtual storage) with space left
+    if (!room.storage || room.storage.store.getFreeCapacity() <= 0) {
+        return false
+    }
+    if (!mineralManager || !container) {
+        return false
+    }
+    const withdrawObject = MineralWithdrawObject.get(container.id, mineralManager.id)
+    return withdrawObject.resourcesAvailable(mineralManager.mineralType) > 0
+}, 'mineral-withdraw:hasMineralsToCollect')
 
 export const addMineralWithdrawTask = wrap((creep: ResourceCreep): MineralWithdrawTask | null => {
     const home = getHome(creep)
@@ -22,18 +31,9 @@ export const addMineralWithdrawTask = wrap((creep: ResourceCreep): MineralWithdr
         return null
     }
 
-    // Require real storage (not terminal or virtual storage)
-    if (!home.storage) {
-        return null
-    }
-
     const mineralManager = getMineralManager(home)
-    if (!mineralManager) {
-        return null
-    }
-
-    const container = mineralManager.container
-    if (!container) {
+    const container = mineralManager?.container
+    if (!mineralManager || !container || !hasMineralsToCollect(home)) {
         return null
     }
 
@@ -41,12 +41,6 @@ export const addMineralWithdrawTask = wrap((creep: ResourceCreep): MineralWithdr
     const mineralType = mineralManager.mineralType
 
     if (creep.store.getFreeCapacity(mineralType) <= 0) {
-        return null
-    }
-
-    // Once the mineral has run out the container will not fill up any further, so take what is left
-    const minimum = mineralManager.mineralAmount === 0 ? 1 : MIN_MINERALS_TO_COLLECT
-    if (withdrawObject.resourcesAvailable(mineralType) < minimum) {
         return null
     }
 

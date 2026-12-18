@@ -1,21 +1,28 @@
 import { sortBy } from 'lodash'
 
+import * as Logger from 'utils/logger'
 import * as PickupTask from 'tasks/pickup'
 import * as TaskRunner from 'tasks/runner'
 import * as TransferTask from 'tasks/transfer'
 import * as WithdrawTask from 'tasks/withdraw'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
+import { addMineralWithdrawTask, hasMineralsToCollect } from 'tasks/mineral-withdraw'
 import { getSpawns, getTowers } from 'utils/room'
 import { LogisticsCreep } from './logistics-constants'
 import { fromBodyPlan } from 'utils/parts'
 import { getRenewInformation, moveOffExitTile } from 'utils/creep'
 import { getVirtualControllerLink, getVirtualStorage } from '../utils/virtual-storage'
+import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
 import { isWithdrawTask } from 'tasks/withdraw/utils'
 import { moveWithinRoom } from 'utils/travel'
 import { profile } from 'utils/profiling'
 
 const ROLE = 'energy-hauler'
 const MAX_CARRY_CAPACITY = 5000
+/** Haulers holding less than this count as empty */
+const MIN_LOAD = 50
+/** Ticks a hauler needs to live to bring minerals back safely */
+const MIN_TICKS_FOR_MINERALS = 200
 
 export interface EnergyHauler extends ResourceCreep {
     memory: EnergyHaulerMemory
@@ -32,6 +39,12 @@ interface EnergyHaulerMemory extends ResourceCreepMemory {
 
 export function isEnergyHauler(creep: Creep): creep is EnergyHauler {
     return (creep as LogisticsCreep).memory.role === ROLE
+}
+
+function carriedMineral(creep: Creep): ResourceConstant | undefined {
+    return (Object.keys(creep.store) as ResourceConstant[]).find(
+        (resource) => resource !== RESOURCE_ENERGY && creep.store.getUsedCapacity(resource) > 0,
+    )
 }
 
 export class EnergyHaulerCreep {
@@ -61,7 +74,12 @@ export class EnergyHaulerCreep {
         if (moveOffExitTile(this.creep)) {
             return
         }
-        if (this.nothingToDo()) {
+        // Before the idle check, which would leave a hauler waiting halfway through a mineral trip
+        if (this.haulMinerals()) {
+            return
+        }
+        // Finish a task before idling, or it would keep the hauler from doing anything else
+        if (this.creep.memory.tasks.length === 0 && this.nothingToDo()) {
             this.idleNearSpawn()
             return
         }
@@ -71,7 +89,7 @@ export class EnergyHaulerCreep {
             return
         }
 
-        const startedEmpty = this.creep.store.getUsedCapacity() < 50
+        const startedEmpty = this.creep.store.getUsedCapacity() < MIN_LOAD
         if (startedEmpty) {
             this.collectEnergy()
         } else {
@@ -107,8 +125,74 @@ export class EnergyHaulerCreep {
         }
     }
 
+    /**
+     * Brings minerals from their container to storage whenever there is no energy to deliver. One
+     * hauler goes at a time, so that the others can keep delivering energy. Returns true if the
+     * hauler is busy with minerals.
+     */
     @profile
-    nothingToDo(): boolean {
+    private haulMinerals(): boolean {
+        const { tasks } = this.creep.memory
+        if (tasks.length > 0) {
+            if (!isMineralWithdrawTask(tasks[0])) {
+                return false
+            }
+            this.runTask()
+            return true
+        }
+
+        const mineral = carriedMineral(this.creep)
+        if (mineral) {
+            this.creep.say('🚚💎')
+            this.moveToStorage(mineral)
+            return true
+        }
+
+        if (
+            !hasMineralsToCollect(this.creep.room) ||
+            TransferTask.hasUnclaimedDemand(this.creep.room) ||
+            (this.creep.ticksToLive ?? 0) < MIN_TICKS_FOR_MINERALS ||
+            this.someoneElseHaulsMinerals()
+        ) {
+            return false
+        }
+        if (this.energy >= MIN_LOAD) {
+            // Make space, because haulers wait with a full load
+            this.moveToStorage(RESOURCE_ENERGY)
+            return true
+        }
+        if (!addMineralWithdrawTask(this.creep)) {
+            return false
+        }
+        this.runTask()
+        return true
+    }
+
+    private someoneElseHaulsMinerals(): boolean {
+        return this.creep.room
+            .find(FIND_MY_CREEPS)
+            .some(
+                (creep) =>
+                    creep.name !== this.creep.name &&
+                    isEnergyHauler(creep) &&
+                    (creep.memory.tasks.some(isMineralWithdrawTask) || !!carriedMineral(creep)),
+            )
+    }
+
+    private moveToStorage(resource: ResourceConstant): void {
+        const storage = this.creep.room.storage
+        const err = storage ? this.creep.transfer(storage, resource) : ERR_NOT_FOUND
+        if (storage && err === ERR_NOT_IN_RANGE) {
+            moveWithinRoom(this.creep, { pos: storage.pos, range: 1 })
+        } else if (err !== OK) {
+            // Holding on to it would keep the hauler from delivering energy
+            Logger.warning('energy-hauler:move-to-storage:failure', this.creep.name, resource, err)
+            this.creep.drop(resource)
+        }
+    }
+
+    /** Checks if the spawns, extensions and towers have all the energy they need */
+    private isRoomFilled(): boolean {
         const towers = getTowers(this.creep.room)
         // Towers must be at least 75% full before the hauler considers them "filled."
         // The old threshold (25%) meant a tower at 26% energy was ignored entirely.
@@ -119,9 +203,13 @@ export class EnergyHaulerCreep {
         )
         return (
             towersFilled &&
-            this.creep.room.energyAvailable === this.creep.room.energyCapacityAvailable &&
-            (this.creep.ticksToLive ?? 0) > 1400
+            this.creep.room.energyAvailable === this.creep.room.energyCapacityAvailable
         )
+    }
+
+    @profile
+    nothingToDo(): boolean {
+        return this.isRoomFilled() && (this.creep.ticksToLive ?? 0) > 1400
     }
 
     /** Moves to the closest spawn and waits there when genuinely idle. */
@@ -162,6 +250,8 @@ export class EnergyHaulerCreep {
                 }
             } else if (task.type === 'transfer') {
                 if (say) this.creep.say('🚚🚚')
+            } else if (isMineralWithdrawTask(task)) {
+                if (say) this.creep.say('🚚💎')
             }
             TaskRunner.run(task, this.creep)
         }

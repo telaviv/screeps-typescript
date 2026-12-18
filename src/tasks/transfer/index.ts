@@ -70,6 +70,15 @@ export const makeRequest = wrap(
     'transfer:makeRequest',
 )
 
+/** Checks if anything in the room needs energy that no creep is bringing yet */
+export const hasUnclaimedDemand = wrap(
+    (room: Room): boolean =>
+        fillableTowers(room).length > 0 ||
+        fillableExtensions(room).length > 0 ||
+        fillableSpawns(room).length > 0,
+    'transfer:hasUnclaimedDemand',
+)
+
 export const run = wrap((task: TransferTask, creep: ResourceCreep): boolean => {
     const structure = getStructure(task)
     if (structure.room && creep.room.name !== structure.room.name) {
