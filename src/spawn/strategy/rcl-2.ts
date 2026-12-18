@@ -1,3 +1,5 @@
+import { sortBy } from 'lodash'
+
 import * as Logger from 'utils/logger'
 import {
     PREFERENCE_BASE_REPAIRER,
@@ -14,7 +16,10 @@ import {
     MIN_USEFUL_LINK_ENERGY,
     ATTACKERS_COUNT,
     BUILDERS_COUNT,
+    LOGISTICS_UNIT_COST,
     MASON_COUNT,
+    MINE_HARVESTER_CAPACITY,
+    MIN_MINE_BUILDER_PARTS,
     RESCUE_WORKER_COUNT,
     UPGRADERS_COUNT,
 } from './constants'
@@ -42,6 +47,7 @@ import { getVirtualControllerLink, getVirtualStorage } from 'utils/virtual-stora
 import hash from 'utils/hash'
 import roleAttacker from 'roles/attacker'
 import roleClaimer from 'roles/claim'
+import roleHarvester from 'roles/harvester'
 import roleHealer from 'roles/healer'
 import roleRebalancer from 'roles/rebalancer'
 import roleRemoteHauler, { RemoteHauler } from 'roles/remote-hauler'
@@ -258,12 +264,8 @@ const swarmStrategy = wrap((spawn: StructureSpawn): void => {
     }
 
     if (Memory.miningEnabled) {
-        for (const mm of roomQuery.getMineManagers()) {
-            if (mm.needsAttention()) {
-                Logger.warning('swarmStrategy:mineManager:needs-attention', mm.name)
-                createMineWorkers(spawn, capacity, mm)
-                return
-            }
+        if (createWorkersForMines(spawn, capacity, roomQuery)) {
+            return
         }
     }
 
@@ -417,11 +419,8 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
     }
 
     if (roomQuery.allRoadsBuilt() && Memory.miningEnabled) {
-        for (const mm of roomQuery.getMineManagers()) {
-            if (mm.needsAttention()) {
-                createMineWorkers(spawn, capacity, mm)
-                return
-            }
+        if (createWorkersForMines(spawn, capacity, roomQuery)) {
+            return
         }
     }
 
@@ -445,22 +444,61 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
 }, 'rcl-2:link-strategy')
 
 /**
+ * Spawns a creep for the first mine that needs one. Mines without a harvester go first, because
+ * nothing else there is of use without it. A mine that only has to wait does not hold up the
+ * others. Returns false if there is nothing to spawn right now.
+ */
+function createWorkersForMines(
+    spawn: StructureSpawn,
+    capacity: number,
+    roomQuery: RoomQuery,
+): boolean {
+    const mines = sortBy(roomQuery.getMineManagers(), (mm) => mm.hasEnoughHarvesters())
+    return mines.some((mm) => mm.needsAttention() && createMineWorkers(spawn, capacity, mm))
+}
+
+/** Spawns a harvester if the mine needs one, even if the mine is not visible */
+function createMineHarvester(
+    spawn: StructureSpawn,
+    mineManager: MineManager,
+    roadsBuilt: boolean,
+): boolean {
+    const target = mineManager.getNextHarvesterTarget()
+    if (!target) {
+        return false
+    }
+    // Does not depend on the energy available now: one that is too small wastes the whole mine
+    const capacity = Math.min(MINE_HARVESTER_CAPACITY, spawn.room.energyCapacityAvailable)
+    roleHarvester.create(spawn, target.source, target.pos, { capacity, roadsBuilt })
+    return true
+}
+
+/**
  * Spawns creeps for a remote mine in priority order:
- * scout/claimer → defenders → healers → workers → harvesters → haulers → repairers → reservers
+ * scout/claimer → defenders → healers → urgent reservers → harvesters → builders → haulers →
+ * repairers → dismantlers → reservers
+ *
+ * Returns false if there is nothing to spawn for this mine right now.
  *
  * If someone else has reserved the controller, only defenders, healers and claimers are spawned,
  * because nothing can be harvested until that reservation is gone.
  */
 const createMineWorkers = wrap(
-    (spawn: StructureSpawn, capacity: number, mineManager: MineManager): void => {
+    (spawn: StructureSpawn, capacity: number, mineManager: MineManager): boolean => {
         if (!mineManager.room) {
             // If hostiles were recently recorded, send an attacker — not a scout that will just die
             if (mineManager.needsProtection()) {
                 const currentDefenders = mineManager.getDefenders()
                 if (currentDefenders.length < ATTACKERS_COUNT) {
                     roleAttacker.create(spawn, mineManager.name, capacity)
+                    return true
                 }
-                return
+                return false
+            }
+
+            // The harvester also provides vision
+            if (createMineHarvester(spawn, mineManager, false)) {
+                return true
             }
 
             // Check if there's already a scout on the way to this mine
@@ -471,45 +509,52 @@ const createMineWorkers = wrap(
                 ),
             )
             if (scoutAlreadyTraveling) {
-                return
+                return false
             }
 
             // Check if there's already a scout task queued for this mine
             if (
                 RoomManager.getAllScoutTasks().some((task) => task.data.room === mineManager.name)
             ) {
-                return
+                return false
             }
 
             // Check if there's already a claimer on the way (which would also provide vision)
             const claimers = mineManager.getClaimers()
             if (claimers.length > 0) {
-                return
+                return false
             }
 
             if (mineManager.hasCapacityToReserve()) {
                 roleClaimer.create(spawn, mineManager.name, { reserve: true, capacity })
-                return
+                return true
             }
             roleScout.create(spawn, mineManager.name, true)
-            return
+            return true
         }
 
         const defenders = mineManager.getDefenders()
         if (mineManager.needsProtection() && defenders.length < ATTACKERS_COUNT) {
             roleAttacker.create(spawn, mineManager.name, capacity)
-            return
+            return true
         }
 
         if (mineManager.needsHealer()) {
             roleHealer.create(spawn, mineManager.name)
+            return true
         }
 
         if (mineManager.isReservedByOther()) {
             if (mineManager.needsReservationCleared()) {
                 roleClaimer.create(spawn, mineManager.name, { reserve: true, capacity })
+                return true
             }
-            return
+            return false
+        }
+
+        if (mineManager.needsReserverUrgently()) {
+            roleClaimer.create(spawn, mineManager.name, { reserve: true, capacity })
+            return true
         }
 
         // Use lower capacity until BOTH conditions are met:
@@ -538,30 +583,21 @@ const createMineWorkers = wrap(
         // Ensure we never try to spawn with more energy than available
         effectiveCapacity = Math.min(effectiveCapacity, spawn.room.energyAvailable)
 
-        if (!mineManager.hasEnoughConstructionParts() && mineManager.getWorkers().length === 0) {
-            RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, {
-                home: mineManager.name,
-                capacity: effectiveCapacity,
-            })
-            return
-        }
         const roomQuery = new RoomQuery(spawn.room)
         const roadsBuilt = roomQuery.allRoadsBuilt() && mineQuery.allRoadsBuilt()
-        if (!mineManager.hasEnoughHarvesters()) {
-            const sourcesManager = new SourcesManager(mineManager.room)
-            sourcesManager.createHarvester(spawn, {
-                capacity: effectiveCapacity,
-                roadsBuilt,
-            })
-            return
+        if (createMineHarvester(spawn, mineManager, roadsBuilt)) {
+            return true
         }
 
         if (!mineManager.hasEnoughConstructionParts()) {
+            const parts = Math.max(mineManager.getMissingBuildParts(), MIN_MINE_BUILDER_PARTS)
             RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, {
                 home: mineManager.name,
-                capacity: effectiveCapacity,
+                capacity: Math.min(effectiveCapacity, parts * LOGISTICS_UNIT_COST),
+                // The source regularly runs dry, and the builder is still needed after that
+                noSuicide: true,
             })
-            return
+            return true
         }
 
         for (const hauler of getCreeps('remote-hauler', spawn.room) as RemoteHauler[]) {
@@ -576,17 +612,17 @@ const createMineWorkers = wrap(
                 capacity: effectiveCapacity,
                 roadsBuilt,
             })
-            return
+            return true
         }
 
-        if (mineManager.needsRepairs()) {
+        if (mineManager.needsRepairs() && mineManager.getRepairers().length === 0) {
             Logger.info('creating repairer', mineManager.name)
             RoleLogistics.createCreep(spawn, TASK_REPAIRING, {
                 home: mineManager.name,
                 capacity,
                 noRepairLimit: true,
             })
-            return
+            return true
         }
 
         if (mineManager.hasMovementDiff()) {
@@ -599,24 +635,15 @@ const createMineWorkers = wrap(
                     home: mineManager.name,
                     capacity: effectiveCapacity,
                 })
-                return
+                return true
             }
         }
 
-        Logger.error(
-            `createMineWorkers:reservers:${mineManager.name}`,
-            mineManager.hasCapacityToReserve(),
-            !mineManager.hasEnoughReservers(),
-            mineManager.hasClaimSpotAvailable(),
-        )
-        if (
-            mineManager.hasCapacityToReserve() &&
-            !mineManager.hasEnoughReservers() &&
-            mineManager.hasClaimSpotAvailable()
-        ) {
+        if (mineManager.needsReserver()) {
             roleClaimer.create(spawn, mineManager.name, { reserve: true, capacity })
-            return
+            return true
         }
+        return false
     },
     'rcl-2:create-mine-workers',
 )

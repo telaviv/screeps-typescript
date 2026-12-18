@@ -1,6 +1,10 @@
 import { expect } from 'chai'
 import { SinonStub, restore, stub } from 'sinon'
-import { PREFERENCE_WORKER, TASK_UPGRADING } from '../../../src/roles/logistics-constants'
+import {
+    PREFERENCE_WORKER,
+    TASK_REPAIRING,
+    TASK_UPGRADING,
+} from '../../../src/roles/logistics-constants'
 import * as constructionFeatures from '../../../src/construction-features'
 import * as roomPosition from '../../../src/utils/room-position'
 import * as strategyUtils from '../../../src/spawn/strategy/utils'
@@ -25,25 +29,28 @@ class FakeRoomPosition {
     constructor(public x: number, public y: number, public roomName: string) {}
 }
 
-describe('mines reserved by someone else', () => {
+/** Goes on between tests, because some caches only check the time */
+let lastTime = 1000
+
+describe('creeps for mines', () => {
     let base: any
     let mine: any
     let creeps: Record<string, unknown>
     let structures: unknown[]
+    let sites: unknown[]
     let spawnCreep: SinonStub
     let spawn: StructureSpawn
-    let mineHasHarvesters: boolean
     let originalUsername: string
     let warStatus: WarStatus
     let originalRoomPosition: unknown
 
-    const addCreep = (role: string, memory = {}, claimParts = 0) => {
+    const addCreep = (role: string, memory = {}, parts: Record<string, number> = {}) => {
         const name = `${role}:${Object.keys(creeps).length}`
         creeps[name] = {
             name,
             room: base,
             memory: { role, home: BASE, tasks: [], ...memory },
-            getActiveBodyparts: (part: string) => (part === CLAIM ? claimParts : 0),
+            getActiveBodyparts: (part: string) => parts[part] ?? 0,
         }
     }
 
@@ -51,13 +58,31 @@ describe('mines reserved by someone else', () => {
         mine.controller.reservation = { username, ticksToEnd }
     }
 
+    const site = (structureType: string, progressLeft: number) => ({
+        structureType,
+        pos: { x: 30, y: 14, roomName: MINE },
+        progress: 100,
+        progressTotal: 100 + progressLeft,
+    })
+
     const manager = () => new MineManager(MINE, base)
+
+    const addHarvester = (parts = {}, ticksToLive = 1500, roomName = MINE) => {
+        addCreep('harvester', { pos: { x: 30, y: 14, roomName }, source: 'source' }, parts)
+        ;(Object.values(creeps).pop() as any).ticksToLive = ticksToLive
+        nextTick()
+    }
+
+    /** The list of harvesters is kept for a tick */
+    const nextTick = () => {
+        Game.time = ++lastTime
+        clearAll()
+    }
 
     /** Runs the strategy over the ticks in which it is throttled and returns the spawned role */
     const firstSpawned = (): string | undefined => {
-        for (let time = 1; time <= 4 && !spawnCreep.called; time++) {
-            Game.time = time
-            clearAll()
+        for (let i = 0; i < 4 && !spawnCreep.called; i++) {
+            nextTick()
             runStrategy(spawn)
         }
         return spawnCreep.called ? spawnCreep.firstCall.args[2].memory.role : undefined
@@ -66,7 +91,7 @@ describe('mines reserved by someone else', () => {
     beforeEach(() => {
         creeps = {}
         structures = []
-        mineHasHarvesters = false
+        sites = []
         originalUsername = global.USERNAME
         global.USERNAME = ME
         originalRoomPosition = (global as any).RoomPosition
@@ -87,6 +112,9 @@ describe('mines reserved by someone else', () => {
                 if (type === FIND_SOURCES) {
                     return [{ id: 'source', room: mine, pos: { x: 30, y: 14, roomName: MINE } }]
                 }
+                if (type === FIND_MY_CONSTRUCTION_SITES) {
+                    return sites
+                }
                 if (type !== FIND_STRUCTURES) {
                     return []
                 }
@@ -101,12 +129,15 @@ describe('mines reserved by someone else', () => {
             rooms: { [BASE]: base, [MINE]: mine },
         }
         ;(global as any).Memory = { rooms: {}, creeps: {}, miningEnabled: true }
-        clearAll()
+        nextTick()
 
         spawnCreep = stub().returns(OK)
         spawn = { id: 'spawn', name: 'Spawn1', room: base, spawning: null, spawnCreep } as any
 
         stub(constructionFeatures, 'getStationaryPoints').returns({
+            sources: { source: { x: 30, y: 14 } },
+        } as any)
+        stub(constructionFeatures, 'getStationaryPointsMine').returns({
             sources: { source: { x: 30, y: 14 } },
         } as any)
         stub(constructionFeatures, 'getConstructionFeaturesV3').returns(null as any)
@@ -122,19 +153,14 @@ describe('mines reserved by someone else', () => {
         stub(RoomQuery.prototype, 'linkCount').returns(3)
         stub(RoomQuery.prototype, 'allRoadsBuilt').returns(true)
         stub(RoomQuery.prototype, 'getDroppedResourceCount').returns(0)
-        stub(SourcesManager.prototype, 'hasAllContainerHarvesters').callsFake(function (this: any) {
-            return this.room.name === BASE || mineHasHarvesters
-        })
+        stub(SourcesManager.prototype, 'hasAllContainerHarvesters').returns(true)
         stub(SourcesManager.prototype, 'hasEnoughHarvesters').returns(true)
-        stub(SourcesManager.prototype, 'createHarvester').callsFake((s: any) =>
-            s.spawnCreep([], 'harvester', { memory: { role: 'harvester' } }),
-        )
         warStatus = WarStatus.NONE
         stub(WarDepartment.prototype, 'status').get(() => warStatus)
         stub(roleStaticLinkHauler, 'canCreate').returns(false)
         stub(roleStaticUpgrader, 'canCreate').returns(false)
 
-        addCreep('harvester')
+        addCreep('harvester', { pos: { x: 5, y: 5, roomName: BASE }, source: 'base' })
         addCreep('energy-hauler')
         addCreep('energy-hauler')
         addCreep('mason')
@@ -156,7 +182,7 @@ describe('mines reserved by someone else', () => {
 
     it('does not send harvesters or haulers while the claimer is working', () => {
         reserve('Invader', 3909)
-        addCreep('claimer', { roomName: MINE }, 3)
+        addCreep('claimer', { roomName: MINE }, { [CLAIM]: 3 })
         expect(manager().needsAttention()).to.equal(false)
         expect(firstSpawned()).to.not.be.oneOf(['harvester', 'remote-hauler', 'claimer'])
     })
@@ -166,8 +192,156 @@ describe('mines reserved by someone else', () => {
         expect(firstSpawned()).to.equal('harvester')
     })
 
-    it('still sends a builder first to a room that nobody has reserved', () => {
-        expect(firstSpawned()).to.equal('logistics')
+    it('reserves a room that nobody has reserved before building anything', () => {
+        sites = [site(STRUCTURE_CONTAINER, 800)]
+        expect(firstSpawned()).to.equal('claimer')
+        expect(spawnCreep.firstCall.args[2].memory.reserve).to.equal(true)
+    })
+
+    it('renews a reservation that is about to run out first', () => {
+        reserve(ME, 250)
+        expect(firstSpawned()).to.equal('claimer')
+    })
+
+    it('replaces the harvester first while the reservation still lasts a while', () => {
+        reserve(ME, 900)
+        expect(firstSpawned()).to.equal('harvester')
+    })
+
+    it('does not build more harvester than the source needs', () => {
+        reserve(ME, 900)
+        firstSpawned()
+        const body: string[] = spawnCreep.firstCall.args[0]
+        expect(body.filter((part) => part === WORK)).to.have.length(7)
+        expect(body.filter((part) => part === CARRY)).to.have.length(1)
+    })
+
+    it('waits for enough energy instead of building a tiny harvester', () => {
+        reserve(ME, 900)
+        base.energyAvailable = 500
+        firstSpawned()
+        expect(spawnCreep.firstCall.args[0].filter((p: string) => p === WORK)).to.have.length(7)
+    })
+
+    it('replaces a harvester shortly before it dies', () => {
+        reserve(ME, 4000)
+        addHarvester({}, 151)
+        expect(manager().hasEnoughHarvesters()).to.equal(true)
+        addHarvester({}, 1, 'W1N1')
+        ;(Object.values(creeps) as any[]).forEach((creep) => (creep.ticksToLive = 150))
+        nextTick()
+        expect(manager().hasEnoughHarvesters()).to.equal(false)
+        expect(firstSpawned()).to.equal('harvester')
+    })
+
+    describe('when the mine is not visible', () => {
+        beforeEach(() => {
+            delete Game.rooms[MINE]
+        })
+
+        it('sends a harvester if there is none', () => {
+            expect(firstSpawned()).to.equal('harvester')
+            const { pos, source } = spawnCreep.firstCall.args[2].memory
+            expect(pos).to.deep.equal({ x: 30, y: 14, roomName: MINE })
+            expect(source).to.equal('source')
+        })
+
+        it('sends only a scout if there is one', () => {
+            addHarvester()
+            expect(firstSpawned()).to.equal('scout')
+        })
+    })
+
+    it('serves a mine without a harvester before one that needs haulers', () => {
+        const empty = 'W56S37'
+        base.memory.mines.push({ name: empty })
+        addHarvester()
+        reserve(ME, 4000)
+        // Not visible, like a mine whose last creep has died
+        expect(firstSpawned()).to.equal('harvester')
+        expect(spawnCreep.firstCall.args[2].memory.pos.roomName).to.equal(empty)
+    })
+
+    it('does not wait for the reserver to arrive', () => {
+        addCreep('claimer', { roomName: MINE }, { [CLAIM]: 3 })
+        expect(firstSpawned()).to.equal('harvester')
+    })
+
+    describe('with a harvester', () => {
+        const builder = () => spawnCreep.firstCall.args[2].memory
+
+        beforeEach(() => {
+            addHarvester({ [WORK]: 5 })
+            reserve(ME, 4000)
+        })
+
+        it('needs no builders when there is nothing to build', () => {
+            mine.controller.reservation = undefined
+            expect(manager().hasEnoughConstructionParts()).to.equal(true)
+        })
+
+        it('sends one small builder for a container that is nearly done', () => {
+            sites = [site(STRUCTURE_CONTAINER, 800)]
+            expect(firstSpawned()).to.equal('logistics')
+            const body: string[] = spawnCreep.firstCall.args[0]
+            expect(body.filter((part) => part === WORK)).to.have.length(4)
+            expect(builder().home).to.equal(MINE)
+            addCreep('logistics', builder(), { [WORK]: 4 })
+            expect(manager().hasEnoughConstructionParts()).to.equal(true)
+        })
+
+        it('keeps the builder alive while the source is dry', () => {
+            sites = [site(STRUCTURE_CONTAINER, 800)]
+            firstSpawned()
+            expect(builder().noSuicide).to.equal(true)
+        })
+
+        it('lets a harvester that can carry energy build its own container', () => {
+            sites = [site(STRUCTURE_CONTAINER, 3500)]
+            expect(manager().hasEnoughConstructionParts()).to.equal(false)
+            // Still on its way: addCreep puts it in the base
+            addHarvester({ [WORK]: 6, [CARRY]: 1 })
+            expect(manager().hasEnoughConstructionParts()).to.equal(true)
+        })
+
+        it('asks for a bigger crew when there is a lot to build', () => {
+            sites = Array(50).fill(site(STRUCTURE_ROAD, 300))
+            expect(manager().getMissingBuildParts()).to.equal(15)
+        })
+
+        it('sends haulers while only the container is missing', () => {
+            sites = [site(STRUCTURE_CONTAINER, 800)]
+            addCreep('logistics', { preference: PREFERENCE_WORKER, home: MINE }, { [WORK]: 4 })
+            expect(firstSpawned()).to.equal('remote-hauler')
+        })
+
+        it('holds haulers back while roads are missing', () => {
+            sites = [site(STRUCTURE_ROAD, 300)]
+            expect(manager().hasEnoughHaulers()).to.equal(true)
+        })
+
+        it('sends only one repairer at a time', () => {
+            reserve(ME, 3000)
+            structures = [{ structureType: STRUCTURE_ROAD, hits: 1, hitsMax: 5 }]
+            addCreep('remote-hauler', { remote: MINE }, { [CARRY]: 30 })
+            expect(firstSpawned()).to.equal('logistics')
+            expect(builder().preference).to.equal(TASK_REPAIRING)
+            addCreep('logistics', builder(), { [WORK]: 9 })
+            spawnCreep.resetHistory()
+            expect(firstSpawned()).to.equal('claimer')
+        })
+    })
+
+    it('moves on to the next mine while the first one can only wait', () => {
+        const next = { ...mine, name: 'W56S37', controller: { ...mine.controller } }
+        base.memory.mines.push({ name: next.name })
+        Game.rooms[next.name] = next
+        reserve('Invader', 3909)
+        addCreep('claimer', { roomName: MINE }, { [CLAIM]: 3 })
+        // Not its usual state, but enough to show that the first mine needs something
+        stub(MineManager.prototype, 'needsAttention').returns(true)
+        expect(firstSpawned()).to.equal('claimer')
+        expect(spawnCreep.firstCall.args[2].memory.roomName).to.equal(next.name)
     })
 
     it('waits for the invader core to be destroyed before sending a claimer', () => {

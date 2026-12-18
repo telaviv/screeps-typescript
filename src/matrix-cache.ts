@@ -642,12 +642,14 @@ export class MatrixCacheManager {
 
     /**
      * Marks stationary creep positions (harvesters, link haulers) as impassable.
+     * A base that is only planned has none of those creeps yet. Blocking their positions there can
+     * cut off the controller from the claimer, so they are skipped until the room is owned.
      * @param matrix - The matrix to modify
      */
     @profile
     private addStationaryPoints(matrix: CostMatrix): CostMatrix {
         const points = getStationaryPoints(this.roomName)
-        if (!points) {
+        if (!points || (isStationaryBase(points) && !this.room?.controller?.my)) {
             return matrix
         }
         for (const source of Object.values(points.sources)) {

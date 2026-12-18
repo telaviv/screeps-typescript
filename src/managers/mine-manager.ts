@@ -1,3 +1,5 @@
+import { sum } from 'lodash'
+
 import * as Logger from 'utils/logger'
 import { ATTACKERS_COUNT } from 'spawn/strategy/constants'
 import {
@@ -5,21 +7,28 @@ import {
     getConstructionFeatures,
     getConstructionFeaturesV3,
     getConstructionFeaturesV3Type,
+    getStationaryPointsMine,
 } from 'construction-features'
 import { HostileRecorder } from 'hostiles'
-import SourcesManager from './sources-manager'
 import { calculateBuildingDiff, setConstructionFeaturesV3 } from '../surveyor'
 import { ClaimerMemory } from 'roles/claim'
 import { HealerMemory } from 'roles/healer'
+import { LogisticsCreep, PREFERENCE_WORKER, TASK_REPAIRING } from 'roles/logistics-constants'
 import { RemoteHaulerMemory } from 'roles/remote-hauler'
-import { getCreeps, getLogisticsCreeps } from 'utils/creep'
+import { getAllHarvesters, getCreeps, getLogisticsCreeps } from 'utils/creep'
 import { getNonObstacleNeighbors } from 'utils/room-position'
 import { findMyRooms, getHostileCreeps, getInjuredCreeps, getMyConstructionSites } from 'utils/room'
 import { World } from 'utils/world'
 
 /** Minimum reservation ticks before spawning more reservers */
 const MIN_RESERVATION_TICKS = 3500
-const MIN_BUILD_PARTS = 15
+/** Below this the reservation is renewed before anything else, so that it does not run out */
+const URGENT_RESERVATION_TICKS = 300
+/** Replacements for harvesters are sent this long before they die, to cover spawning and travel */
+const HARVESTER_REPLACEMENT_TICKS = 150
+const MAX_BUILD_PARTS = 15
+/** Construction progress left per WORK part that should be building */
+const PROGRESS_PER_BUILD_PART = 1000
 const MAX_BUILDER_COUNT = 4
 /** Estimated round-trip time for haulers to remote mines */
 const HAULER_ROUND_TRIP_TIME = 100
@@ -314,7 +323,6 @@ export class MineManager {
     private roomName: string
     /** The owned room responsible for this mine */
     private minee: Room
-    private sourcesManager: SourcesManager | null
 
     get room(): Room {
         return Game.rooms[this.roomName]
@@ -331,7 +339,6 @@ export class MineManager {
     constructor(roomName: string, minee: Room) {
         this.roomName = roomName
         this.minee = minee
-        this.sourcesManager = Game.rooms[roomName] ? new SourcesManager(Game.rooms[roomName]) : null
     }
 
     /**
@@ -400,15 +407,32 @@ export class MineManager {
         }
         return (
             !this.hasVision() ||
-            (this.hasCapacityToReserve() &&
-                (!this.controllerReserved() ||
-                    (this.controllerReservationTicksLeft() < MIN_RESERVATION_TICKS &&
-                        !this.hasEnoughReservers()))) ||
+            this.needsReserver() ||
             (this.needsProtection() && !this.hasEnoughDefenders()) ||
             !this.hasEnoughConstructionParts() ||
             !this.hasEnoughHarvesters() ||
             !this.hasEnoughHaulers() ||
             this.hasMovementDiff()
+        )
+    }
+
+    /** Checks if another creep should be sent to reserve the controller */
+    needsReserver(): boolean {
+        return (
+            this.hasCapacityToReserve() &&
+            !this.hasEnoughReservers() &&
+            this.hasClaimSpotAvailable()
+        )
+    }
+
+    /**
+     * Checks if reserving cannot wait for other creeps. Without a reservation the sources only
+     * hold half the energy.
+     */
+    needsReserverUrgently(): boolean {
+        return (
+            this.controllerReservationTicksLeft() <= URGENT_RESERVATION_TICKS &&
+            this.needsReserver()
         )
     }
 
@@ -441,17 +465,30 @@ export class MineManager {
     }
 
     hasEnoughHarvesters(): boolean {
-        if (!this.sourcesManager) {
-            return true
-        }
-        return this.sourcesManager.hasAllContainerHarvesters()
+        return this.getNextHarvesterTarget() === null
     }
 
-    hasAnyHarvester(): boolean {
-        if (!this.sourcesManager) {
-            return false
+    /**
+     * Gets a source that needs a new harvester, and the position to harvest it from. Harvesters
+     * that are about to die do not count. Works without vision, which is often lost when the last
+     * harvester dies.
+     */
+    getNextHarvesterTarget(): { source: Id<Source>; pos: RoomPosition } | null {
+        const sources = getStationaryPointsMine(this.roomName)?.sources ?? {}
+        for (const [id, { x, y }] of Object.entries(sources)) {
+            const hasHarvester = getAllHarvesters().some(
+                ({ memory: { pos, source }, ticksToLive }) =>
+                    source === id &&
+                    pos.roomName === this.roomName &&
+                    pos.x === x &&
+                    pos.y === y &&
+                    (ticksToLive ?? Infinity) > HARVESTER_REPLACEMENT_TICKS,
+            )
+            if (!hasHarvester) {
+                return { source: id as Id<Source>, pos: new RoomPosition(x, y, this.roomName) }
+            }
         }
-        return this.sourcesManager.hasAHarvester()
+        return null
     }
 
     needsHealer(): boolean {
@@ -544,25 +581,52 @@ export class MineManager {
     }
 
     public hasEnoughConstructionParts(): boolean {
-        if (!this.room) {
-            return true
-        }
-
-        if (this.constructionFinished()) {
-            return true
-        }
-        const builders = this.getWorkers()
-        if (builders.length >= MAX_BUILDER_COUNT) {
-            return true
-        }
-        const constructionParts = builders.reduce(
-            (acc: number, creep: Creep) => acc + creep.getActiveBodyparts(WORK),
-            0,
-        )
-        return constructionParts >= MIN_BUILD_PARTS
+        return this.getMissingBuildParts() === 0
     }
 
-    public getWorkers(): Creep[] {
+    /** How many more WORK parts should be building, based on how much is left to build */
+    public getMissingBuildParts(): number {
+        if (!this.room) {
+            return 0
+        }
+        const builders = this.getWorkers().filter(
+            (creep) => creep.memory.preference === PREFERENCE_WORKER,
+        )
+        if (builders.length >= MAX_BUILDER_COUNT) {
+            return 0
+        }
+        const progressLeft = sum(
+            getMyConstructionSites(this.room)
+                .filter((site) => !this.isBuiltByHarvester(site))
+                .map((site) => site.progressTotal - site.progress),
+        )
+        const partsNeeded = Math.min(
+            Math.ceil(progressLeft / PROGRESS_PER_BUILD_PART),
+            MAX_BUILD_PARTS,
+        )
+        const parts = sum(builders.map((creep) => creep.getActiveBodyparts(WORK)))
+        return Math.max(partsNeeded - parts, 0)
+    }
+
+    /** Harvesters that can carry energy build the container they stand on */
+    private isBuiltByHarvester(site: ConstructionSite): boolean {
+        return (
+            site.structureType === STRUCTURE_CONTAINER &&
+            getAllHarvesters().some(
+                (creep) =>
+                    creep.memory.pos.roomName === this.roomName &&
+                    creep.memory.pos.x === site.pos.x &&
+                    creep.memory.pos.y === site.pos.y &&
+                    creep.getActiveBodyparts(CARRY) > 0,
+            )
+        )
+    }
+
+    public getRepairers(): LogisticsCreep[] {
+        return getLogisticsCreeps({ room: this.room, preference: TASK_REPAIRING })
+    }
+
+    public getWorkers(): LogisticsCreep[] {
         return getLogisticsCreeps({ room: this.room })
     }
 
@@ -578,7 +642,8 @@ export class MineManager {
      * Uses 1.5x buffer to account for pathing delays, congestion, and spikes.
      */
     public hasEnoughHaulers(): boolean {
-        if (!this.constructionFinished()) {
+        // Haulers need the roads, but not the container: they also pick up dropped energy
+        if (!this.roadsFinished()) {
             return true
         }
 
@@ -617,13 +682,11 @@ export class MineManager {
         return this.room.find(FIND_SOURCES).length
     }
 
-    constructionFinished(): boolean {
-        const room = this.room
-        if (!room || (this.hasCapacityToReserve() && !this.controllerReserved())) {
-            return false
-        }
-        const sites = getMyConstructionSites(room)
-        return sites.length === 0
+    private roadsFinished(): boolean {
+        return (
+            !!this.room &&
+            getMyConstructionSites(this.room).every((site) => site.structureType !== STRUCTURE_ROAD)
+        )
     }
 
     public hasInvaderCore(): boolean {

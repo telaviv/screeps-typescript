@@ -776,6 +776,11 @@ function debugMineWorkerSpawn(mineName: string, baseRoomName: string) {
         )
         console.log(`Scout tasks queued: ${scoutTasks.length}`)
 
+        if (!mineManager.hasEnoughHarvesters()) {
+            console.log('✅ Should spawn harvester (it also provides vision)')
+            return
+        }
+
         const claimers = mineManager.getClaimers()
         console.log(`Claimers going there: ${claimers.length}`)
 
@@ -826,6 +831,11 @@ function debugMineWorkerSpawn(mineName: string, baseRoomName: string) {
         return
     }
 
+    if (mineManager.needsReserverUrgently()) {
+        console.log(`✅ Should spawn claimer/reserver (reservation is missing or running out)`)
+        return
+    }
+
     // Check capacity adjustment
     console.log(`\n--- Step 4: Capacity Adjustment ---`)
     const mineRoom = mineManager.room
@@ -850,27 +860,8 @@ function debugMineWorkerSpawn(mineName: string, baseRoomName: string) {
         console.log(`   Effective capacity reduced to: ${effectiveCapacity}`)
     }
 
-    // Check workers (first pass)
-    console.log(`\n--- Step 5: Initial Worker Check ---`)
-    const hasEnoughConstructionParts = mineManager.hasEnoughConstructionParts()
-    const workers = mineManager.getWorkers()
-    const constructionFinished = mineManager.constructionFinished()
-    const constructionSites = mineManager.room
-        ? mineManager.room.find(FIND_MY_CONSTRUCTION_SITES)
-        : []
-    const workParts = workers.reduce((acc, c) => acc + c.getActiveBodyparts(WORK), 0)
-    console.log(`Construction finished: ${constructionFinished}`)
-    console.log(`Construction sites: ${constructionSites.length}`)
-    console.log(`Has enough construction parts: ${hasEnoughConstructionParts}`)
-    console.log(`Workers: ${workers.length} (${workParts} WORK parts, need 15, max 4)`)
-
-    if (!hasEnoughConstructionParts && workers.length === 0) {
-        console.log(`✅ Should spawn worker (no construction parts, no workers) (line 439-445)`)
-        return
-    }
-
     // Check harvesters
-    console.log(`\n--- Step 6: Harvester Check ---`)
+    console.log(`\n--- Step 5: Harvester Check ---`)
     const hasEnoughHarvesters = mineManager.hasEnoughHarvesters()
     console.log(`Has enough harvesters: ${hasEnoughHarvesters}`)
 
@@ -879,15 +870,18 @@ function debugMineWorkerSpawn(mineName: string, baseRoomName: string) {
         return
     }
 
-    // Check workers (second pass)
-    console.log(`\n--- Step 7: Worker Check (Second Pass) ---`)
-    if (!hasEnoughConstructionParts) {
-        console.log(`✅ Should spawn worker (has harvesters but needs construction) (line 457-463)`)
+    // Check builders
+    console.log(`\n--- Step 6: Builder Check ---`)
+    const missingBuildParts = mineManager.getMissingBuildParts()
+    console.log(`Construction sites: ${mineRoom.find(FIND_MY_CONSTRUCTION_SITES).length}`)
+    console.log(`Missing WORK parts for building: ${missingBuildParts}`)
+    if (missingBuildParts > 0) {
+        console.log(`✅ Should spawn builder`)
         return
     }
 
     // Check haulers
-    console.log(`\n--- Step 8: Hauler Check ---`)
+    console.log(`\n--- Step 7: Hauler Check ---`)
     const hasEnoughHaulers = mineManager.hasEnoughHaulers()
     console.log(`Has enough haulers: ${hasEnoughHaulers}`)
 
@@ -897,16 +891,17 @@ function debugMineWorkerSpawn(mineName: string, baseRoomName: string) {
     }
 
     // Check repairers
-    console.log(`\n--- Step 9: Repairer Check ---`)
+    console.log(`\n--- Step 8: Repairer Check ---`)
     const needsRepairs = mineManager.needsRepairs()
-    console.log(`Needs repairs: ${needsRepairs}`)
-    if (needsRepairs) {
+    const repairers = mineManager.getRepairers().length
+    console.log(`Needs repairs: ${needsRepairs}, repairers: ${repairers}`)
+    if (needsRepairs && repairers === 0) {
         console.log(`✅ Should spawn repairer (logistics bot with TASK_REPAIRING)`)
         return
     }
 
     // Check movement diff / dismantler
-    console.log(`\n--- Step 10: Movement Diff Check ---`)
+    console.log(`\n--- Step 9: Movement Diff Check ---`)
     const hasMovementDiff = mineManager.hasMovementDiff()
     const workerCount = mineManager.getWorkers().length
     console.log(`Has movement diff: ${hasMovementDiff}`)
@@ -917,7 +912,7 @@ function debugMineWorkerSpawn(mineName: string, baseRoomName: string) {
     }
 
     // Check reservers (fallback)
-    console.log(`\n--- Step 11: Reserver Check (fallback) ---`)
+    console.log(`\n--- Step 10: Reserver Check (fallback) ---`)
     const hasCapacity = mineManager.hasCapacityToReserve()
     const hasEnoughReservers = mineManager.hasEnoughReservers()
     const hasClaimSpot = mineManager.hasClaimSpotAvailable()

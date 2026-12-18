@@ -9,7 +9,6 @@ import { byPartCount, fromBodyPlan, planCost } from 'utils/parts'
 import { hasNoEnergy, isFullOfEnergy } from 'utils/energy-harvesting'
 import { FlatRoomPosition } from 'types'
 import { getContainerAt } from 'utils/room-position'
-import { getStationaryPoints } from 'construction-features'
 import { isPickupTask } from 'tasks/pickup/utils'
 import { isWithdrawTask } from 'tasks/withdraw/utils'
 import { moveToRoom } from 'utils/travel'
@@ -76,7 +75,7 @@ export class HarvesterCreep {
 
     /**
      * Main harvester behavior loop.
-     * Moves to position, harvests, repairs container, and transfers to link.
+     * Moves to position, harvests, builds or repairs container, and transfers to link.
      */
     @profile
     public run(): void {
@@ -97,7 +96,12 @@ export class HarvesterCreep {
             this.repairContainer()
         }
 
-        if (this.isHarvestTick()) {
+        // A creep cannot harvest and build in the same tick. Without a container the energy is
+        // dropped and decays, so building it comes first.
+        const containerSite = this.getContainerSite()
+        if (containerSite && this.hasEnergyForBuildTick()) {
+            this.creep.build(containerSite)
+        } else if (this.isHarvestTick()) {
             this.harvestSource()
         }
 
@@ -244,6 +248,26 @@ export class HarvesterCreep {
         )
     }
 
+    /** Gets the construction site of a missing container at the harvest position, if any */
+    private getContainerSite(): ConstructionSite | null {
+        if (this.creep.getActiveBodyparts(CARRY) === 0 || this.container) {
+            return null
+        }
+        const site = this.harvestPos
+            .lookFor(LOOK_CONSTRUCTION_SITES)
+            .find((s) => s.my && s.structureType === STRUCTURE_CONTAINER)
+        return site ?? null
+    }
+
+    /** Checks for enough energy to build at full power, so that few harvest ticks are lost */
+    private hasEnergyForBuildTick(): boolean {
+        const buildCost = this.creep.getActiveBodyparts(WORK) * BUILD_POWER
+        return (
+            this.creep.store.getUsedCapacity(RESOURCE_ENERGY) >=
+            Math.min(buildCost, this.creep.store.getCapacity())
+        )
+    }
+
     /** Collects dropped energy and withdraws from container at harvest position */
     @profile
     private collectNonSourceEnergy(): void {
@@ -322,26 +346,15 @@ const roleHarvester = {
      * Creates a harvester creep for a specific source.
      * @param spawn - The spawn to create from
      * @param sourceId - ID of the source to harvest
-     * @param pos - Optional override position
+     * @param pos - Position to harvest from. Its room does not have to be visible.
      * @param opts - Creation options
      */
     create(
         spawn: StructureSpawn,
         sourceId: Id<Source>,
-        pos: RoomPosition | null = null,
+        pos: RoomPosition,
         opts: CreateOpts = { rescue: false, roadsBuilt: false },
     ): number {
-        const source = Game.getObjectById(sourceId)
-        if (!source) {
-            Logger.error('harvester:create:source:not-found', sourceId)
-            return ERR_NOT_FOUND
-        }
-        const stationaryPoints = getStationaryPoints(source.room)
-        if (!stationaryPoints || !stationaryPoints.sources[sourceId]) {
-            Logger.warning('harvester:create:stationary-points:not-found', sourceId)
-            return ERR_NOT_FOUND
-        }
-        const stationaryPosition = pos === null ? stationaryPoints.sources[sourceId] : pos
         let capacity = spawn.room.energyCapacityAvailable
         if (opts.capacity) {
             capacity = opts.capacity
@@ -355,11 +368,7 @@ const roleHarvester = {
                 home: spawn.room.name,
                 waitTime: 0,
                 tasks: [],
-                pos: {
-                    x: stationaryPosition.x,
-                    y: stationaryPosition.y,
-                    roomName: source.room.name,
-                },
+                pos: { x: pos.x, y: pos.y, roomName: pos.roomName },
                 source: sourceId,
                 idleTimestamp: 0,
             } as HarvesterMemory,
