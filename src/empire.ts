@@ -188,13 +188,15 @@ export default class Empire {
             warDepartment.update()
         }
 
-        // Check if any room transitioned from CLAIM to SPAWN (successful claim)
+        // Check if any room transitioned from CLAIM or ATTACK to SPAWN (we took the room)
         for (const room of this.rooms) {
             const previousStatus = previousWarStatuses.get(room.name)
             const warDepartment = new WarDepartment(room)
             const currentStatus = warDepartment.status
 
-            if (previousStatus === WarStatus.CLAIM && currentStatus === WarStatus.SPAWN) {
+            const tookRoom =
+                previousStatus === WarStatus.CLAIM || previousStatus === WarStatus.ATTACK
+            if (tookRoom && currentStatus === WarStatus.SPAWN) {
                 Logger.warning(
                     'empire:run: Room claimed successfully, auto-assigning mines',
                     warDepartment.target,

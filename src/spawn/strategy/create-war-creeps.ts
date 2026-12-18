@@ -3,10 +3,8 @@ import { ATTACKERS_COUNT, MAX_USEFUL_ENERGY } from './constants'
 import WarDepartment, { WarStatus } from 'war-department'
 import { getCreeps, getLogisticsCreeps } from 'utils/creep'
 import roleAttacker, { AttackerMemory } from 'roles/attacker'
-import roleHealer, { HealerMemory } from 'roles/healer'
 import { PREFERENCE_WORKER } from 'roles/logistics-constants'
 import RoleLogistics from 'roles/logistics'
-import RoomQuery from 'spawn/room-query'
 import SourcesManager from 'managers/sources-manager'
 import { isEnergyRestricted } from './utils'
 import { isTravelTask } from 'tasks/travel/utils'
@@ -39,7 +37,6 @@ export const createImportantWarCreeps = wrap((spawn: StructureSpawn, warDepartme
             creep.memory.tasks[0].destination === warDepartment.target &&
             creep.memory.tasks[0].permanent,
     )
-    const roomQuery = new RoomQuery(room)
 
     if (warDepartment.hasSafeMode() || warDepartment.hasOverwhelmingForce()) {
         Logger.info(
@@ -63,30 +60,29 @@ export const createImportantWarCreeps = wrap((spawn: StructureSpawn, warDepartme
         return roleAttacker.create(spawn, warDepartment.target, capacity)
     }
 
-    const attackers = room
-        .find(FIND_MY_CREEPS)
-        .filter(
-            (c) => c.memory.role === 'attack' && (c.memory as AttackerMemory).asPair === true,
-        ).length
-    const healers = room
-        .find(FIND_MY_CREEPS)
-        .filter(
-            (c) => c.memory.role === 'healer' && (c.memory as HealerMemory).asPair === true,
-        ).length
     if (status === WarStatus.ATTACK) {
-        Logger.info('war-stuff', room.name, attackers, healers)
-        if (attackers < ATTACKERS_COUNT * 2 && attackers <= healers) {
-            return roleAttacker.create(spawn, warDepartment.target, capacity, null, false)
-        } else if (healers < ATTACKERS_COUNT && healers < attackers) {
-            return roleHealer.create(spawn, warDepartment.target, true, true)
-        } else if (warDepartment.hasHostileController()) {
-            if (roomQuery.getCreepCount('claimer') === 0) {
-                return roleClaimer.create(spawn, warDepartment.target, { attack: true })
+        // Attackers carry their own HEAL part, so no healers go with them.
+        // A room with defenders or an owner (and so towers) gets twice as many.
+        const defended = warDepartment.hasHostiles() || warDepartment.hasHostileController()
+        const attackersWanted = defended ? ATTACKERS_COUNT * 2 : ATTACKERS_COUNT
+        Logger.info('war-stuff', room.name, attackersSent, attackersWanted)
+        if (attackersSent < attackersWanted) {
+            return roleAttacker.create(spawn, warDepartment.target, capacity)
+        } else if (warDepartment.needsAttackClaimer()) {
+            const claimersSent = countSentTo('claimer', room, warDepartment.target)
+            if (claimersSent === 0) {
+                return roleClaimer.create(spawn, warDepartment.target, {
+                    attack: true,
+                    claim: warDepartment.ownRoom,
+                })
             } else if (
-                warDepartment.claimerSpotsAvailable() > roomQuery.getCreepCount('claimer') &&
+                warDepartment.claimerSpotsAvailable() > claimersSent &&
                 isEnergyRestricted(room)
             ) {
-                return roleClaimer.create(spawn, warDepartment.target, { attack: true })
+                return roleClaimer.create(spawn, warDepartment.target, {
+                    attack: true,
+                    claim: warDepartment.ownRoom,
+                })
             }
         }
     }

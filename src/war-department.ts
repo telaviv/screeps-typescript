@@ -119,6 +119,14 @@ export default class WarDepartment {
         this.warMemory.status = status
     }
 
+    /**
+     * Whether an attack is meant to end with us owning the room. If not, it only clears
+     * someone else's hold on the room, so we can mine it.
+     */
+    public get ownRoom(): boolean {
+        return this.warMemory.ownRoom ?? true
+    }
+
     public get target(): string {
         if (this.status === WarStatus.NONE) {
             throw new Error('this is an invalid value')
@@ -212,6 +220,28 @@ export default class WarDepartment {
         )
     }
 
+    /** Checks if someone else holds a reservation on the target room's controller */
+    public hasHostileReservation(): boolean {
+        const reservation = this.targetRoom?.controller?.reservation
+        return Boolean(reservation && reservation.username !== global.USERNAME)
+    }
+
+    /**
+     * Checks if an attack needs a claimer: to take the controller when the room is to be ours,
+     * or to clear someone else's ownership or reservation when it is not.
+     */
+    public needsAttackClaimer(): boolean {
+        const controller = this.targetRoom?.controller
+        // A standing invader core renews its reservation every tick, so claimers would be wasted
+        if (!controller || this.hasStrongInvaderCore()) {
+            return false
+        }
+        if (this.ownRoom) {
+            return !controller.my
+        }
+        return this.hasHostileController() || this.hasHostileReservation()
+    }
+
     /** Checks if the target room has hostile creeps with combat or claim parts */
     public hasHostiles(): boolean {
         const hostiles = this.targetRoom?.find(FIND_HOSTILE_CREEPS)
@@ -261,30 +291,20 @@ export default class WarDepartment {
                 this.warMemory = { status: WarStatus.NONE, target: '' }
             }
         } else if (this.status === WarStatus.ATTACK) {
-            const ownRoom = this.warMemory.ownRoom ?? true // default to true for backwards compatibility
-
-            if (ownRoom) {
-                if (
-                    this.targetRoom &&
-                    this.targetRoom.controller &&
-                    this.targetRoom.controller.my
-                ) {
+            const controller = this.targetRoom?.controller
+            if (this.ownRoom) {
+                if (controller?.my) {
+                    // The room is ours: build it a spawn, as after a claim
                     Logger.warning(
-                        `war-department:update: cancelling attack on ${this.target} from ${this.room.name}`,
+                        `war-department:update: ${this.target} taken, switching from ATTACK to SPAWN`,
                     )
-                    this.warMemory = { status: WarStatus.NONE, target: '' }
+                    this.status = WarStatus.SPAWN
                 }
-            } else {
-                if (
-                    this.targetRoom &&
-                    this.targetRoom.controller &&
-                    !this.targetRoom.controller.owner
-                ) {
-                    Logger.warning(
-                        `war-department:update: attack complete on ${this.target} from ${this.room.name} (room cleared)`,
-                    )
-                    this.warMemory = { status: WarStatus.NONE, target: '' }
-                }
+            } else if (controller && !controller.owner && !this.hasHostileReservation()) {
+                Logger.warning(
+                    `war-department:update: attack complete on ${this.target} from ${this.room.name} (room cleared)`,
+                )
+                this.warMemory = { status: WarStatus.NONE, target: '' }
             }
         } else if (this.status === WarStatus.CLEAR_OWNER) {
             if (

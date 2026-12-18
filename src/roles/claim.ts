@@ -19,6 +19,8 @@ export interface ClaimerMemory extends CreepMemory {
     role: 'claimer'
     roomName: string
     attack?: boolean
+    /** An attacking claimer that claims the room once nobody else holds it, instead of reserving it */
+    claim?: boolean
     reserve?: boolean
 }
 
@@ -26,6 +28,7 @@ interface CreateOptions {
     capacity?: number
     minimal?: boolean
     attack?: boolean
+    claim?: boolean
     reserve?: boolean
 }
 
@@ -88,7 +91,7 @@ const roleClaimer = {
             } else if (!includes([OK, ERR_TIRED], err)) {
                 Logger.warning('claimer:attack:failed', creep.name, err)
             }
-        } else if (creep.memory.attack) {
+        } else if (creep.memory.attack && !creep.memory.claim) {
             err = creep.reserveController(targetRoom.controller)
             if (err === ERR_NOT_IN_RANGE) {
                 moveWithinRoom(creep, { pos: targetRoom.controller.pos, range: 1 })
@@ -106,6 +109,9 @@ const roleClaimer = {
             err = creep.claimController(targetRoom.controller)
             if (err === ERR_NOT_IN_RANGE) {
                 err = moveWithinRoom(creep, { pos: targetRoom.controller.pos, range: 1 })
+            } else if (err === ERR_GCL_NOT_ENOUGH && creep.memory.attack) {
+                // Hold the room until the GCL allows another one
+                err = creep.reserveController(targetRoom.controller)
             } else if (err !== OK) {
                 Logger.warning('claimer:claim:failed', creep.name, err)
             }
@@ -134,6 +140,9 @@ const roleClaimer = {
         } as ClaimerMemory
         if (opts?.attack) {
             memory.attack = true
+        }
+        if (opts?.claim) {
+            memory.claim = true
         }
         if (opts?.reserve) {
             memory.reserve = true
