@@ -546,31 +546,33 @@ export class MineManager {
         return this.getDefenders().length >= ATTACKERS_COUNT
     }
 
+    /** Attackers sent to this mine, both those already there and those still on the way */
     getDefenders(): Creep[] {
-        const mineeClaimers = getCreeps('attack', this.minee).filter(
+        const mineeDefenders = getCreeps('attack', this.minee).filter(
             (creep: Creep) => (creep.memory as ClaimerMemory).roomName === this.roomName,
         )
         if (!this.room) {
-            return mineeClaimers
+            return mineeDefenders
         }
-        const minerClaimers = getCreeps('attack', this.room).filter(
+        const minerDefenders = getCreeps('attack', this.room).filter(
             (creep: Creep) => (creep.memory as ClaimerMemory).roomName === this.roomName,
         )
-        return minerClaimers
+        return [...new Set([...mineeDefenders, ...minerDefenders])]
     }
 
+    /**
+     * Whether the mine has hostiles to fight. With vision, only what is in the room now counts:
+     * the hostile record keeps the worst danger seen for up to 1000 ticks, long after the
+     * hostiles are dead. Without vision, the record is all there is.
+     */
     public needsProtection(): boolean {
-        // Check recorded hostile data first — works even without vision
+        if (this.room) {
+            return this.hasHostiles()
+        }
         if (Memory.rooms[this.roomName]?.hostiles) {
-            const dangerLevel = new HostileRecorder(this.roomName).dangerLevel()
-            if (dangerLevel > 0) {
-                return true
-            }
+            return new HostileRecorder(this.roomName).dangerLevel() > 0
         }
-        if (!this.room) {
-            return false
-        }
-        return this.hasHostiles()
+        return false
     }
 
     public needsRepairs(): boolean {

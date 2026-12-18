@@ -38,6 +38,7 @@ describe('creeps for mines', () => {
     let creeps: Record<string, unknown>
     let structures: unknown[]
     let sites: unknown[]
+    let hostiles: unknown[]
     let spawnCreep: SinonStub
     let spawn: StructureSpawn
     let originalUsername: string
@@ -92,6 +93,7 @@ describe('creeps for mines', () => {
         creeps = {}
         structures = []
         sites = []
+        hostiles = []
         originalUsername = global.USERNAME
         global.USERNAME = ME
         originalRoomPosition = (global as any).RoomPosition
@@ -114,6 +116,9 @@ describe('creeps for mines', () => {
                 }
                 if (type === FIND_MY_CONSTRUCTION_SITES) {
                     return sites
+                }
+                if (type === FIND_HOSTILE_CREEPS) {
+                    return hostiles
                 }
                 if (type !== FIND_STRUCTURES) {
                     return []
@@ -365,6 +370,35 @@ describe('creeps for mines', () => {
 
         it('does not wait for a creep that costs more than the room can hold', () => {
             expect(firstSpawned()).to.equal('claimer')
+        })
+    })
+
+    describe('defending the mine', () => {
+        const invader = { owner: { username: 'Invader' }, body: [{ type: ATTACK }] }
+
+        beforeEach(() => {
+            reserve(ME, 3909)
+        })
+
+        it('sends an attacker while a hostile is in the mine', () => {
+            hostiles = [invader]
+            expect(firstSpawned()).to.equal('attack')
+        })
+
+        it('counts attackers that are still on their way', () => {
+            hostiles = [invader]
+            addCreep('attack', { roomName: MINE })
+            addCreep('attack', { roomName: MINE })
+            expect(manager().getDefenders()).to.have.length(2)
+            expect(firstSpawned()).to.equal('harvester')
+        })
+
+        it('goes back to work as soon as the hostiles are gone, whatever was recorded', () => {
+            ;(Memory.rooms as any)[MINE] = {
+                hostiles: { 1000: { time: Game.time, parts: [[ATTACK, RANGED_ATTACK]] } },
+            }
+            expect(manager().needsProtection()).to.equal(false)
+            expect(firstSpawned()).to.equal('harvester')
         })
     })
 
