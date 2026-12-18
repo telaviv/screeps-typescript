@@ -123,6 +123,7 @@ declare global {
         _dlPos?: string // Stuck detection: serialized position from last tick
         _dlWait?: number // Stuck detection: consecutive ticks at the same position
         _dlCooldown?: number // Stuck detection: ticks remaining in avoidance mode after deadlock
+        _noPath?: { room: string; until: number } // Travel: no path to room, no search until then
     }
 
     // Syntax for adding proprties to `global` (ex "global.log")

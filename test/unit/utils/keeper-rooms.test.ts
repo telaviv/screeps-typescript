@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 import { SinonStub, restore, stub } from 'sinon'
 import * as cartographer from 'screeps-cartographer'
-import { moveToRoom } from '../../../src/utils/travel'
+import { NO_PATH_RETRY_TICKS, moveToRoom } from '../../../src/utils/travel'
 
 type RouteCallback = (fromRoom: string, toRoom: string) => number | undefined
 
@@ -62,5 +62,39 @@ describe('moveToRoom and source keeper rooms', () => {
     it('can still travel to a keeper room', () => {
         moveToRoom(scout('W56S37'), 'W55S36')
         expect(routeCallback(0)('W56S37', 'W55S36')).to.equal(undefined)
+    })
+    describe('when there is no path', () => {
+        it('does not search again until the retry time is up', () => {
+            moveTo.returns(ERR_NO_PATH)
+            const creep = scout('W56S37')
+            expect(moveToRoom(creep, 'W53S37')).to.equal(ERR_NO_PATH)
+            const searches = moveTo.callCount
+            Game.time += NO_PATH_RETRY_TICKS - 1
+            expect(moveToRoom(creep, 'W53S37')).to.equal(ERR_NO_PATH)
+            expect(moveTo.callCount).to.equal(searches)
+            Game.time += 1
+            moveToRoom(creep, 'W53S37')
+            expect(moveTo.callCount).to.be.greaterThan(searches)
+        })
+
+        it('still searches at once for a different room', () => {
+            moveTo.returns(ERR_NO_PATH)
+            const creep = scout('W56S37')
+            moveToRoom(creep, 'W53S37')
+            const searches = moveTo.callCount
+            moveTo.returns(OK)
+            expect(moveToRoom(creep, 'W54S37')).to.equal(OK)
+            expect(moveTo.callCount).to.be.greaterThan(searches)
+        })
+
+        it('forgets the failure once a path is found', () => {
+            moveTo.returns(ERR_NO_PATH)
+            const creep = scout('W56S37')
+            moveToRoom(creep, 'W53S37')
+            Game.time += NO_PATH_RETRY_TICKS
+            moveTo.returns(OK)
+            moveToRoom(creep, 'W53S37')
+            expect((creep.memory as CreepMemory)._noPath).to.equal(undefined)
+        })
     })
 })

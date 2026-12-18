@@ -186,6 +186,9 @@ function findMinePathForRooms(currentRoom: string, targetRoom: string): MinePath
     return null
 }
 
+/** Ticks a creep waits after finding no path to a room before it searches again */
+export const NO_PATH_RETRY_TICKS = 20
+
 /** Moves creep to center of a room, avoiding unsafe rooms */
 export const moveToRoom = wrap(
     (
@@ -236,6 +239,13 @@ export const moveToRoom = wrap(
             }
         }
 
+        // A search that finds no path is expensive, and the next tick's would fail the same way
+        // eslint-disable-next-line no-underscore-dangle
+        const noPath = creep.memory._noPath
+        if (noPath && noPath.room === roomName && Game.time < noPath.until) {
+            return ERR_NO_PATH
+        }
+
         const moveToCartographerStartCPU = Game.cpu.getUsed()
         const target = { pos: new RoomPosition(25, 25, roomName), range: MAX_ROOM_RANGE }
         const moveAround = (allowKeeperRooms: boolean) =>
@@ -251,6 +261,11 @@ export const moveToRoom = wrap(
         }
         if (err === ERR_NO_PATH) {
             Logger.error('moveToCartographer:no-path', creep.name, creep.room.name, roomName)
+            // eslint-disable-next-line no-underscore-dangle
+            creep.memory._noPath = { room: roomName, until: Game.time + NO_PATH_RETRY_TICKS }
+        } else if (noPath) {
+            // eslint-disable-next-line no-underscore-dangle
+            delete creep.memory._noPath
         }
         const moveToCartographerEndCPU = Game.cpu.getUsed()
         Logger.info(
