@@ -1,0 +1,87 @@
+import * as Logger from 'utils/logger'
+
+declare global {
+    interface RoomMemory {
+        /** [tick, stored energy] pairs, oldest first, for rooms with storage */
+        storageSamples?: [number, number][]
+    }
+}
+
+/** Ticks between samples of the stored energy */
+export const STORAGE_SAMPLE_INTERVAL = 100
+/** Samples kept: enough to cover about 1000 ticks */
+const STORAGE_SAMPLE_COUNT = 11
+/** The trend is only trusted once the samples cover at least this many ticks */
+const MIN_TREND_TICKS = 500
+
+/** Below this much stored energy, nothing optional is spent */
+const STORAGE_FLOOR: Record<number, number> = {
+    4: 10000,
+    5: 25000,
+    6: 50000,
+    7: 75000,
+    8: 100000,
+}
+/** Above this many times the floor, optional spending is not limited */
+const STORAGE_TARGET_MULTIPLIER = 3
+
+/** Records the room's stored energy about once every STORAGE_SAMPLE_INTERVAL ticks */
+export function recordStorage(room: Room): void {
+    if (!room.storage || !room.controller?.my) {
+        return
+    }
+    const samples = room.memory.storageSamples ?? []
+    const last = samples[samples.length - 1]
+    if (last && Game.time - last[0] < STORAGE_SAMPLE_INTERVAL) {
+        return
+    }
+    samples.push([Game.time, room.storage.store.getUsedCapacity(RESOURCE_ENERGY)])
+    if (samples.length > STORAGE_SAMPLE_COUNT) {
+        samples.splice(0, samples.length - STORAGE_SAMPLE_COUNT)
+    }
+    room.memory.storageSamples = samples
+}
+
+/** Change in stored energy per tick over the samples, or null if they cover too little time */
+export function storageTrend(room: Room): number | null {
+    const samples = room.memory.storageSamples ?? []
+    if (samples.length < 2) {
+        return null
+    }
+    const [firstTime, firstEnergy] = samples[0]
+    const [lastTime, lastEnergy] = samples[samples.length - 1]
+    if (lastTime - firstTime < MIN_TREND_TICKS) {
+        return null
+    }
+    return (lastEnergy - firstEnergy) / (lastTime - firstTime)
+}
+
+/** Stored energy below which nothing optional is spent */
+export function storageFloor(room: Room): number {
+    return STORAGE_FLOOR[room.controller?.level ?? 0] ?? 0
+}
+
+/**
+ * Whether the room may spawn creeps it can do without: extra (latent) workers. It does not change
+ * what creeps already spawned do. Paces that spawning by the stored energy:
+ * - below the floor: never
+ * - between the floor and the target: only while storage has been rising
+ * - above the target: always
+ * Rooms without storage are not paced.
+ */
+export function canSpendSurplus(room: Room): boolean {
+    if (!room.storage) {
+        return true
+    }
+    const stored = room.storage.store.getUsedCapacity(RESOURCE_ENERGY)
+    const floor = storageFloor(room)
+    if (stored >= floor * STORAGE_TARGET_MULTIPLIER) {
+        return true
+    }
+    if (stored < floor) {
+        Logger.debug('storage-pacing:below-floor', room.name, stored, floor)
+        return false
+    }
+    const trend = storageTrend(room)
+    return trend !== null && trend > 0
+}

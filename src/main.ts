@@ -1,4 +1,5 @@
 import * as Logger from 'utils/logger'
+import { recordStorage } from 'storage-pacing'
 import * as TaskRunner from 'tasks/runner'
 import * as TimeCache from 'utils/time-cache'
 import assignGlobals, { findUsername, tickStatsMonitor } from 'utils/globals'
@@ -377,6 +378,7 @@ const initialize = wrap(() => {
 const runAllRooms = wrap(() => {
     Object.values(Game.rooms).forEach((room) => {
         room.memory.updated = Game.time
+        recordStorage(room)
         updateStrategy(room)
         const hostileRecorder = new HostileRecorder(room.name)
         hostileRecorder.record()

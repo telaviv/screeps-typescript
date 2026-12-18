@@ -1,5 +1,6 @@
 import { sortBy } from 'lodash'
 
+import { canSpendSurplus } from 'storage-pacing'
 import * as Logger from 'utils/logger'
 import {
     PREFERENCE_BASE_REPAIRER,
@@ -680,6 +681,10 @@ const createLatentWorkers = wrap((spawn: StructureSpawn, capacity?: number): voi
                 isEnergyRestricted(room),
                 spawn.room.name,
             )
+            return
+        }
+        if (!canSpendSurplus(room)) {
+            Logger.debug('rcl-2:create-latent-workers:pacing', spawn.room.name)
             return
         }
         let cerr: ScreepsReturnCode | null = null
