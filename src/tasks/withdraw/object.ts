@@ -4,7 +4,7 @@ import { WithdrawTask, Withdrawable } from './types'
 import { mprofile, profile } from 'utils/profiling'
 import * as TimeCache from 'utils/time-cache'
 import autoIncrement from 'utils/autoincrement'
-import { getAllTasks } from 'tasks/utils'
+import { getAllTasks, removeUnqueuedTasks } from 'tasks/utils'
 import { getConstructionFeatures } from 'construction-features'
 import { getUsedCapacity } from 'utils/store'
 import { isWithdrawTask } from './utils'
@@ -30,13 +30,15 @@ const TASK_CACHE: Map<Id<Withdrawable>, WithdrawTask[]> = new Map()
 const OBJECT_CACHE: Map<Id<Withdrawable>, WithdrawObject> = new Map()
 
 export class WithdrawObject {
-    public readonly withdrawable: Withdrawable
+    public withdrawable: Withdrawable
     public readonly tasks: WithdrawTask[]
     private static cacheTime: null | number = null
+    private refreshedAt: number
 
     public constructor(withdrawable: Withdrawable, tasks: WithdrawTask[]) {
         this.withdrawable = withdrawable
         this.tasks = tasks
+        this.refreshedAt = Game.time
     }
 
     @mprofile('WithdrawObject:ensureCache')
@@ -69,8 +71,9 @@ export class WithdrawObject {
 
     @mprofile('WithdrawObject:get')
     public static get(id: Id<Withdrawable>): WithdrawObject {
-        if (OBJECT_CACHE.has(id)) {
-            return OBJECT_CACHE.get(id) as WithdrawObject
+        const cached = OBJECT_CACHE.get(id)
+        if (cached && cached.refresh()) {
+            return cached
         }
         const obj = WithdrawObject.create(id)
         OBJECT_CACHE.set(id, obj)
@@ -117,6 +120,26 @@ export class WithdrawObject {
             const ruinTargets = ruins.map((t) => WithdrawObject.get(t.id))
             return structureTargets.concat(tombstoneTargets, ruinTargets)
         })
+    }
+
+    /**
+     * Brings an object cached on an earlier tick up to date: its current store, and only the
+     * withdraws still queued. Storage and containers keep their ids, so without this they keep
+     * their first store and every withdraw ever made from them.
+     * Returns false if the object is gone.
+     */
+    private refresh(): boolean {
+        if (this.refreshedAt === Game.time) {
+            return true
+        }
+        const withdrawable = Game.getObjectById<Withdrawable>(this.withdrawable.id)
+        if (withdrawable === null) {
+            return false
+        }
+        this.withdrawable = withdrawable
+        removeUnqueuedTasks(this.tasks)
+        this.refreshedAt = Game.time
+        return true
     }
 
     @profile

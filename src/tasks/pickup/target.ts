@@ -2,7 +2,7 @@ import groupBy from 'lodash/groupBy'
 
 import { PickupTask } from './types'
 import autoIncrement from 'utils/autoincrement'
-import { getAllTasks } from 'tasks/utils'
+import { getAllTasks, removeUnqueuedTasks } from 'tasks/utils'
 import { isPickupTask } from './utils'
 
 const TASK_CACHE: Map<Id<Resource>, PickupTask[]> = new Map()
@@ -13,13 +13,15 @@ const OBJECT_CACHE: Map<Id<Resource>, PickupTarget> = new Map()
  * Prevents over-allocation by tracking claimed amounts.
  */
 export class PickupTarget {
-    public readonly resource: Resource
+    public resource: Resource
     public readonly tasks: PickupTask[]
     private static cacheTime: null | number = null
+    private refreshedAt: number
 
     public constructor(resource: Resource, tasks: PickupTask[]) {
         this.resource = resource
         this.tasks = tasks
+        this.refreshedAt = Game.time
     }
 
     private static ensureCache(): void {
@@ -50,8 +52,9 @@ export class PickupTarget {
     }
 
     public static get(id: Id<Resource>): PickupTarget {
-        if (OBJECT_CACHE.has(id)) {
-            return OBJECT_CACHE.get(id) as PickupTarget
+        const cached = OBJECT_CACHE.get(id)
+        if (cached && cached.refresh()) {
+            return cached
         }
         const obj = PickupTarget.create(id)
         OBJECT_CACHE.set(id, obj)
@@ -63,6 +66,26 @@ export class PickupTarget {
             filter: (r) => r.resourceType === resource,
         })
         return resources.map((r) => PickupTarget.get(r.id))
+    }
+
+    /**
+     * Brings a target cached on an earlier tick up to date: the resource's current amount, and only
+     * the pickups still queued. A pile under a harvester keeps its id, so without this it keeps its
+     * first amount and every pickup ever made from it, and looks fully claimed.
+     * Returns false if the resource is gone.
+     */
+    private refresh(): boolean {
+        if (this.refreshedAt === Game.time) {
+            return true
+        }
+        const resource = Game.getObjectById<Resource>(this.resource.id)
+        if (resource === null) {
+            return false
+        }
+        this.resource = resource
+        removeUnqueuedTasks(this.tasks)
+        this.refreshedAt = Game.time
+        return true
     }
 
     /** Returns unclaimed resources (total - sum of pending pickup tasks) */

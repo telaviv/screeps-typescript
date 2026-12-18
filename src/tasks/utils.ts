@@ -14,6 +14,21 @@ export function* getAllTasks(): Generator<Task<unknown>> {
     }
 }
 
+/**
+ * Removes, in place, tasks that are no longer in their creep's queue: finished, or their creep died.
+ * Looks only at the creeps the tasks name, so it is far cheaper than going through every creep's tasks.
+ */
+export function removeUnqueuedTasks<T extends { id: string; creep: string }>(tasks: T[]): void {
+    for (let i = tasks.length - 1; i >= 0; i--) {
+        const { id, creep: name } = tasks[i]
+        const creep = Game.creeps[name] as Creep | undefined
+        const queue = (creep?.memory as { tasks?: Task<unknown>[] } | undefined)?.tasks
+        if (!queue || !queue.some((task) => task.id === id)) {
+            tasks.splice(i, 1)
+        }
+    }
+}
+
 export function makeTask<T>(type: T, data: Record<string, unknown>): Task<T> {
     return {
         type,
