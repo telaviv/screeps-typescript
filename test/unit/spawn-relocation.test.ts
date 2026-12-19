@@ -60,4 +60,12 @@ describe('spawn relocation', () => {
         delete room.storage
         expect(canRelocateSpawn(room)).to.equal(false)
     })
+
+    it('goes ahead in a room that cannot have a storage yet', () => {
+        delete room.storage
+        room.controller = { my: true, level: 3 }
+        expect(canRelocateSpawn(room)).to.equal(true)
+        room.controller.level = 4
+        expect(canRelocateSpawn(room)).to.equal(false)
+    })
 })

@@ -760,10 +760,15 @@ function getRemainingBuildProgress(creep: Creep): number {
 /**
  * Checks if a room can replace its only spawn. Until the new one is finished no creeps can be
  * spawned, so the builders that are alive now have to do all of it with energy that is already
- * stored.
+ * stored. A room that cannot have a storage yet would wait until it can, with its creeps walking
+ * out to the old spawn the whole time: it moves right away, and other rooms send builders.
  * @param room - The room to check
  */
 export function canRelocateSpawn(room: Room): boolean {
+    const level = room.controller?.level ?? 0
+    if (room.controller?.my && CONTROLLER_STRUCTURES[STRUCTURE_STORAGE][level] === 0) {
+        return true
+    }
     const needed = CONSTRUCTION_COST[STRUCTURE_SPAWN] * SPAWN_RELOCATION_MARGIN
     const stored = room.storage?.store.getUsedCapacity(RESOURCE_ENERGY) ?? 0
     const builders = getLogisticsCreeps({ room, preference: PREFERENCE_WORKER })
