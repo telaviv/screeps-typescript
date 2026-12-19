@@ -3,6 +3,7 @@ import * as TaskRunner from 'tasks/runner'
 import * as TransferTask from 'tasks/transfer'
 import * as WithdrawTask from 'tasks/withdraw'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
+import { getConstructionFeatures } from 'construction-features'
 import {
     getNonVirtualContainers,
     getVirtualControllerLink,
@@ -87,8 +88,12 @@ export class RebalancerCreep {
         }
         this.creep.say('🟰⚡')
 
-        // Phase 1: Try to collect from non-storage sources (pickup or containers)
-        let success = PickupTask.makeRequest(this.creep)
+        // Phase 1: Try to collect from non-storage sources (pickup or containers). Energy left next
+        // to the storage is already where it belongs.
+        const storagePos = getStoragePosition(this.creep.memory.home)
+        let success = PickupTask.makeRequest(this.creep, {
+            exclude: (resource) => storagePos !== null && resource.pos.inRangeTo(storagePos, 1),
+        })
         if (success) {
             this.creep.memory.tookFromStorage = false
             return
@@ -192,7 +197,26 @@ export class RebalancerCreep {
                 return
             }
         }
-        TransferTask.makeRequest(this.creep)
+        if (TransferTask.makeRequest(this.creep)) {
+            return
+        }
+        this.dropAtStorage()
+    }
+
+    /**
+     * Leaves energy next to the storage when the storage is full and nothing else needs it, as
+     * remote haulers do: builders can pick it up there, and the rebalancer can go back for more.
+     */
+    dropAtStorage(): void {
+        const pos = getStoragePosition(this.creep.memory.home)
+        if (!pos) {
+            return
+        }
+        if (!this.creep.pos.isNearTo(pos)) {
+            moveWithinRoom(this.creep, { pos, range: 1 })
+            return
+        }
+        this.creep.drop(RESOURCE_ENERGY)
     }
 
     @profile
@@ -211,6 +235,12 @@ export class RebalancerCreep {
         }
         moveWithinRoom(this.creep, { pos: containers[0].pos, range: 2 }, { reusePath: 20 })
     }
+}
+
+/** The planned storage tile of a room */
+function getStoragePosition(roomName: string): RoomPosition | null {
+    const storage = getConstructionFeatures(roomName)?.[STRUCTURE_STORAGE]?.[0]
+    return storage ? new RoomPosition(storage.x, storage.y, roomName) : null
 }
 
 const roleRebalancer = {

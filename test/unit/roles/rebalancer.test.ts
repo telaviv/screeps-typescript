@@ -1,0 +1,93 @@
+import { Game } from '../mock'
+global.Game = Game as any
+
+import { expect } from 'chai'
+import { SinonStub, stub } from 'sinon'
+
+// Loaded first: it declares the RoomMemory.scout type that the modules below rely on
+import '../../../src/managers/scout-manager'
+import * as ConstructionFeatures from '../../../src/construction-features'
+import * as PickupTask from '../../../src/tasks/pickup'
+import * as TransferTask from '../../../src/tasks/transfer'
+import * as Travel from '../../../src/utils/travel'
+import * as VirtualStorage from '../../../src/utils/virtual-storage'
+import { RebalancerCreep } from '../../../src/roles/rebalancer'
+
+describe('RebalancerCreep with a full storage', () => {
+    const fullStorage = { id: 'storage1', store: { getFreeCapacity: () => 0 } }
+    let stubs: SinonStub[]
+    let move: SinonStub
+    let savedRoomPosition: unknown
+
+    class TestRoomPosition {
+        constructor(public x: number, public y: number, public roomName: string) {}
+        inRangeTo(pos: { x: number; y: number }, range: number) {
+            return Math.max(Math.abs(pos.x - this.x), Math.abs(pos.y - this.y)) <= range
+        }
+    }
+
+    const makeCreep = (x: number, y: number, tookFromStorage = false) => {
+        const creep: any = {
+            name: 'rebalancer:W1N1:1',
+            memory: { role: 'rebalancer', home: 'W1N1', tasks: [], tookFromStorage },
+            room: { name: 'W1N1', find: () => [] },
+            pos: {
+                isNearTo: (pos: { x: number; y: number }) =>
+                    Math.max(Math.abs(pos.x - x), Math.abs(pos.y - y)) <= 1,
+            },
+            say: () => OK,
+            drop: stub().returns(OK),
+        }
+        return creep
+    }
+
+    beforeEach(() => {
+        savedRoomPosition = (global as any).RoomPosition
+        ;(global as any).RoomPosition = TestRoomPosition
+        move = stub(Travel, 'moveWithinRoom').returns(OK)
+        stubs = [
+            move,
+            stub(TransferTask, 'makeRequest').returns(null),
+            stub(VirtualStorage, 'getStorageStructures').returns([fullStorage] as any),
+            stub(VirtualStorage, 'getVirtualControllerLink').returns(null),
+            stub(VirtualStorage, 'getNonVirtualContainers').returns([]),
+            stub(ConstructionFeatures, 'getConstructionFeatures').returns({
+                [STRUCTURE_STORAGE]: [{ x: 15, y: 17 }],
+            } as any),
+        ]
+    })
+
+    afterEach(() => {
+        stubs.forEach((s) => s.restore())
+        ;(global as any).RoomPosition = savedRoomPosition
+    })
+
+    it('drops its energy next to the storage', () => {
+        const creep = makeCreep(16, 18)
+        new RebalancerCreep(creep).rebalance()
+        expect(creep.drop.calledWith(RESOURCE_ENERGY)).to.equal(true)
+    })
+
+    it('walks to the storage first', () => {
+        const creep = makeCreep(30, 30)
+        new RebalancerCreep(creep).rebalance()
+        expect(creep.drop.called).to.equal(false)
+        expect(move.calledOnce).to.equal(true)
+    })
+
+    it('keeps energy it took from the storage', () => {
+        const creep = makeCreep(16, 18, true)
+        new RebalancerCreep(creep).rebalance()
+        expect(creep.drop.called).to.equal(false)
+    })
+
+    it('does not pick its own pile back up', () => {
+        const pickup = stub(PickupTask, 'makeRequest').returns(true)
+        stubs.push(pickup)
+        new RebalancerCreep(makeCreep(30, 30)).collectEnergy()
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const exclude = pickup.firstCall.args[1]?.exclude as (resource: any) => boolean
+        expect(exclude({ pos: new TestRoomPosition(16, 17, 'W1N1') })).to.equal(true)
+        expect(exclude({ pos: new TestRoomPosition(20, 39, 'W1N1') })).to.equal(false)
+    })
+})

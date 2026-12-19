@@ -11,42 +11,49 @@ import { wrap } from 'utils/profiling'
 
 const KEY = 'pickup-total-resources'
 /** Finds dropped energy and creates a pickup task if available */
-export const makeRequest = wrap((creep: ResourceCreep): boolean => {
-    const capacity = creep.store.getFreeCapacity()
-    if (capacity <= 0) {
-        return false
-    }
-
-    const currentRequest = getCurrentPickupRequest(creep)
-    if (currentRequest !== null) {
-        return true
-    }
-    if (!creep.memory.home) {
-        Logger.error('task:pickup::makeRequest:failure:no-home', creep.name)
-        return false
-    }
-
-    const home = Game.rooms[creep.memory.home]
-    if (!home) {
-        Logger.error('task:pickup::makeRequest:failure:no-room', creep.name, creep.memory.home)
-        return false
-    }
-    let resources = getDroppedResources(home, capacity, RESOURCE_ENERGY)
-    if (creep.memory.home !== creep.room.name) {
-        resources = resources.concat(getDroppedResources(creep.room, capacity, RESOURCE_ENERGY))
-    }
-    if (resources.length > 0) {
-        const resource = findClosestByRange(creep.pos, resources) as Resource
-        if (resource) {
-            addPickupTask(creep, resource)
-            return true
-        } else {
-            Logger.error('task:pickup::makeRequest:failure:no-resource', creep.name, resources)
+export const makeRequest = wrap(
+    (creep: ResourceCreep, opts?: { exclude?: (resource: Resource) => boolean }): boolean => {
+        const capacity = creep.store.getFreeCapacity()
+        if (capacity <= 0) {
             return false
         }
-    }
-    return false
-}, 'pickup:makeRequest')
+
+        const currentRequest = getCurrentPickupRequest(creep)
+        if (currentRequest !== null) {
+            return true
+        }
+        if (!creep.memory.home) {
+            Logger.error('task:pickup::makeRequest:failure:no-home', creep.name)
+            return false
+        }
+
+        const home = Game.rooms[creep.memory.home]
+        if (!home) {
+            Logger.error('task:pickup::makeRequest:failure:no-room', creep.name, creep.memory.home)
+            return false
+        }
+        let resources = getDroppedResources(home, capacity, RESOURCE_ENERGY)
+        if (creep.memory.home !== creep.room.name) {
+            resources = resources.concat(getDroppedResources(creep.room, capacity, RESOURCE_ENERGY))
+        }
+        const exclude = opts?.exclude
+        if (exclude) {
+            resources = resources.filter((resource) => !exclude(resource))
+        }
+        if (resources.length > 0) {
+            const resource = findClosestByRange(creep.pos, resources) as Resource
+            if (resource) {
+                addPickupTask(creep, resource)
+                return true
+            } else {
+                Logger.error('task:pickup::makeRequest:failure:no-resource', creep.name, resources)
+                return false
+            }
+        }
+        return false
+    },
+    'pickup:makeRequest',
+)
 
 export const run = wrap((task: PickupTask, creep: ResourceCreep): boolean => {
     const resource = getResource(task)
