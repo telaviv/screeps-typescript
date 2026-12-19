@@ -604,13 +604,14 @@ const createMineWorkers = wrap(
             return true
         }
 
-        // Use lower capacity until BOTH conditions are met:
-        // 1. Mine has > 1000 ticks of reservation
-        // 2. Dropped resources < 1000
         const mineQuery = new RoomQuery(mineManager.room)
         const reservationTicks = mineManager.controllerReservationTicksLeft()
         const droppedResources = mineQuery.getDroppedResourceCount()
-        const useLowerCapacity = reservationTicks <= 1000 || droppedResources >= 1000
+        const useLowerCapacity = shouldUseLowerMineCapacity(
+            spawn.room.controller?.level ?? 0,
+            reservationTicks,
+            droppedResources,
+        )
 
         let effectiveCapacity = capacity
         if (useLowerCapacity) {
@@ -698,6 +699,24 @@ const createMineWorkers = wrap(
     },
     'rcl-2:create-mine-workers',
 )
+
+/** Lowest controller level whose room can afford a claimer (CLAIM + MOVE = 650 energy) */
+const MIN_RESERVING_RCL = 3
+
+/**
+ * Whether creeps for a mine are spawned at the capacity of the base's RCL minus one: while the
+ * mine has 1000 or fewer ticks of reservation, or 1000 or more energy lies on the ground there.
+ * The reservation part applies only to bases that can afford a claimer. A base below RCL 3 can
+ * never reserve its mines, so the lower capacity would never lift.
+ */
+export function shouldUseLowerMineCapacity(
+    baseRcl: number,
+    reservationTicks: number,
+    droppedResources: number,
+): boolean {
+    const awaitingReservation = baseRcl >= MIN_RESERVING_RCL && reservationTicks <= 1000
+    return awaitingReservation || droppedResources >= 1000
+}
 
 /** Spawns extra workers on a timer when room has excess energy and all priorities are met */
 const createLatentWorkers = wrap((spawn: StructureSpawn, capacity?: number): void => {
