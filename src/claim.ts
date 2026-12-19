@@ -1,5 +1,3 @@
-import { MAX_CLAIM_DISTANCE, PREFERRED_CLAIM_REACH, PREFERRED_CLAIM_SPACING } from './constants'
-
 /**
  * Checks if a room is a valid candidate for claiming.
  * Requires 2 sources, no enemy ownership, no active mining by enemies, and unblocked controller.
@@ -17,61 +15,92 @@ export function canBeClaimCandidate(roomMemory: RoomMemory): boolean {
     )
 }
 
-/** A claim candidate paired with the base that would claim it, and the figures it is ranked by */
-export interface ClaimPair {
-    candidate: string
-    claimer: string
+/**
+ * How claim candidates are scored, in mine sources: a candidate scores one per source it could
+ * mine, less these costs. Weighed against each other in a quiz of claim choices.
+ */
+export const CLAIM_SCORE = {
+    /** Cost per room the claiming base is farther than reach, for the trip claimers and saviors make */
+    reach: 5,
+    reachCost: 0.5,
+    /** Cost per room our nearest room is closer than spacing, for mines the bases would share */
+    spacing: 3,
+    spacingCost: 1,
+    /** Cost per room the nearest enemy base is closer than enemyDistance */
+    enemyDistance: 7,
+    enemyCost: 1,
+    /** Cost per ATTACK, RANGED_ATTACK or HEAL part of hostiles seen there recently */
+    dangerCost: 1,
+}
+
+/** The figures a claim candidate is scored on */
+export interface ClaimFigures {
     /** Room steps from the claiming base */
     distance: number
+    /** ATTACK, RANGED_ATTACK and HEAL parts of hostiles seen there recently */
     danger: number
     /** Room steps to our nearest owned room, null when none is within MAX_CLAIM_DISTANCE */
     ownDistance: number | null
     /** Room steps to the nearest enemy base, null when none is within MAX_CLAIM_DISTANCE */
     enemyDistance: number | null
-    /** Rooms by which the candidate misses PREFERRED_CLAIM_SPACING and PREFERRED_CLAIM_REACH */
-    penalty: number
+    /** Sources in the exit rooms the new base could mine (see countMineSources) */
+    mineSources: number
 }
 
-/** Penalty for a candidate: one per room closer than PREFERRED_CLAIM_SPACING to our own rooms
- * and one per room farther than PREFERRED_CLAIM_REACH from the claiming base */
-export function claimPenalty(ownDistance: number | null, claimerDistance: number): number {
-    const tooClose = ownDistance === null ? 0 : Math.max(0, PREFERRED_CLAIM_SPACING - ownDistance)
-    const tooFar = Math.max(0, claimerDistance - PREFERRED_CLAIM_REACH)
-    return tooClose + tooFar
+/** A claim candidate paired with the base that would claim it, its figures and its score */
+export interface ClaimPair extends ClaimFigures {
+    candidate: string
+    claimer: string
+    score: number
+}
+
+/** The costs a candidate's score is made of, each in mine sources */
+export function claimCosts(figures: ClaimFigures): {
+    reach: number
+    spacing: number
+    enemy: number
+    danger: number
+} {
+    const s = CLAIM_SCORE
+    const short = (limit: number, distance: number | null) =>
+        distance === null ? 0 : Math.max(0, limit - distance)
+    return {
+        reach: Math.max(0, figures.distance - s.reach) * s.reachCost,
+        spacing: short(s.spacing, figures.ownDistance) * s.spacingCost,
+        enemy: short(s.enemyDistance, figures.enemyDistance) * s.enemyCost,
+        danger: figures.danger * s.dangerCost,
+    }
+}
+
+/** A candidate's score: its mine sources less its costs. Higher is better */
+export function claimScore(figures: ClaimFigures): number {
+    const { reach, spacing, enemy, danger } = claimCosts(figures)
+    return figures.mineSources - reach - spacing - enemy - danger
 }
 
 /**
- * Orders claim pairs: least danger, then least penalty, then farthest from enemy bases, then
- * closest to the claiming base, then the claiming base with the most energy capacity.
+ * Sources in a room's exit rooms that a base there could mine. Unscouted rooms count none.
+ * @param canMine - Whether a room can be assigned as a mine, as mine assignment decides it
+ */
+export function countMineSources(roomName: string, canMine: (roomName: string) => boolean): number {
+    let total = 0
+    for (const exit of Object.values(Game.map.describeExits(roomName) ?? {})) {
+        if (!canMine(exit)) continue
+        total += Memory.rooms[exit]?.scout?.sourceCount ?? 0
+    }
+    return total
+}
+
+/**
+ * Orders claim pairs: highest score, then closest to the claiming base, then the claiming base
+ * with the most energy capacity.
  */
 export function compareClaimPairs(
     a: ClaimPair,
     b: ClaimPair,
     energyCapacity: (roomName: string) => number,
 ): number {
-    if (a.danger !== b.danger) return a.danger - b.danger
-    if (a.penalty !== b.penalty) return a.penalty - b.penalty
-    const enemyA = a.enemyDistance ?? MAX_CLAIM_DISTANCE + 1
-    const enemyB = b.enemyDistance ?? MAX_CLAIM_DISTANCE + 1
-    if (enemyA !== enemyB) return enemyB - enemyA
+    if (a.score !== b.score) return b.score - a.score
     if (a.distance !== b.distance) return a.distance - b.distance
     return energyCapacity(b.claimer) - energyCapacity(a.claimer)
 }
-
-declare global {
-    interface Memory {
-        autoclaim: boolean
-    }
-    namespace NodeJS {
-        interface Global {
-            findClaimCandidates: () => void
-            checkControllerBlocked: (roomName: string) => void
-            nextScoutRoom: () => void
-            enableAutoClaim: () => void
-            disableAutoClaim: () => void
-            expansionStatus: () => void
-        }
-    }
-}
-
-if (Memory.autoclaim === undefined) Memory.autoclaim = false

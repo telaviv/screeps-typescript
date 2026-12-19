@@ -1,63 +1,139 @@
 import { expect } from 'chai'
 
-import { ClaimPair, claimPenalty, compareClaimPairs } from '../../src/claim'
+import {
+    ClaimFigures,
+    ClaimPair,
+    claimScore,
+    compareClaimPairs,
+    countMineSources,
+} from '../../src/claim'
 
-const pair = (candidate: string, figures: Partial<ClaimPair>): ClaimPair => ({
-    candidate,
-    claimer: 'W1N1',
+/** A candidate 4 rooms from the claimer and from our rooms, enemies 6 away, no danger */
+const room = (figures: Partial<ClaimFigures>): ClaimFigures => ({
     distance: 4,
     danger: 0,
     ownDistance: 4,
     enemyDistance: 6,
-    penalty: 0,
+    mineSources: 4,
     ...figures,
 })
 
-const rank = (pairs: ClaimPair[]) =>
-    pairs.sort((a, b) => compareClaimPairs(a, b, () => 0)).map((p) => p.candidate)
+/** Which of two rooms scores higher, or 'equal' within half a source */
+const choose = (a: ClaimFigures, b: ClaimFigures) => {
+    const difference = claimScore(a) - claimScore(b)
+    if (Math.abs(difference) <= 0.5) return 'equal'
+    return difference > 0 ? 'A' : 'B'
+}
+
+const pair = (candidate: string, figures: Partial<ClaimFigures>): ClaimPair => {
+    const f = room(figures)
+    return { candidate, claimer: 'W1N1', ...f, score: claimScore(f) }
+}
 
 describe('claim ranking', () => {
-    it('costs nothing inside 3 to 5 rooms', () => {
-        expect(claimPenalty(3, 3)).to.equal(0)
-        expect(claimPenalty(4, 5)).to.equal(0)
+    describe('agrees with the quiz answers', () => {
+        it('takes a far room with 7 sources over a close one with 3', () => {
+            expect(
+                choose(room({ mineSources: 3 }), room({ distance: 7, mineSources: 7 })),
+            ).to.equal('B')
+        })
+
+        it('takes a poor room far from enemies over a rich one 2 from an enemy', () => {
+            expect(
+                choose(
+                    room({ mineSources: 7, enemyDistance: 2 }),
+                    room({ mineSources: 3, enemyDistance: 8 }),
+                ),
+            ).to.equal('B')
+        })
+
+        it('takes a packed room with 6 sources over a spread one with 3', () => {
+            expect(
+                choose(
+                    room({ ownDistance: 2, mineSources: 6 }),
+                    room({ ownDistance: 4, mineSources: 3 }),
+                ),
+            ).to.equal('A')
+        })
+
+        it('takes an ideal room with 4 danger parts over a safe mediocre one', () => {
+            expect(
+                choose(
+                    room({ danger: 4, mineSources: 6, enemyDistance: 8 }),
+                    room({ distance: 7, mineSources: 3, enemyDistance: 4 }),
+                ),
+            ).to.equal('A')
+        })
+
+        it('takes a 9-room trip for double the sources', () => {
+            expect(
+                choose(room({ mineSources: 3 }), room({ distance: 9, mineSources: 6 })),
+            ).to.equal('B')
+        })
+
+        it('weighs an enemy at 3 with 8 sources equal to an enemy at 6 with 5', () => {
+            expect(
+                choose(
+                    room({ enemyDistance: 3, mineSources: 8 }),
+                    room({ enemyDistance: 6, mineSources: 5 }),
+                ),
+            ).to.equal('equal')
+        })
+
+        it('avoids a room with 6 danger parts even for 8 sources', () => {
+            expect(
+                choose(
+                    room({ danger: 6, mineSources: 8, enemyDistance: 8 }),
+                    room({ mineSources: 3, enemyDistance: 8 }),
+                ),
+            ).to.equal('B')
+        })
     })
 
-    it('costs one per room too close to our rooms or too far from the claimer', () => {
-        expect(claimPenalty(1, 2)).to.equal(2)
-        expect(claimPenalty(3, 7)).to.equal(2)
-        expect(claimPenalty(2, 6)).to.equal(2)
-    })
-
-    it('does not count our rooms when none is in reach', () => {
-        expect(claimPenalty(null, 5)).to.equal(0)
-    })
-
-    it('still ranks rooms when none is in the window', () => {
+    it('costs nothing for our rooms or enemies out of reach', () => {
         expect(
-            rank([pair('near', { penalty: 2 }), pair('close-miss', { penalty: 1 })]),
-        ).to.deep.equal(['close-miss', 'near'])
+            claimScore(room({ ownDistance: null, enemyDistance: null, mineSources: 5 })),
+        ).to.equal(5)
     })
 
-    it('puts danger before penalty', () => {
-        expect(
-            rank([pair('dangerous', { danger: 3 }), pair('penalized', { penalty: 4 })]),
-        ).to.deep.equal(['penalized', 'dangerous'])
+    it('ranks by score, then closeness to the claimer', () => {
+        const ranked = [
+            pair('low', { mineSources: 2 }),
+            pair('far', { mineSources: 5, distance: 5 }),
+            pair('near', { mineSources: 5, distance: 3 }),
+        ]
+            .sort((a, b) => compareClaimPairs(a, b, () => 0))
+            .map((p) => p.candidate)
+        expect(ranked).to.deep.equal(['near', 'far', 'low'])
     })
 
-    it('prefers rooms farther from enemies, with none in reach farthest of all', () => {
-        expect(
-            rank([
-                pair('two', { enemyDistance: 2 }),
-                pair('none', { enemyDistance: null }),
-                pair('five', { enemyDistance: 5 }),
-            ]),
-        ).to.deep.equal(['none', 'five', 'two'])
-    })
+    describe('countMineSources', () => {
+        const g = global as any
+        let saved: unknown[]
 
-    it('breaks ties by closeness to the claimer', () => {
-        expect(rank([pair('far', { distance: 5 }), pair('near', { distance: 3 })])).to.deep.equal([
-            'near',
-            'far',
-        ])
+        beforeEach(() => {
+            saved = [g.Game, g.Memory]
+            g.Game = { map: { describeExits: () => ({ 1: 'W2N3', 3: 'W1N2', 5: 'W2N1' }) } }
+            g.Memory = {
+                rooms: {
+                    W2N3: { scout: { sourceCount: 2 } },
+                    W1N2: { scout: { sourceCount: 1 } },
+                    W2N1: { scout: { sourceCount: 2 } },
+                },
+            }
+        })
+
+        afterEach(() => {
+            ;[g.Game, g.Memory] = saved
+        })
+
+        it('adds up sources in the exit rooms that can be mined', () => {
+            expect(countMineSources('W2N2', (r) => r !== 'W2N1')).to.equal(3)
+        })
+
+        it('counts nothing for a room it has no scout record of', () => {
+            delete g.Memory.rooms.W1N2
+            expect(countMineSources('W2N2', () => true)).to.equal(4)
+        })
     })
 })

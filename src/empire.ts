@@ -1,18 +1,12 @@
 import * as Logger from 'utils/logger'
-import {
-    ENEMY_DISTANCE_BUFFER,
-    MAX_CLAIM_DISTANCE,
-    MAX_SAVIOR_DISTANCE,
-    PREFERRED_CLAIM_REACH,
-    PREFERRED_CLAIM_SPACING,
-} from './constants'
+import { ENEMY_DISTANCE_BUFFER, MAX_CLAIM_DISTANCE, MAX_SAVIOR_DISTANCE } from './constants'
 import { RoomDistanceInfo, World, findEnemyBaseDistance, isNearEnemyBase } from 'utils/world'
 import { RoomManager, RoomTask } from 'managers/room-manager'
 import WarDepartment, { SpawnWarMemory, WarMemory, WarStatus } from 'war-department'
 import { findClaimCapableRooms, findMyRooms, findSpawnRooms, hasNoSpawns } from 'utils/room'
 import { HostileRecorder } from 'hostiles'
 import { ScoutManager } from 'managers/scout-manager'
-import { assignMines, findMiningBases } from 'managers/mine-manager'
+import { assignMines, canMine, findMiningBases } from 'managers/mine-manager'
 
 declare global {
     interface Memory {
@@ -20,7 +14,14 @@ declare global {
         miningBases?: string
     }
 }
-import { ClaimPair, canBeClaimCandidate, claimPenalty, compareClaimPairs } from 'claim'
+import {
+    ClaimPair,
+    canBeClaimCandidate,
+    claimCosts,
+    claimScore,
+    compareClaimPairs,
+    countMineSources,
+} from 'claim'
 import { getConstructionFeaturesV3 } from 'construction-features'
 import { profile } from 'utils/profiling'
 import { getClaimBudget } from 'expansion-budget'
@@ -31,6 +32,24 @@ import { getClaimBudget } from 'expansion-budget'
  * @returns True if the war status is SPAWN
  */
 const isSpawnWarMemory = (mem: WarMemory): mem is SpawnWarMemory => mem.status === WarStatus.SPAWN
+
+declare global {
+    interface Memory {
+        autoclaim: boolean
+    }
+    namespace NodeJS {
+        interface Global {
+            findClaimCandidates: () => void
+            checkControllerBlocked: (roomName: string) => void
+            nextScoutRoom: () => void
+            enableAutoClaim: () => void
+            disableAutoClaim: () => void
+            expansionStatus: () => void
+        }
+    }
+}
+
+if (Memory.autoclaim === undefined) Memory.autoclaim = false
 
 /**
  * Console command to find and display the best room claim candidate.
@@ -46,16 +65,18 @@ function findClaimCandidates(): void {
         return
     }
     const show = (d: number | null) => (d === null ? `>${MAX_CLAIM_DISTANCE}` : String(d))
+    const round = (n: number) => String(Math.round(n * 10) / 10)
     console.log(
-        `Ranked by danger, penalty, then farthest from enemies, then nearest to the claimer ` +
-            `(penalty: rooms closer than ${PREFERRED_CLAIM_SPACING} to ours ` +
-            `+ rooms farther than ${PREFERRED_CLAIM_REACH} from the claimer)`,
+        'Ranked by score: mine sources less the costs of reach, spacing, enemies and danger',
     )
     for (const p of pairs) {
+        const cost = claimCosts(p)
         console.log(
-            `${p.candidate} claimer ${p.claimer} distance ${p.distance} own ${show(
-                p.ownDistance,
-            )} enemy ${show(p.enemyDistance)} danger ${p.danger} penalty ${p.penalty}`,
+            `${p.candidate} score ${round(p.score)} = mines ${p.mineSources}` +
+                ` - reach ${round(cost.reach)} (${p.distance} from ${p.claimer})` +
+                ` - spacing ${round(cost.spacing)} (own ${show(p.ownDistance)})` +
+                ` - enemy ${round(cost.enemy)} (enemy ${show(p.enemyDistance)})` +
+                ` - danger ${round(cost.danger)}`,
         )
     }
 }
@@ -354,14 +375,18 @@ export default class Empire {
             if (!ri) continue
             const ownDistance =
                 world.getClosestRoom(candidate, myRooms, MAX_CLAIM_DISTANCE)?.distance ?? null
-            pairs.push({
-                candidate,
-                claimer: ri.roomName,
+            const figures = {
                 distance: ri.distance,
                 danger: HostileRecorder.getDangerLevel(candidate),
                 ownDistance,
                 enemyDistance: findEnemyBaseDistance(candidate, MAX_CLAIM_DISTANCE),
-                penalty: claimPenalty(ownDistance, ri.distance),
+                mineSources: countMineSources(candidate, (room) => canMine(room, candidates)),
+            }
+            pairs.push({
+                candidate,
+                claimer: ri.roomName,
+                ...figures,
+                score: claimScore(figures),
             })
         }
         pairs.sort((a, b) =>
