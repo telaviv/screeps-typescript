@@ -50,7 +50,13 @@ export class WithdrawObject {
         const withdrawTasks = Array.from(getAllTasks()).filter(isWithdrawTask)
         const groupedTasks = groupBy(withdrawTasks, 'withdrawId')
         TASK_CACHE.clear()
-        OBJECT_CACHE.clear()
+        // Objects already handed out this tick stay: lists made this tick hold them, and a
+        // second object for the same target would not see the withdraws made through the first
+        for (const [id, obj] of OBJECT_CACHE) {
+            if (obj.refreshedAt !== Game.time) {
+                OBJECT_CACHE.delete(id)
+            }
+        }
         for (const [withdrawId, tasks] of Object.entries(groupedTasks)) {
             TASK_CACHE.set(withdrawId as Id<Withdrawable>, tasks)
         }

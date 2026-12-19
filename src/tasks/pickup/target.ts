@@ -32,7 +32,13 @@ export class PickupTarget {
         const pickupTasks = Array.from(getAllTasks()).filter(isPickupTask)
         const groupedTasks = groupBy(pickupTasks, 'resourceId')
         TASK_CACHE.clear()
-        OBJECT_CACHE.clear()
+        // Targets already handed out this tick stay: lists made this tick hold them, and a
+        // second target for the same pile would not see the pickups made through the first
+        for (const [id, target] of OBJECT_CACHE) {
+            if (target.refreshedAt !== Game.time) {
+                OBJECT_CACHE.delete(id)
+            }
+        }
         for (const [resourceId, tasks] of Object.entries(groupedTasks)) {
             TASK_CACHE.set(resourceId as Id<Resource>, tasks)
         }

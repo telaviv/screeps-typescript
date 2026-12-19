@@ -65,6 +65,19 @@ describe('pickup and withdraw caches', () => {
             expect(PickupTarget.get(id as any).resourcesAvailable()).to.equal(1000)
         })
 
+        it('keeps one target per pile when a new pile appears later in the tick', () => {
+            setAmount(1000)
+            PickupTarget.get(id as any)
+            tick()
+            const listed = PickupTarget.get(id as any)
+            const creep = addCreep()
+            creep.memory.tasks.push(listed.makeRequest(creep))
+            const newPile = `pile-${nextId++}`
+            objects[newPile] = { id: newPile, amount: 50, resourceType: RESOURCE_ENERGY }
+            PickupTarget.get(newPile as any)
+            expect(PickupTarget.get(id as any)).to.equal(listed)
+        })
+
         it('frees the energy of pickups whose creep died', () => {
             setAmount(1000)
             const creep = addCreep()
@@ -97,6 +110,23 @@ describe('pickup and withdraw caches', () => {
             tick()
             setEnergy(2000)
             expect(WithdrawObject.get(id as any).resourcesAvailable()).to.equal(2000)
+        })
+
+        it('keeps one object per container when a new target appears later in the tick', () => {
+            setEnergy(182)
+            WithdrawObject.get(id as any)
+            tick()
+            // A list made early in the tick, as getTargetsInRoom does
+            const listed = WithdrawObject.get(id as any)
+            const first = addCreep()
+            first.memory.tasks.push(listed.makeRequest(first))
+            // A tombstone appears: the first new target of the tick rebuilds the task cache
+            const tombstone = `tombstone-${nextId++}`
+            objects[tombstone] = { id: tombstone, store: { getUsedCapacity: () => 0 } }
+            WithdrawObject.get(tombstone as any)
+            const again = WithdrawObject.get(id as any)
+            expect(again).to.equal(listed)
+            expect(again.resourcesAvailable()).to.equal(listed.resourcesAvailable())
         })
 
         it('frees the energy of withdraws that are finished', () => {
