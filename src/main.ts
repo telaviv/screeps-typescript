@@ -1,4 +1,12 @@
 import * as Logger from 'utils/logger'
+import {
+    accountingRoom,
+    chargeCpu,
+    endAccountingTick,
+    recordRoomEvents,
+    recordSpawnCost,
+    startAccountingTick,
+} from 'accounting'
 import { recordStorage } from 'storage-pacing'
 import * as TaskRunner from 'tasks/runner'
 import * as TimeCache from 'utils/time-cache'
@@ -192,7 +200,12 @@ export const clearStaleRoomMemory = wrap(() => {
  * Handles construction, link management, tower/spawn operations, and mine management.
  * @param room - The owned room to process
  */
-const runMyRoom = wrap((room: Room) => {
+const runMyRoom = wrap(
+    (room: Room) => chargeCpu(room.name, () => runMyRoomUnmeasured(room)),
+    'main:runMyRoom',
+)
+
+function runMyRoomUnmeasured(room: Room): void {
     recordRoomStats(room)
     if (Game.time % 11 === 0) {
         ensureSlidingWindow(room)
@@ -235,14 +248,19 @@ const runMyRoom = wrap((room: Room) => {
             runMine(mine.name)
         }
     }
-}, 'main:runMyRoom')
+}
 
 /**
  * Executes per-tick logic for a remote mining room.
  * Handles construction site management for mining infrastructure.
  * @param mineName - The name of the remote mining room
  */
-const runMine = wrap((mineName: string) => {
+const runMine = wrap(
+    (mineName: string) => chargeCpu(mineName, () => runMineUnmeasured(mineName)),
+    'main:runMine',
+)
+
+function runMineUnmeasured(mineName: string): void {
     const room = Game.rooms[mineName]
     if (!room) {
         return
@@ -257,7 +275,7 @@ const runMine = wrap((mineName: string) => {
     buildManager.removeEnemyConstructionSites()
     buildManager.ensureMineConstructionSites()
     handleMovementEventLog(room)
-}, 'main:runMine')
+}
 
 /**
  * Activates safe mode if a non-creep structure is destroyed by hostiles.
@@ -291,6 +309,11 @@ const ensureSafeMode = wrap((room: Room) => {
  */
 const runCreep = wrap((creepName: string) => {
     const creep = Game.creeps[creepName]
+    recordSpawnCost(creep)
+    chargeCpu(accountingRoom(creep.memory), () => runCreepRole(creep))
+}, 'main:runCreep')
+
+function runCreepRole(creep: Creep): void {
     const debugStart = Memory.creepRunDebugEnabled ? Game.cpu.getUsed() : 0
     if (creep.memory.role === 'harvester') {
         roleHarvester.run(creep as unknown as Harvester)
@@ -340,7 +363,7 @@ const runCreep = wrap((creepName: string) => {
             cpu.toFixed(2),
         )
     }
-}, 'main:runCreep')
+}
 
 const runScoutManager = wrap(() => ScoutManager.create().run(), 'main:runScoutManager')
 const runEmpire = wrap(() => new Empire().run(), 'main:runEmpire')
@@ -380,6 +403,7 @@ const runAllRooms = wrap(() => {
     Object.values(Game.rooms).forEach((room) => {
         room.memory.updated = Game.time
         recordStorage(room)
+        recordRoomEvents(room)
         updateStrategy(room)
         const hostileRecorder = new HostileRecorder(room.name)
         hostileRecorder.record()
@@ -403,6 +427,7 @@ const runAllCreeps = () => {
  * Orchestrates initialization, room processing, creep execution, stats recording, and cache clearing.
  */
 function unwrappedLoop(): void {
+    startAccountingTick()
     initialize()
     runAllRooms()
     runAllCreeps()
@@ -422,6 +447,7 @@ function unwrappedLoop(): void {
     }
 
     tickStatsMonitor()
+    endAccountingTick()
 }
 
 // When compiling TS to JS and bundling with rollup, the line numbers and file names in error messages change
