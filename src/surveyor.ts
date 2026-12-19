@@ -574,6 +574,13 @@ function setMineConstructionFeaturesV3(
     publishConstructionFeatureChange(mineName)
 }
 
+/** Whether any structure is planned on a tile */
+function isPlannedAt(features: ConstructionFeatures, pos: Position): boolean {
+    return Object.values(features).some((positions) =>
+        positions?.some(({ x, y }) => x === pos.x && y === pos.y),
+    )
+}
+
 /**
  * Calculates differences between built structures and planned features.
  * Used to identify structures that need to be moved or removed.
@@ -582,13 +589,6 @@ function setMineConstructionFeaturesV3(
  * @param existingMovement - Optional existing movement to check against (to avoid duplicate warnings)
  * @returns Movement instructions for misplaced structures
  */
-/** Whether any structure is planned on a tile */
-function isPlannedAt(features: ConstructionFeatures, pos: Position): boolean {
-    return Object.values(features).some((positions) =>
-        positions?.some(({ x, y }) => x === pos.x && y === pos.y),
-    )
-}
-
 export function calculateBuildingDiff(
     room: Room,
     features: ConstructionFeatures,

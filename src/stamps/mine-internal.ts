@@ -7,6 +7,7 @@ import {
     CostCallback,
 } from '../libs/pathfinding'
 import * as Logger from '../utils/logger'
+import { getBigWallKeys } from '../utils/big-walls'
 
 /**
  * Result of calculating mine internal features
@@ -21,7 +22,7 @@ export interface MineInternalResult {
 
 /**
  * Calculates roads and container positions for a remote mining room.
- * Paths from the entrance position to each source and the controller.
+ * Paths from the entrance position to each source and the controller, around big walls.
  *
  * @param mineName - Name of the mining room
  * @param entrancePosition - Position where the road enters from the base room
@@ -50,7 +51,8 @@ export function calculateMineInternal(
         return baseCost(x, y)
     }
 
-    const obstacles = new Set<string>()
+    // Big walls take too long to dismantle, and miners will stand on the containers for good
+    const obstacles = getBigWallKeys(mineName)
 
     // Build features map
     const roads: Position[] = []
@@ -64,7 +66,6 @@ export function calculateMineInternal(
         { x: number; y: number },
     ][]
     for (const [sourceId, sourcePos] of sourceEntries) {
-        // Block previously computed containers: stationary miners will occupy those tiles
         const getCostWithObstacles: CostCallback = withObstacles(getCost, obstacles)
         const sourcePath = findPath(
             { x: entrancePosition.x, y: entrancePosition.y },

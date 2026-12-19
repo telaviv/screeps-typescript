@@ -44,6 +44,40 @@ describe('calculateMineInternal', () => {
         delete (global as any).Memory
     })
 
+    it('plans roads and containers around big walls', () => {
+        // A line of big walls down x = 10, with one gap at y = 40
+        const bigWalls: number[] = []
+        for (let y = 0; y < 50; y++) {
+            if (y !== 40) bigWalls.push(y * 50 + 10)
+        }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        ;(global as any).Memory = {
+            rooms: {
+                E53S29: {
+                    scout: {
+                        sourcePositions: { aaa: { x: 20, y: 20 } },
+                        controllerPosition: { x: 30, y: 10 },
+                        bigWalls,
+                    },
+                },
+            },
+        }
+
+        const result = calculateMineInternal('E53S29', { x: 0, y: 25, roomName: 'E53S29' })
+        assert.isNotNull(result)
+
+        const planned = [
+            ...result!.features[STRUCTURE_ROAD]!,
+            ...result!.features[STRUCTURE_CONTAINER]!,
+        ]
+        const onWalls = planned.filter((p) => bigWalls.includes(p.y * 50 + p.x))
+        assert.deepEqual(onWalls, [], 'Nothing should be planned on a big wall')
+        assert.isTrue(
+            planned.some((p) => p.x === 10 && p.y === 40),
+            'Roads should go through the gap',
+        )
+    })
+
     it('no road tile should coincide with a container (stationary point) for a 1-source mine', () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ;(global as any).Memory = {
