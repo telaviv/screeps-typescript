@@ -1,6 +1,6 @@
 import * as Logger from 'utils/logger'
 import { ENEMY_DISTANCE_BUFFER, MAX_CLAIM_DISTANCE, MAX_SAVIOR_DISTANCE } from './constants'
-import { RoomDistanceInfo, World } from 'utils/world'
+import { RoomDistanceInfo, World, isNearEnemyBase } from 'utils/world'
 import { RoomManager, RoomTask } from 'managers/room-manager'
 import WarDepartment, { SpawnWarMemory, WarMemory, WarStatus } from 'war-department'
 import { findClaimCapableRooms, findMyRooms, findSpawnRooms, hasNoSpawns } from 'utils/room'
@@ -298,13 +298,7 @@ export default class Empire {
             if (!constructionFeaturesV3 || constructionFeaturesV3.type !== 'base') return false
             const { features } = constructionFeaturesV3
             if (!features || !canBeClaimCandidate(Memory.rooms[roomName])) return false
-            const neighbors = world.getClosestRooms([roomName], ENEMY_DISTANCE_BUFFER)
-            // if any neighbor is owned by an enemy, don't claim
-            return !neighbors.some(
-                ({ roomName: name }) =>
-                    Memory.rooms[name]?.scout?.controllerOwner &&
-                    Memory.rooms[name]?.scout?.controllerOwner !== global.USERNAME,
-            )
+            return !isNearEnemyBase(roomName, ENEMY_DISTANCE_BUFFER)
         })
         candidates.sort(({ distance: a }, { distance: b }) => a - b)
         return candidates.map(({ roomName }) => roomName)

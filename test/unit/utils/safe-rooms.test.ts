@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 
-import { safeRoomCallback } from '../../../src/utils/world'
+import { isNearEnemyBase, safeRoomCallback } from '../../../src/utils/world'
 
 describe('safeRoomCallback', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -35,5 +35,36 @@ describe('safeRoomCallback', () => {
 
     it('keeps creeps out of a room another player owns', () => {
         expect(safeRoomCallback('W3N3')).to.equal(false)
+    })
+
+    describe('isNearEnemyBase', () => {
+        // A row of rooms: W1N1 - W2N1 - W3N1 - W4N1
+        const exits: Record<string, ExitsInformation> = {
+            W1N1: { 7: 'W2N1' },
+            W2N1: { 3: 'W1N1', 7: 'W3N1' },
+            W3N1: { 3: 'W2N1', 7: 'W4N1' },
+            W4N1: { 3: 'W3N1' },
+        }
+
+        beforeEach(() => {
+            g.Game.map.describeExits = (room: string) => exits[room]
+            g.Memory.rooms = { W3N1: { scout: { controllerOwner: 'enemy' } } }
+        })
+
+        it('sees an enemy base next door, though creeps may not enter it', () => {
+            expect(safeRoomCallback('W3N1')).to.equal(false)
+            expect(isNearEnemyBase('W2N1', 1)).to.equal(true)
+            expect(isNearEnemyBase('W4N1', 1)).to.equal(true)
+        })
+
+        it('looks only as far as asked', () => {
+            expect(isNearEnemyBase('W1N1', 1)).to.equal(false)
+            expect(isNearEnemyBase('W1N1', 2)).to.equal(true)
+        })
+
+        it('does not count our own rooms', () => {
+            g.Memory.rooms.W3N1.scout.controllerOwner = 'me'
+            expect(isNearEnemyBase('W2N1', 1)).to.equal(false)
+        })
     })
 })
