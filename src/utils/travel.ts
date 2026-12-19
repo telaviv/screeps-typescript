@@ -569,12 +569,20 @@ function moveOntoMinePath(creep: Creep, stepsInRoom: MinePathEntry[]): MoveToRet
 
 /**
  * Like moveTowardMinePath, but treats any creep with _dlWait > 1 (other than self) as a
- * blocked road node so the A* routes around them.
+ * blocked road node so the A* routes around them. A creep already on the path aims for the steps
+ * ahead of it that no stuck creep stands on: aiming for any step would end the search where it
+ * stands, and it would not move until it gave up on the mine path.
  */
-function moveTowardMinePathAvoidingStuck(creep: Creep, path: MinePathEntry[]): MoveToReturnCode {
+export function moveTowardMinePathAvoidingStuck(
+    creep: Creep,
+    path: MinePathEntry[],
+): MoveToReturnCode {
     const roomName = creep.room.name
     const stepsInRoom = path.filter((e) => e.roomName === roomName)
     if (stepsInRoom.length === 0) return ERR_NOT_FOUND
+    const here = stepsInRoom.findIndex((e) => e.x === creep.pos.x && e.y === creep.pos.y)
+    const stepsAhead =
+        here === -1 || here === stepsInRoom.length - 1 ? stepsInRoom : stepsInRoom.slice(here + 1)
 
     const graph = Memory.rooms[roomName]?.roadGraph
     const startKey = `${creep.pos.x},${creep.pos.y}`
@@ -585,24 +593,20 @@ function moveTowardMinePathAvoidingStuck(creep: Creep, path: MinePathEntry[]): M
         BuildManager.allRoadsBuilt(Game.rooms[roomName]) &&
         graph.nodes[startKey]
     ) {
-        const targetKeys = new Set(
-            stepsInRoom.filter((e) => graph.nodes[`${e.x},${e.y}`]).map((e) => `${e.x},${e.y}`),
-        )
-        if (targetKeys.size > 0) {
-            const blockedNodes = new Set<string>()
-            for (const c of Object.values(Game.creeps)) {
-                // eslint-disable-next-line no-underscore-dangle
-                if (
-                    c.name !== creep.name &&
-                    (c.memory._dlWait ?? 0) > 1 &&
-                    c.room.name === roomName
-                ) {
-                    const key = `${c.pos.x},${c.pos.y}`
-                    if (graph.nodes[key] && !targetKeys.has(key)) {
-                        blockedNodes.add(key)
-                    }
+        const blockedNodes = new Set<string>()
+        for (const c of Object.values(Game.creeps)) {
+            // eslint-disable-next-line no-underscore-dangle
+            if (c.name !== creep.name && (c.memory._dlWait ?? 0) > 1 && c.room.name === roomName) {
+                const key = `${c.pos.x},${c.pos.y}`
+                if (graph.nodes[key]) {
+                    blockedNodes.add(key)
                 }
             }
+        }
+        const onGraph = stepsAhead.map((e) => `${e.x},${e.y}`).filter((key) => graph.nodes[key])
+        const free = onGraph.filter((key) => !blockedNodes.has(key))
+        const targetKeys = new Set(free.length > 0 ? free : onGraph)
+        if (targetKeys.size > 0) {
             const astarPath = astarProfiled(graph, startKey, targetKeys, blockedNodes)
             if (astarPath) {
                 return moveAlongRoadPath(creep, astarPath, graph, roomName)
@@ -611,7 +615,7 @@ function moveTowardMinePathAvoidingStuck(creep: Creep, path: MinePathEntry[]): M
     }
 
     // Not on road graph or no A* path — use cartographer
-    return moveOntoMinePath(creep, stepsInRoom)
+    return moveOntoMinePath(creep, stepsAhead)
 }
 
 /** Moves within current room to the nearest of multiple targets, using per-room cost matrix */
