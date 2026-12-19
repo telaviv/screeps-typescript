@@ -15,6 +15,7 @@ import { getStorageStructures, getVirtualControllerLink } from '../utils/virtual
 import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
 import { isWithdrawTask } from 'tasks/withdraw/utils'
 import { moveWithinRoom } from 'utils/travel'
+import { dropAtStorage, isNextToStorage } from 'utils/storage-drop'
 import { profile } from 'utils/profiling'
 
 const ROLE = 'energy-hauler'
@@ -262,13 +263,24 @@ export class EnergyHaulerCreep {
         if ((this.creep.ticksToLive ?? Infinity) < 50) {
             this.creep.suicide()
         }
-        const success = PickupTask.makeRequest(this.creep)
+        // With nothing to fill, energy left by the storage stays there, and a full storage is left
+        // alone: the hauler brings energy to it from elsewhere instead
+        const home = this.creep.memory.home
+        const demand = TransferTask.hasUnclaimedDemand(this.creep.room)
+        const success = PickupTask.makeRequest(
+            this.creep,
+            demand ? undefined : { exclude: (resource) => isNextToStorage(resource, home) },
+        )
         if (success) {
             return
         }
 
+        const storageFull = !getStorageStructures(home).some(
+            (s) => s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
+        )
         WithdrawTask.makeRequest(this.creep, {
             sortBy: 'amount',
+            excludeVirtualStorage: storageFull && !demand,
         })
     }
 
@@ -305,8 +317,25 @@ export class EnergyHaulerCreep {
             if (this.lastWithdrewFrom(virtualControllerLink.id)) {
                 return
             }
-            TransferTask.makeRequest(this.creep, { structure: virtualControllerLink })
+            if (TransferTask.makeRequest(this.creep, { structure: virtualControllerLink })) {
+                return
+            }
         }
+
+        // Energy taken from the storage waits for something to need it
+        if (this.tookFromStorage()) {
+            return
+        }
+        dropAtStorage(this.creep)
+    }
+
+    /** Whether the energy being carried came from one of the room's storage structures */
+    private tookFromStorage(): boolean {
+        const id = this.creep.memory.lastWithdraw?.id
+        return (
+            id !== undefined &&
+            getStorageStructures(this.creep.memory.home).some((s) => s.id === id)
+        )
     }
 
     @profile
