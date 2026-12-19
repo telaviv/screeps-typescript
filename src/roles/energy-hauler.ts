@@ -264,9 +264,9 @@ export class EnergyHaulerCreep {
         if ((this.creep.ticksToLive ?? Infinity) < 50) {
             this.creep.suicide()
         }
-        // With nothing to fill, energy left by the storage stays there, and a full storage is left
-        // alone: the hauler brings energy to it from elsewhere instead. Containers at sources with
-        // a link are left alone too, as their energy gets to the storage through the link
+        // With nothing to fill, the storage and the energy left by it stay put: the hauler brings
+        // energy to the storage from elsewhere instead. Containers at sources with a link are left
+        // alone too, as their energy gets to the storage through the link
         const home = this.creep.memory.home
         const demand = TransferTask.hasUnclaimedDemand(this.creep.room)
         const success = PickupTask.makeRequest(
@@ -277,12 +277,9 @@ export class EnergyHaulerCreep {
             return
         }
 
-        const storageFull = !getStorageStructures(home).some(
-            (s) => s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
-        )
         WithdrawTask.makeRequest(this.creep, {
             sortBy: 'amount',
-            excludeVirtualStorage: storageFull && !demand,
+            excludeVirtualStorage: !demand,
             exclude: !demand
                 ? (target) =>
                       'structureType' in target &&
@@ -310,7 +307,13 @@ export class EnergyHaulerCreep {
             (s) => s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
         )
         if (virtualStorage) {
-            if (this.lastWithdrewFrom(virtualStorage.id)) {
+            // Energy from the storage goes back once nothing needs it, so the hauler can go fetch
+            // energy from elsewhere. It cannot loop: collectEnergy only takes from the storage
+            // when something needs energy.
+            if (
+                this.lastWithdrewFrom(virtualStorage.id) &&
+                TransferTask.hasUnclaimedDemand(this.creep.room)
+            ) {
                 return
             }
             const transferred = TransferTask.makeRequest(this.creep, { structure: virtualStorage })

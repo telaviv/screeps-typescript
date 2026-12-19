@@ -22,8 +22,11 @@ describe('EnergyHaulerCreep.deliverEnergy', () => {
     let drop: SinonStub
     let stubs: SinonStub[]
 
+    let demand: boolean
+
     const deliver = (lastWithdraw?: { id: string; time: number }) =>
         new EnergyHaulerCreep({
+            room: { name: 'W1N1' },
             memory: { home: 'W1N1', tasks: [], lastWithdraw },
         } as any).deliverEnergy()
 
@@ -32,7 +35,8 @@ describe('EnergyHaulerCreep.deliverEnergy', () => {
 
     beforeEach(() => {
         storages = [storage]
-        // Nothing else in the room needs energy
+        demand = false
+        // Nothing else in the room can take energy right now
         makeRequest = stub(TransferTask, 'makeRequest').returns(null)
         drop = stub(StorageDrop, 'dropAtStorage')
         stubs = [
@@ -40,14 +44,21 @@ describe('EnergyHaulerCreep.deliverEnergy', () => {
             drop,
             stub(VirtualStorage, 'getStorageStructures').callsFake(() => storages),
             stub(VirtualStorage, 'getVirtualControllerLink').returns(null),
+            stub(TransferTask, 'hasUnclaimedDemand').callsFake(() => demand),
         ]
     })
 
     afterEach(() => stubs.forEach((s) => s.restore()))
 
-    it('never returns energy to the storage it came from, however long ago', () => {
+    it('keeps energy from the storage while something still needs energy', () => {
+        demand = true
         deliver({ id: storage.id, time: Game.time - 500 })
         expect(storageRequests()).to.equal(0)
+    })
+
+    it('returns energy to the storage it came from once nothing needs it', () => {
+        deliver({ id: storage.id, time: Game.time - 1 })
+        expect(storageRequests()).to.equal(1)
     })
 
     it('stores energy that was collected elsewhere', () => {
@@ -120,10 +131,10 @@ describe('EnergyHaulerCreep.collectEnergy', () => {
         expect(withdraw.firstCall.args[1].exclude).to.equal(undefined)
     })
 
-    it('still loads up from a storage with room, but not from linked source containers', () => {
+    it('leaves a storage with room alone too when nothing needs energy', () => {
         storageFree = 100
         collect()
-        expect(withdraw.firstCall.args[1].excludeVirtualStorage).to.equal(false)
+        expect(withdraw.firstCall.args[1].excludeVirtualStorage).to.equal(true)
         expect(withdraw.firstCall.args[1].exclude).to.be.a('function')
     })
 })
