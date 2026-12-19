@@ -39,6 +39,8 @@ interface RequestOpts {
     excludeVirtualStorage?: boolean
     excludeContainers?: boolean
     sortBy?: 'distance' | 'amount'
+    /** Leaves out targets this returns true for */
+    exclude?: (target: Withdrawable) => boolean
 }
 export const makeRequest = wrap((creep: ResourceCreep, opts?: RequestOpts): boolean => {
     const capacity = creep.store.getFreeCapacity()
@@ -66,6 +68,10 @@ export const makeRequest = wrap((creep: ResourceCreep, opts?: RequestOpts): bool
     if (creep.memory.home !== creep.room.name) {
         const remoteTargets = getEligibleTargets(creep.room, capacity, opts)
         withdrawTargets = withdrawTargets.concat(remoteTargets)
+    }
+    const exclude = opts.exclude
+    if (exclude) {
+        withdrawTargets = withdrawTargets.filter((target) => !exclude(target))
     }
     if (withdrawTargets.length > 0) {
         let target

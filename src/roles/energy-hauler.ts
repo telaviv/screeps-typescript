@@ -16,6 +16,7 @@ import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
 import { isWithdrawTask } from 'tasks/withdraw/utils'
 import { moveWithinRoom } from 'utils/travel'
 import { dropAtStorage, isNextToStorage } from 'utils/storage-drop'
+import { isLinkedSourceContainer } from 'managers/link-manager'
 import { profile } from 'utils/profiling'
 
 const ROLE = 'energy-hauler'
@@ -264,7 +265,8 @@ export class EnergyHaulerCreep {
             this.creep.suicide()
         }
         // With nothing to fill, energy left by the storage stays there, and a full storage is left
-        // alone: the hauler brings energy to it from elsewhere instead
+        // alone: the hauler brings energy to it from elsewhere instead. Containers at sources with
+        // a link are left alone too, as their energy gets to the storage through the link
         const home = this.creep.memory.home
         const demand = TransferTask.hasUnclaimedDemand(this.creep.room)
         const success = PickupTask.makeRequest(
@@ -281,6 +283,12 @@ export class EnergyHaulerCreep {
         WithdrawTask.makeRequest(this.creep, {
             sortBy: 'amount',
             excludeVirtualStorage: storageFull && !demand,
+            exclude: !demand
+                ? (target) =>
+                      'structureType' in target &&
+                      target.structureType === STRUCTURE_CONTAINER &&
+                      isLinkedSourceContainer(target.room, target.pos)
+                : undefined,
         })
     }
 

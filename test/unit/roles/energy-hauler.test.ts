@@ -109,6 +109,7 @@ describe('EnergyHaulerCreep.collectEnergy', () => {
         collect()
         expect(pickup.firstCall.args[1]?.exclude).to.be.a('function')
         expect(withdraw.firstCall.args[1].excludeVirtualStorage).to.equal(true)
+        expect(withdraw.firstCall.args[1].exclude).to.be.a('function')
     })
 
     it('takes from anywhere when something needs energy', () => {
@@ -116,11 +117,13 @@ describe('EnergyHaulerCreep.collectEnergy', () => {
         collect()
         expect(pickup.firstCall.args[1]).to.equal(undefined)
         expect(withdraw.firstCall.args[1].excludeVirtualStorage).to.equal(false)
+        expect(withdraw.firstCall.args[1].exclude).to.equal(undefined)
     })
 
-    it('still loads up from a storage with room', () => {
+    it('still loads up from a storage with room, but not from linked source containers', () => {
         storageFree = 100
         collect()
         expect(withdraw.firstCall.args[1].excludeVirtualStorage).to.equal(false)
+        expect(withdraw.firstCall.args[1].exclude).to.be.a('function')
     })
 })

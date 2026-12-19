@@ -33,6 +33,25 @@ const getLinkFromPosition = (room: Room, pos: Position): StructureLink | null =>
 }
 
 /**
+ * Whether a container stands at a source whose harvester fills a built link instead: its energy
+ * reaches the storage through the link, so no creep needs to carry it there.
+ * @param room - The room the container is in
+ * @param pos - The container's position
+ */
+export function isLinkedSourceContainer(room: Room, pos: Position): boolean {
+    const links = getCalculatedLinks(room)
+    if (!links) {
+        return false
+    }
+    return links.sourceContainers.some(
+        ({ container, link }) =>
+            container.x === pos.x &&
+            container.y === pos.y &&
+            getLinkFromPosition(room, link) !== null,
+    )
+}
+
+/**
  * Manages link energy transfer networks within a room.
  * Transfers energy from source links to storage and controller links.
  */
