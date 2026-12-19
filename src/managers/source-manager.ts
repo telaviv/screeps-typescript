@@ -183,10 +183,15 @@ export default class SourceManager {
         return null
     }
 
-    /** Gets the next available position for an auxiliary harvester */
+    /**
+     * Gets the next available position for an auxiliary harvester. Only harvesters in the room
+     * count toward the source's WORK parts: one still walking from another room is not mining
+     * yet, as when an older base sends harvesters to a new one.
+     */
     @profile
     public getNextAvailableAuxHarvestPosition(): RoomPosition | null {
-        if (this.source.energy === 0 || hasEnoughWorkParts(this.allHarvesters)) {
+        const mining = this.allHarvesters.filter((creep) => creep.room.name === this.room.name)
+        if (this.source.energy === 0 || hasEnoughWorkParts(mining)) {
             return null
         }
 
