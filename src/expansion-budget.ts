@@ -4,9 +4,13 @@
  * A new base is claimed only if the CPU used on average, plus what a new base is expected to cost,
  * stays within CLAIM_CPU_SHARE of the CPU limit. The rest of the limit is a buffer for spikes and
  * for bases growing. The bucket is no guide: it is spent on a pixel each time it fills up.
- * Only one young base is grown at a time, because a young base needs help from older ones.
+ * Only one base is claimed at a time: the next claim waits until the last new base has a spawn.
+ * A young base is charged NEW_BASE_CPU however little it uses yet, because the average lags
+ * behind a base that is still growing.
  */
 import { summarize } from 'accounting'
+import { WarStatus } from 'war-department'
+import { isClaimRoomTask } from 'managers/room-manager'
 
 /** Share of the CPU limit that bases may use on average. The rest is a buffer. */
 export const CLAIM_CPU_SHARE = 0.8
@@ -16,7 +20,7 @@ export const NEW_BASE_CPU = 12
 export const CLAIM_MIN_CPU_TICKS = 1000
 /** Accounting windows the average CPU is taken over, besides the current one */
 const CLAIM_CPU_WINDOWS = 2
-/** A base below this controller level is young: no new base is claimed while there is one */
+/** A base below this controller level is young: it is charged NEW_BASE_CPU in the budget */
 export const YOUNG_BASE_LEVEL = 3
 
 export interface ClaimBudget {
@@ -30,6 +34,24 @@ export interface ClaimBudget {
     ticks: number
     /** Owned rooms below YOUNG_BASE_LEVEL */
     youngBases: string[]
+    /** Rooms being claimed: queued claim tasks, and claims whose new base has no spawn yet */
+    claimsInProgress: string[]
+}
+
+/** Rooms being claimed: queued claim tasks, and claims whose new base has no spawn yet */
+function findClaimsInProgress(): string[] {
+    const claims: string[] = []
+    for (const room of Object.values(Game.rooms)) {
+        if (!room.controller?.my) continue
+        for (const task of room.memory.tasks ?? []) {
+            if (isClaimRoomTask(task)) claims.push(task.data.name)
+        }
+        const war = room.memory.war
+        if (war && (war.status === WarStatus.CLAIM || war.status === WarStatus.SPAWN)) {
+            claims.push(war.target)
+        }
+    }
+    return claims
 }
 
 /** Works out whether another base can be claimed now, and why not */
@@ -41,22 +63,24 @@ export function getClaimBudget(): ClaimBudget {
     const youngBases = Object.values(Game.rooms)
         .filter((room) => room.controller?.my && room.controller.level < YOUNG_BASE_LEVEL)
         .map((room) => room.name)
-    const result = { averageCpu, budget, ticks, youngBases }
+    const claimsInProgress = findClaimsInProgress()
+    const result = { averageCpu, budget, ticks, youngBases, claimsInProgress }
 
     if (ticks < CLAIM_MIN_CPU_TICKS) {
         return { ...result, allowed: false, reason: `only ${ticks} ticks of CPU history` }
     }
-    if (averageCpu + NEW_BASE_CPU > budget) {
+    if (claimsInProgress.length > 0) {
+        return { ...result, allowed: false, reason: `claiming ${claimsInProgress.join(', ')}` }
+    }
+    const newBases = youngBases.length + 1
+    if (averageCpu + NEW_BASE_CPU * newBases > budget) {
         return {
             ...result,
             allowed: false,
             reason:
-                `average CPU ${averageCpu.toFixed(1)} + ${NEW_BASE_CPU} for a new base is over ` +
-                `the budget of ${budget.toFixed(0)}`,
+                `average CPU ${averageCpu.toFixed(1)} + ${NEW_BASE_CPU} for each of ` +
+                `${newBases} young or new bases is over the budget of ${budget.toFixed(0)}`,
         }
-    }
-    if (youngBases.length > 0) {
-        return { ...result, allowed: false, reason: `young base ${youngBases.join(', ')}` }
     }
     return { ...result, allowed: true, reason: 'within budget' }
 }

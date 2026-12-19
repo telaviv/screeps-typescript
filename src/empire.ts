@@ -68,6 +68,7 @@ function expansionStatus(): void {
             `Average CPU ${budget.averageCpu.toFixed(1)} over ${budget.ticks} ticks, ` +
                 `budget ${budget.budget.toFixed(0)} of limit ${Game.cpu.limit}`,
             `Young bases: ${budget.youngBases.join(', ') || 'none'}`,
+            `Claims in progress: ${budget.claimsInProgress.join(', ') || 'none'}`,
         ].join('\n'),
     )
     findClaimCandidates()

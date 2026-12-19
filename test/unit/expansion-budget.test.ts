@@ -18,7 +18,11 @@ describe('expansion budget', () => {
         }
     }
 
-    const base = (name: string, level: number) => ({ name, controller: { my: true, level } })
+    const base = (name: string, level: number, memory: Partial<RoomMemory> = {}) => ({
+        name,
+        controller: { my: true, level },
+        memory,
+    })
 
     beforeEach(() => {
         ;(global as any).Game = {
@@ -51,13 +55,43 @@ describe('expansion budget', () => {
         expect(getClaimBudget().allowed).to.equal(true)
     })
 
-    it('grows one young base at a time', () => {
+    it('claims again while a young base grows, if the CPU budget has room', () => {
         history(2000, 40)
         Game.rooms.W2N1 = base('W2N1', YOUNG_BASE_LEVEL - 1) as any
         const budget = getClaimBudget()
-        expect(budget.allowed).to.equal(false)
+        expect(budget.allowed).to.equal(true)
         expect(budget.youngBases).to.deep.equal(['W2N1'])
-        ;(Game.rooms.W2N1 as any).controller.level = YOUNG_BASE_LEVEL
+    })
+
+    it('charges each young base a new base worth of CPU', () => {
+        const budget = LIMIT * CLAIM_CPU_SHARE
+        history(2000, budget - NEW_BASE_CPU * 2 + 1)
+        expect(getClaimBudget().allowed).to.equal(true)
+        Game.rooms.W2N1 = base('W2N1', YOUNG_BASE_LEVEL - 1) as any
+        const withYoungBase = getClaimBudget()
+        expect(withYoungBase.allowed).to.equal(false)
+        expect(withYoungBase.reason).to.contain('over the budget')
+    })
+
+    it('waits while a claim task is queued', () => {
+        history(2000, 40)
+        Game.rooms.W1N1 = base('W1N1', 6, {
+            tasks: [{ type: 'claim', id: 1, data: { name: 'W3N1' } }] as any,
+        }) as any
+        const budget = getClaimBudget()
+        expect(budget.allowed).to.equal(false)
+        expect(budget.claimsInProgress).to.deep.equal(['W3N1'])
+    })
+
+    it('waits until the last claimed base has a spawn', () => {
+        history(2000, 40)
+        const war = { status: 'claim', target: 'W3N1' } as any
+        Game.rooms.W1N1 = base('W1N1', 6, { war }) as any
+        expect(getClaimBudget().allowed).to.equal(false)
+        war.status = 'spawn'
+        expect(getClaimBudget().allowed).to.equal(false)
+        war.status = 'none'
+        war.target = ''
         expect(getClaimBudget().allowed).to.equal(true)
     })
 
