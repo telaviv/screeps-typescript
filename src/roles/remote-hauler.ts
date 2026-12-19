@@ -188,7 +188,8 @@ export class RemoteHaulerCreep {
                 if (this.autoRenew) {
                     this.tryAutoRenew()
                 } else {
-                    Logger.warning(
+                    // Normal at the end of every hauler's life: too few ticks for another trip
+                    Logger.info(
                         'remote-hauler:run:ttl-low:suicide',
                         this.creep.name,
                         this.creep.pos,
