@@ -813,7 +813,8 @@ const clearRooms = Profiling.wrap(() => {
                 continue
             }
             if (!canRelocateSpawn(room)) {
-                Logger.warning(
+                // Waiting is normal: a moved base saves up energy before it tears down its spawn
+                Logger.info(
                     'clearRooms:cannot-relocate-spawn',
                     room.name,
                     'Waiting for more builders or stored energy before relocating spawn',
