@@ -5,7 +5,10 @@ import * as logisticsCreeps from '../../../src/utils/creep'
 import SourcesManager from '../../../src/managers/sources-manager'
 import WarDepartment from '../../../src/war-department'
 import { clearAll } from '../../../src/utils/time-cache'
-import { createImportantWarCreeps } from '../../../src/spawn/strategy/create-war-creeps'
+import {
+    createImportantWarCreeps,
+    createLatentSpawnWorkers,
+} from '../../../src/spawn/strategy/create-war-creeps'
 
 const BASE = 'W57S37'
 const TARGET = 'W58S33'
@@ -75,6 +78,25 @@ describe('claiming a room', () => {
     })
 
     afterEach(() => restore())
+
+    describe('rebuilding a spawn', () => {
+        beforeEach(() => {
+            base.memory.war.status = 'spawn'
+            target.controller.my = true
+        })
+
+        it('sends workers that never suicide while idle', () => {
+            clearAll()
+            createLatentSpawnWorkers(
+                { id: 'spawn', room: base, spawnCreep } as any,
+                new WarDepartment(base),
+            )
+            expect(spawnCreep.firstCall.args[2].memory).to.include({
+                home: TARGET,
+                noSuicide: true,
+            })
+        })
+    })
 
     it('attacks an undefended invader core that holds the room', () => {
         addCore(0)

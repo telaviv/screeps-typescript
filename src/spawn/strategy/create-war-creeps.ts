@@ -134,6 +134,7 @@ export const createImportantWarCreeps = wrap((spawn: StructureSpawn, warDepartme
             Logger.info('create-war-creeps:no-remote-workers')
             return RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, {
                 home: warDepartment.target,
+                noSuicide: true,
             })
         }
 
@@ -141,6 +142,7 @@ export const createImportantWarCreeps = wrap((spawn: StructureSpawn, warDepartme
             Logger.info('create-war-creeps:remote-workers-less-than-2')
             return RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, {
                 home: warDepartment.target,
+                noSuicide: true,
             })
         } else if (!sourcesManager.hasAllContainerHarvesters()) {
             Logger.info('create-war-creeps:missing-container-harvesters')
@@ -149,13 +151,18 @@ export const createImportantWarCreeps = wrap((spawn: StructureSpawn, warDepartme
             Logger.info('create-war-creeps:preference-worker')
             return RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, {
                 home: warDepartment.target,
+                noSuicide: true,
             })
         }
     }
     return null
 }, 'createWarCreeps')
 
-/** Spawns extra workers for war target room when in SPAWN status (bootstrapping new room) */
+/**
+ * Spawns extra workers for war target room when in SPAWN status (bootstrapping new room).
+ * Like the workers createImportantWarCreeps sends, they never suicide when idle: they walk
+ * several rooms to get there and wait for harvesters to arrive.
+ */
 export const createLatentSpawnWorkers = (
     spawn: StructureSpawn,
     warDepartment: WarDepartment,
@@ -165,5 +172,6 @@ export const createLatentSpawnWorkers = (
     }
     return RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, {
         home: warDepartment.target,
+        noSuicide: true,
     })
 }
