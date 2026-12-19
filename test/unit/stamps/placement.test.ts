@@ -5,6 +5,7 @@ import * as path from 'path'
 import bunkerStamp from '../../../src/stamps/bunker'
 import {
     checkStampCollision,
+    isUnbuildableNextToExit,
     isValidRoomPosition,
     placeBunker,
 } from '../../../src/stamps/placement'
@@ -261,6 +262,151 @@ describe('Bunker Placement', () => {
             if (result.success) {
                 expect(result.origin).to.not.be.null
                 expect(result.center).to.not.be.null
+            }
+        })
+    })
+
+    describe('placeBunker exact fit', () => {
+        /** A room of walls, open only on the stamp's own tiles at (ox, oy) and in a corner for the sources */
+        const stampShapedRoom = (ox: number, oy: number) => {
+            const terrain = Array.from({ length: 50 }, () => Array.from({ length: 50 }, () => 1))
+            const all = Object.values(bunkerStamp.buildings).flat() as Position[]
+            const left = Math.min(...all.map((p) => p.x))
+            const top = Math.min(...all.map((p) => p.y))
+            const open = new Set<string>()
+            for (const { x, y } of all) {
+                terrain[ox + x - left][oy + y - top] = 0
+                open.add(`${ox + x - left},${oy + y - top}`)
+            }
+            for (let x = 3; x <= 10; x++) {
+                for (let y = 3; y <= 10; y++) {
+                    terrain[x][y] = 0
+                }
+            }
+            return { terrain: new MockRoomTerrain(terrain), open, gaps: 13 * 12 - open.size }
+        }
+
+        it('fits the bunker where walls fill its gaps but no clear square fits', () => {
+            const { terrain, open, gaps } = stampShapedRoom(20, 20)
+            expect(gaps).to.be.greaterThan(0)
+            const result = placeBunker({
+                terrain,
+                roomName: 'test',
+                sources: [
+                    { x: 4, y: 4 },
+                    { x: 9, y: 9 },
+                ],
+                controller: { x: 4, y: 9 },
+                stamp: bunkerStamp,
+            })
+            expect(result.success).to.be.true
+            expect(checkStampCollision(terrain, result.buildings)).to.be.false
+            const placed = new Set<string>()
+            for (const positions of result.buildings.values()) {
+                positions.forEach(({ x, y }) => placed.add(`${x},${y}`))
+            }
+            expect([...placed].sort()).to.deep.equal([...open].sort())
+        })
+
+        it('still fails when a wall lands on one of the stamp tiles', () => {
+            const { terrain, open } = stampShapedRoom(20, 20)
+            const [x, y] = [...open][0].split(',').map(Number)
+            ;(terrain as any).terrain[x][y] = 1
+            const result = placeBunker({
+                terrain,
+                roomName: 'test',
+                sources: [
+                    { x: 4, y: 4 },
+                    { x: 9, y: 9 },
+                ],
+                controller: { x: 4, y: 9 },
+                stamp: bunkerStamp,
+            })
+            expect(result.success).to.be.false
+        })
+    })
+
+    describe('exits', () => {
+        const open = () => Array.from({ length: 50 }, () => Array.from({ length: 50 }, () => 0))
+        const sources = [
+            { x: 30, y: 30 },
+            { x: 35, y: 35 },
+        ]
+        const controller = { x: 30, y: 35 }
+
+        it('refuses all but roads and containers next to an exit tile', () => {
+            const terrain = new MockRoomTerrain(open())
+            expect(isUnbuildableNextToExit(terrain, { x: 1, y: 27 }, 'rampart')).to.be.true
+            expect(isUnbuildableNextToExit(terrain, { x: 1, y: 27 }, 'extension')).to.be.true
+            expect(isUnbuildableNextToExit(terrain, { x: 1, y: 27 }, 'road')).to.be.false
+            expect(isUnbuildableNextToExit(terrain, { x: 1, y: 27 }, 'container')).to.be.false
+            expect(isUnbuildableNextToExit(terrain, { x: 2, y: 27 }, 'rampart')).to.be.false
+            expect(isUnbuildableNextToExit(terrain, { x: 0, y: 27 }, 'road')).to.be.true
+        })
+
+        it('allows building next to an edge that is all wall', () => {
+            const tiles = open()
+            for (let y = 0; y < 50; y++) tiles[0][y] = 1
+            const terrain = new MockRoomTerrain(tiles)
+            expect(isUnbuildableNextToExit(terrain, { x: 1, y: 27 }, 'rampart')).to.be.false
+        })
+
+        it('keeps a new bunker off the tiles next to exits', () => {
+            // Only a strip along the west edge is open, wide enough for the bunker
+            const tiles = Array.from({ length: 50 }, () => Array.from({ length: 50 }, () => 1))
+            for (let x = 0; x <= 15; x++) for (let y = 1; y <= 48; y++) tiles[x][y] = 0
+            const terrain = new MockRoomTerrain(tiles)
+            // The sources and controller are by the west edge, so the best spot is against it
+            const input = {
+                terrain,
+                roomName: 'test',
+                sources: [
+                    { x: 2, y: 3 },
+                    { x: 2, y: 45 },
+                ],
+                controller: { x: 2, y: 25 },
+                stamp: bunkerStamp,
+            }
+            const result = placeBunker(input)
+            expect(result.success).to.be.true
+            for (const [type, positions] of result.buildings) {
+                for (const pos of positions) {
+                    expect(isUnbuildableNextToExit(terrain, pos, type), `${type} ${pos.x},${pos.y}`)
+                        .to.be.false
+                }
+            }
+        })
+
+        it('keeps an owned bunker where it is when all of it can be built', () => {
+            const terrain = new MockRoomTerrain(open())
+            const kept = placeBunker({
+                terrain,
+                roomName: 'test',
+                sources,
+                controller,
+                stamp: bunkerStamp,
+                keepStorageLink: { x: 17, y: 11 },
+            })
+            expect(kept.origin).to.deep.equal({ x: 10, y: 6 })
+        })
+
+        it('moves an owned bunker that has buildings next to an exit', () => {
+            const terrain = new MockRoomTerrain(open())
+            // The W56S33 bunker: storage link at (7,31), west column on x = 1
+            const moved = placeBunker({
+                terrain,
+                roomName: 'test',
+                sources,
+                controller,
+                stamp: bunkerStamp,
+                keepStorageLink: { x: 7, y: 31 },
+            })
+            expect(moved.success).to.be.true
+            expect(moved.origin).to.not.deep.equal({ x: 0, y: 26 })
+            for (const [type, positions] of moved.buildings) {
+                for (const pos of positions) {
+                    expect(isUnbuildableNextToExit(terrain, pos, type)).to.be.false
+                }
             }
         })
     })

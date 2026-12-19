@@ -4,6 +4,8 @@ import semverGte from 'semver/functions/gte'
 import * as Logger from 'utils/logger'
 import { FlatRoomPosition, Position } from 'types'
 import { Mine } from 'managers/mine-manager'
+import { BUNKER_PLACEMENT_VERSION } from 'stamps/placement'
+import { isUnbuildableNextToExit } from 'stamps/exits'
 
 /** Minimum version of construction features v3 considered valid */
 export const MIN_CONSTRUCTION_FEATURES_V3_VERSION = '1.0.24'
@@ -53,6 +55,11 @@ export interface ConstructionFeaturesV3Base {
     links: Links
     miner: MinerInformation
     movement?: ConstructionMovement | null
+    /**
+     * BUNKER_PLACEMENT_VERSION the bunker was placed with. A room not yet ours is planned again
+     * when the rules change; an owned room's bunker stays where it is.
+     */
+    placement?: number
 }
 
 /**
@@ -89,6 +96,11 @@ export interface ConstructionFeaturesV3Mine {
      * collapsed into a single `storage:mine-<room>` path plus the existing source-to-source path.
      */
     minePaths?: Record<string, MinePathEntry[]>
+    /**
+     * Set when the room was planned as a mine because the bunker did not fit: the
+     * BUNKER_PLACEMENT_VERSION it was tried with. The room is tried again under newer rules.
+     */
+    placement?: number
 }
 
 /** Construction features for rooms not used (e.g., highways, SK rooms) */
@@ -243,6 +255,26 @@ function getStationaryPointsFromMemory(
 }
 
 /**
+ * Whether a plan has buildings the game refuses next to an exit. Only tiles by the room's edge
+ * are looked at, so this is cheap.
+ */
+function hasUnbuildablePlan(roomName: string, features: ConstructionFeatures): boolean {
+    let terrain: RoomTerrain | undefined
+    for (const [structureType, positions] of Object.entries(features)) {
+        for (const pos of positions ?? []) {
+            if (pos.x > 1 && pos.x < 48 && pos.y > 1 && pos.y < 48) {
+                continue
+            }
+            terrain = terrain ?? Game.map.getRoomTerrain(roomName)
+            if (isUnbuildableNextToExit(terrain, pos, structureType)) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+/**
  * Checks if construction features need to be recalculated.
  * @param room - The room or room name to check
  */
@@ -256,16 +288,22 @@ export function constructionFeaturesV3NeedsUpdate(room: Room | string): boolean 
     // Mine rooms are updated through their base room's survey path (setMineConstructionFeaturesV3).
     // Never trigger a direct update for them — doing so calls calculateConstructionFeaturesV3New
     // which tries to place a bunker, fails, and writes { type: 'mine' } without points.
+    const isAssignedMine = () =>
+        Object.values(Memory.rooms).some((r) => r.mines?.some((m) => m.name === roomName))
     const anyFeaturesV3 = getConstructionFeaturesV3FromMemory(memory, '0.0.0')
     if (anyFeaturesV3 && anyFeaturesV3.type === 'mine') {
-        return false
+        // An unmined room with two sources that the bunker did not fit is tried again, once,
+        // when the placement rules change
+        return (
+            !anyFeaturesV3.features &&
+            memory.scout?.sourceCount === 2 &&
+            anyFeaturesV3.placement !== BUNKER_PLACEMENT_VERSION &&
+            !isAssignedMine()
+        )
     }
     // Also protect mine rooms whose features were cleared: if any base room lists this room as an
     // assigned mine, the base room's surveyor will write features — don't let the fallback stub run.
-    const isAssignedMine = Object.values(Memory.rooms).some((r) =>
-        r.mines?.some((m) => m.name === roomName),
-    )
-    if (isAssignedMine) {
+    if (isAssignedMine()) {
         return false
     }
 
@@ -276,6 +314,15 @@ export function constructionFeaturesV3NeedsUpdate(room: Room | string): boolean 
     }
     if (featuresV3.type !== 'base') {
         return false
+    }
+    const owned =
+        Game.rooms[roomName]?.controller?.my || memory.scout?.controllerOwner === global.USERNAME
+    if (featuresV3.placement !== BUNKER_PLACEMENT_VERSION) {
+        // A room not yet ours is planned again under new rules. An owned base keeps its bunker,
+        // unless part of it can never be built there: then it is planned somewhere it can be.
+        if (!owned || hasUnbuildablePlan(roomName, featuresV3.features)) {
+            return true
+        }
     }
     const points = getStationaryPointsFromMemory(memory)
     if (!points) {

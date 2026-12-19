@@ -6,6 +6,9 @@ import {
 import { Position } from '../types'
 import { Stamp, StampMetadata } from './types'
 import { getStampMetadata } from './utils'
+import { isUnbuildableNextToExit } from './exits'
+
+export { isUnbuildableNextToExit }
 
 /**
  * Input data needed to place a bunker in a room
@@ -18,6 +21,11 @@ export interface BunkerPlacementInput {
     /** Needs a free tile next to it for its container, like the sources and controller */
     mineral?: Position
     stamp: Stamp
+    /**
+     * Where the storage link of a bunker already planned in this room is. The bunker is kept
+     * there if all of it can be built, so that replanning a base does not move what is built.
+     */
+    keepStorageLink?: Position
 }
 
 /**
@@ -56,6 +64,57 @@ function getWallPositions(terrain: Pick<RoomTerrain, 'get'>): Position[] {
 }
 
 /**
+ * Version of the placement rules. A room the bunker did not fit is tried again when this changes.
+ * 2: exact fit, tile by tile, when no wall-free square of the bunker's size fits
+ * 3: no building but roads and containers on a tile next to an exit
+ */
+export const BUNKER_PLACEMENT_VERSION = 3
+
+/** Whether every building of a placed stamp is somewhere the game allows it */
+function avoidsExits(
+    terrain: Pick<RoomTerrain, 'get'>,
+    buildings: Map<string, Position[]>,
+): boolean {
+    for (const [structureType, positions] of buildings.entries()) {
+        if (positions.some((pos) => isUnbuildableNextToExit(terrain, pos, structureType))) {
+            return false
+        }
+    }
+    return true
+}
+
+/**
+ * Places the stamp so that its storage link lands on the given position, if every building can
+ * then be built: none on a wall, off the room, or where the game refuses it next to an exit.
+ */
+function placeAtStorageLink(
+    input: BunkerPlacementInput,
+    storageLink: Position,
+    metadata: StampMetadata,
+    minDistance: number,
+): BunkerPlacementResult | null {
+    const { stamp, terrain } = input
+    const { left, top } = metadata.extants
+    const topLeft = {
+        x: storageLink.x - (stamp.stationaryPoints.storageLink.x - left) - 1,
+        y: storageLink.y - (stamp.stationaryPoints.storageLink.y - top) - 1,
+    }
+    const buildings = translateStampToRoom(stamp, topLeft, metadata)
+    if (checkStampCollision(terrain, buildings) || !avoidsExits(terrain, buildings)) {
+        return null
+    }
+    const center = { x: topLeft.x + minDistance, y: topLeft.y + minDistance }
+    return {
+        success: true,
+        origin: topLeft,
+        center,
+        buildings,
+        score: 0,
+        metadata: { stampMetadata: metadata, possiblePositions: 1, selectedPosition: center },
+    }
+}
+
+/**
  * Places a bunker stamp optimally in a room using distance transforms.
  * Finds position that minimizes total distance to controller and sources.
  *
@@ -82,28 +141,26 @@ export function placeBunker(input: BunkerPlacementInput): BunkerPlacementResult 
     const maxDimension = Math.max(metadata.width, metadata.height)
     const minDistance = Math.ceil(maxDimension / 2)
 
-    // Find positions far enough from walls
-    const possiblePositions = getPositionsFromTransform(wallTransform, minDistance)
-
-    if (possiblePositions.length === 0) {
-        return {
-            success: false,
-            origin: null,
-            center: null,
-            buildings: new Map(),
-            score: Infinity,
-            metadata: {
-                stampMetadata: metadata,
-                possiblePositions: 0,
-                selectedPosition: null,
-            },
+    if (input.keepStorageLink) {
+        const kept = placeAtStorageLink(input, input.keepStorageLink, metadata, minDistance)
+        if (kept) {
+            return kept
         }
     }
 
-    // Sort by sum transform score (lower is better - closer to sources/controller)
-    possiblePositions.sort(
-        ({ x: xa, y: ya }, { x: xb, y: yb }) => sumTransform[xa][ya] - sumTransform[xb][yb],
+    // Positions far enough from walls that the bunker's whole square is clear. These are tried
+    // first so that rooms the square fits keep the layout they were planned with.
+    const squarePositions = getPositionsFromTransform(wallTransform, minDistance)
+    const bySum = ({ x: xa, y: ya }: Position, { x: xb, y: yb }: Position) =>
+        sumTransform[xa][ya] - sumTransform[xb][yb]
+    squarePositions.sort(bySum)
+    const tried = new Set(squarePositions.map(({ x, y }) => `${x},${y}`))
+    // Then positions where only the bunker's own tiles are clear: walls may fill its gaps
+    const exactPositions = getExactFitPositions(terrain, stamp, minDistance, metadata).filter(
+        ({ x, y }) => !tried.has(`${x},${y}`),
     )
+    exactPositions.sort(bySum)
+    const possiblePositions = [...squarePositions, ...exactPositions]
 
     // Select the best position that still leaves room for the creeps that work
     // next to the sources, mineral and controller
@@ -115,7 +172,7 @@ export function placeBunker(input: BunkerPlacementInput): BunkerPlacementResult 
         }
         // Translate stamp buildings to room coordinates
         const buildings = translateStampToRoom(stamp, topLeft, metadata)
-        if (leavesWorkTiles(terrain, buildings, input)) {
+        if (avoidsExits(terrain, buildings) && leavesWorkTiles(terrain, buildings, input)) {
             return {
                 success: true,
                 origin: topLeft,
@@ -143,6 +200,47 @@ export function placeBunker(input: BunkerPlacementInput): BunkerPlacementResult 
             selectedPosition: null,
         },
     }
+}
+
+/**
+ * Centers where every tile of the stamp is inside the room's buildable area (1 to 48) and on a
+ * tile that is not a wall. Unlike the distance transform this lets walls fill the stamp's gaps.
+ * The stamp's tiles are checked once per center, about 150 x 2,500 terrain reads.
+ */
+function getExactFitPositions(
+    terrain: Pick<RoomTerrain, 'get'>,
+    stamp: Stamp,
+    minDistance: number,
+    metadata: StampMetadata,
+): Position[] {
+    // Offsets of the stamp's tiles from the center, as translateStampToRoom places them
+    const offsets = new Map<string, Position>()
+    for (const position of translateStampToRoom(stamp, { x: 0, y: 0 }, metadata).values()) {
+        for (const { x, y } of position) {
+            offsets.set(`${x},${y}`, { x: x - minDistance, y: y - minDistance })
+        }
+    }
+    const tiles = [...offsets.values()]
+    const positions: Position[] = []
+    for (let x = 0; x < 50; x++) {
+        for (let y = 0; y < 50; y++) {
+            const fits = tiles.every(({ x: dx, y: dy }) => {
+                const tx = x + dx
+                const ty = y + dy
+                return (
+                    tx >= 1 &&
+                    tx <= 48 &&
+                    ty >= 1 &&
+                    ty <= 48 &&
+                    terrain.get(tx, ty) !== TERRAIN_MASK_WALL
+                )
+            })
+            if (fits) {
+                positions.push({ x, y })
+            }
+        }
+    }
+    return positions
 }
 
 /**

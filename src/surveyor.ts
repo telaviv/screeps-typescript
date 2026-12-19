@@ -44,7 +44,12 @@ import { PREFERENCE_WORKER } from 'roles/logistics-constants'
 import { getLogisticsCreeps } from 'utils/creep'
 
 // New stamp-based system imports
-import { placeBunker, BunkerPlacementResult } from 'stamps/placement'
+import {
+    BUNKER_PLACEMENT_VERSION,
+    isUnbuildableNextToExit,
+    placeBunker,
+    BunkerPlacementResult,
+} from 'stamps/placement'
 import { calculateStationaryPoints, StationaryPointsResult } from 'stamps/stationary-points'
 import { calculateLinks as calculateLinksNew, LinksResult } from 'stamps/links'
 import { calculateRamparts } from 'stamps/ramparts'
@@ -202,7 +207,12 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
             roomName,
             'Needs scouting with 2 sources',
         )
-        return { version: CONSTRUCTION_FEATURES_V3_VERSION, type: 'mine' }
+        // Marked as tried, so that a room with incomplete scout data is not planned every tick
+        return {
+            version: CONSTRUCTION_FEATURES_V3_VERSION,
+            type: 'mine',
+            placement: BUNKER_PLACEMENT_VERSION,
+        }
     }
 
     const sourcePositions = scout.sourcePositions
@@ -219,7 +229,10 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
     // Get terrain
     const terrain = new Room.Terrain(roomName)
 
-    // Place bunker
+    // Place bunker. An owned room keeps its bunker where it was planned, so that replanning it
+    // never moves what is already built.
+    const previous = roomMemory.constructionFeaturesV3
+    const owned = Game.rooms[roomName]?.controller?.my || scout.controllerOwner === global.USERNAME
     const placementResult: BunkerPlacementResult = placeBunker({
         terrain,
         roomName,
@@ -227,11 +240,17 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
         controller: controllerPosition,
         mineral: mineralPosition,
         stamp: BUNKER,
+        keepStorageLink:
+            owned && previous?.type === 'base' ? previous.points?.storageLink : undefined,
     })
 
     if (!placementResult.success) {
         Logger.warning('calculateConstructionFeaturesV3New:placement-failed', roomName)
-        return { version: CONSTRUCTION_FEATURES_V3_VERSION, type: 'mine' }
+        return {
+            version: CONSTRUCTION_FEATURES_V3_VERSION,
+            type: 'mine',
+            placement: BUNKER_PLACEMENT_VERSION,
+        }
     }
 
     // Calculate stationary points
@@ -329,6 +348,13 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
         [STRUCTURE_RAMPART]: rampartPositions,
         [STRUCTURE_ROAD]: allRoads,
     }
+    // The game refuses most structures next to an exit. A bunker kept where it was planned
+    // before this rule may have some there; they are left out.
+    for (const [structureType, positions] of Object.entries(features)) {
+        features[structureType as keyof ConstructionFeatures] = positions?.filter(
+            (pos) => !isUnbuildableNextToExit(terrain, pos, structureType),
+        )
+    }
 
     // Build stationary points in expected format
     const stationaryPointsBase: StationaryPointsBase = {
@@ -375,6 +401,7 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
         links,
         miner,
         movement: null,
+        placement: BUNKER_PLACEMENT_VERSION,
     }
 }
 

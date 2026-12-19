@@ -7,6 +7,7 @@ import { isBuildableStructureConstant } from '../constants'
 import { isObstacle } from 'types'
 import { randomElement } from 'utils/utilities'
 import { wrap } from 'utils/profiling'
+import { isUnbuildableNextToExit } from 'stamps/exits'
 
 export const EXTENSION_COUNTS = [0, 0, 5, 10, 20, 30, 40, 50, 60]
 export const TOWER_COUNTS = [0, 0, 0, 1, 1, 2, 2, 3, 6]
@@ -508,6 +509,11 @@ export function makeConstructionSite(
     type: BuildableStructureConstant,
 ): ScreepsReturnCode {
     const room = Game.rooms[pos.roomName]
+    // Bases planned before placement kept clear of exits can have buildings the game refuses
+    const nearEdge = pos.x <= 1 || pos.x >= 48 || pos.y <= 1 || pos.y >= 48
+    if (nearEdge && isUnbuildableNextToExit(room.getTerrain(), pos, type)) {
+        return ERR_INVALID_TARGET
+    }
     const ret = room.createConstructionSite(pos, type)
     if (ret !== OK) {
         logConstructionFailure(pos, type, ret)
