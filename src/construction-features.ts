@@ -181,6 +181,21 @@ export function getConstructionFeaturesV3(room: Room | string): ConstructionFeat
 }
 
 /**
+ * Whether a structure is on its room's teardown list (a moveFrom position for its type). It is
+ * about to be destroyed or dismantled, so it is not worth repairing.
+ * @param structure - The structure to check
+ */
+export function isMarkedForTeardown(structure: Structure): boolean {
+    const featuresV3 = getConstructionFeaturesV3(structure.room)
+    if (!featuresV3 || featuresV3.type === 'none' || !featuresV3.movement) {
+        return false
+    }
+    const moveFrom =
+        featuresV3.movement[structure.structureType as BuildableStructureConstant]?.moveFrom ?? []
+    return moveFrom.some(({ x, y }) => x === structure.pos.x && y === structure.pos.y)
+}
+
+/**
  * Gets construction features v3 for a room, ignoring version requirements.
  * Useful for checking the room type (mine/base/none) even when features are stale/outdated.
  * Do NOT use this to read path data or positions — those may be from an old schema.

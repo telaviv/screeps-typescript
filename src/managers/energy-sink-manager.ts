@@ -2,6 +2,7 @@
 
 import includes from 'lodash/includes'
 
+import { isMarkedForTeardown } from 'construction-features'
 import { LogisticsCreep } from 'roles/logistics-constants'
 import { getTowers } from 'utils/room'
 import { mprofile } from 'utils/profiling'
@@ -56,12 +57,15 @@ const createRepairableFilter = (minThreshold: number): ((structure: Structure) =
 }
 
 /**
- * Checks if a structure is repairable and not a wall/rampart.
+ * Checks if a structure is repairable, not a wall/rampart, and not about to be torn down.
  * @param structure - The structure to check
  * @param minThreshold - Minimum health ratio threshold
  */
 function isRepairableNonWall(structure: Structure, minThreshold = MIN_REPAIR_THRESHOLD): boolean {
     if (includes([STRUCTURE_RAMPART, STRUCTURE_WALL], structure.structureType)) {
+        return false
+    }
+    if (isMarkedForTeardown(structure)) {
         return false
     }
     if (structure.structureType === STRUCTURE_ROAD) {

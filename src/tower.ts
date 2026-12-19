@@ -1,4 +1,5 @@
 import DefenseDepartment from 'defense-department'
+import { isMarkedForTeardown } from 'construction-features'
 import { getInjuredCreeps, isFragileWall } from 'utils/room'
 
 /** Interval in ticks between tower repair checks */
@@ -67,11 +68,15 @@ function runTower(tower: StructureTower): void {
 }
 
 /**
- * Checks if a road structure needs repair (>150 hits missing).
+ * Checks if a road structure needs repair (>150 hits missing) and is not about to be torn down.
  * @param structure - The structure to check
  */
 function isDamaged(structure: Structure): boolean {
-    return structure.hitsMax - structure.hits > 150 && structure.structureType === STRUCTURE_ROAD
+    return (
+        structure.hitsMax - structure.hits > 150 &&
+        structure.structureType === STRUCTURE_ROAD &&
+        !isMarkedForTeardown(structure)
+    )
 }
 
 export { isDamaged, runTower }
