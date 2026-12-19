@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 import { SinonStub, restore, stub } from 'sinon'
 import * as cartographer from 'screeps-cartographer'
-import { NO_PATH_RETRY_TICKS, moveToRoom } from '../../../src/utils/travel'
+import { MAX_SEARCH_ROOMS, NO_PATH_RETRY_TICKS, moveToRoom } from '../../../src/utils/travel'
 
 type RouteCallback = (fromRoom: string, toRoom: string) => number | undefined
 
@@ -57,6 +57,13 @@ describe('moveToRoom and source keeper rooms', () => {
         expect(moveToRoom(scout('W56S37'), 'W53S37')).to.equal(OK)
         expect(moveTo.callCount).to.equal(2)
         expect(routeCallback(1)('W55S36', 'W56S37')).to.equal(undefined)
+    })
+
+    it('keeps the search to the route and a few rooms around it', () => {
+        moveToRoom(scout('W57S37'), 'W53S38')
+        expect((moveTo.getCall(0).args[2] as { maxRooms: number }).maxRooms).to.equal(
+            MAX_SEARCH_ROOMS,
+        )
     })
 
     it('can still travel to a keeper room', () => {

@@ -53,12 +53,20 @@ function formatTargetForLog(target: MoveToTarget): string {
     return JSON.stringify({ pos: m.pos, range: (m as { range?: number }).range })
 }
 
+/**
+ * Most rooms a search may cover. Cartographer pads the room route with neighboring rooms up to
+ * this many, and by default allows 64: a search then spends its whole limit in rooms off the route
+ * and finds no path even between rooms 7 apart. 16 is PathFinder's own default.
+ */
+export const MAX_SEARCH_ROOMS = 16
+
 export const moveToCartographer = wrap(
     (
         creep: Creep,
         target: MoveToTarget,
-        opts: MoveOpts = {},
+        moveOpts: MoveOpts = {},
     ): ReturnType<typeof moveToCartographerUnwrapped> => {
+        const opts: MoveOpts = { maxRooms: MAX_SEARCH_ROOMS, ...moveOpts }
         if (Memory.cartographerDebugEnabled) {
             const start = Game.cpu.getUsed()
             const result = moveToCartographerUnwrapped(creep, target, opts)
