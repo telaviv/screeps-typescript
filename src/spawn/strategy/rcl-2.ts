@@ -42,7 +42,12 @@ import RoleLogistics from 'roles/logistics'
 import { RoomManager } from 'managers/room-manager'
 import RoomQuery from 'spawn/room-query'
 import SourcesManager from 'managers/sources-manager'
-import { getConstructionSites, getEnergyCapacityForRCL, getMineral } from 'utils/room'
+import {
+    getConstructionSites,
+    getEnergyCapacityForRCL,
+    getMineral,
+    hasHostileCreeps,
+} from 'utils/room'
 import { getStationaryPoints } from 'construction-features'
 import { getStorageStructures, getVirtualControllerLink } from 'utils/virtual-storage'
 import hash from 'utils/hash'
@@ -243,7 +248,11 @@ const swarmStrategy = wrap((spawn: StructureSpawn): void => {
 
     const warDepartment = new WarDepartment(spawn.room)
     if (warDepartment.status !== WarStatus.NONE) {
-        if (Memory.miningEnabled && createHarvestersForMines(spawn, roomQuery)) {
+        if (
+            Memory.miningEnabled &&
+            (createDefendersForMines(spawn, roomQuery, capacity) ||
+                createHarvestersForMines(spawn, roomQuery))
+        ) {
             return
         }
         const err = createImportantWarCreeps(spawn, warDepartment)
@@ -375,7 +384,8 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
         if (
             roomQuery.allRoadsBuilt() &&
             Memory.miningEnabled &&
-            createHarvestersForMines(spawn, roomQuery)
+            (createDefendersForMines(spawn, roomQuery, capacity) ||
+                createHarvestersForMines(spawn, roomQuery))
         ) {
             return
         }
@@ -481,6 +491,30 @@ function retireSurplusHaulers(mineManager: MineManager): void {
         Logger.info('createWorkersForMines:surplus-hauler', mineManager.name, hauler.name)
         roleRemoteHauler.cancelAutoRenew(hauler)
     }
+}
+
+/**
+ * Sends attackers to a mine with hostiles, up to ATTACKERS_COUNT. Called before the room helps
+ * another one, like createHarvestersForMines, because hostile creeps kill the harvesters. A mine
+ * where only an invader core stands waits: the core blocks the mine's income but threatens no
+ * one, and the room's help, such as a spawn being rebuilt, comes first.
+ */
+export function createDefendersForMines(
+    spawn: StructureSpawn,
+    roomQuery: RoomQuery,
+    capacity: number,
+): boolean {
+    for (const mineManager of roomQuery.getMineManagers()) {
+        const onlyCore =
+            mineManager.hasInvaderCore() &&
+            !!mineManager.room &&
+            !hasHostileCreeps(mineManager.room)
+        if (mineManager.needsProtection() && !onlyCore && !mineManager.hasEnoughDefenders()) {
+            roleAttacker.create(spawn, mineManager.name, capacity)
+            return true
+        }
+    }
+    return false
 }
 
 /**

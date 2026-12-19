@@ -191,6 +191,9 @@ export class HarvesterCreep {
         const err = this.creep.harvest(this.source)
         if (err === ERR_NOT_IN_RANGE) {
             this.moveToHarvestPos()
+        } else if (err === ERR_NOT_OWNER) {
+            // Someone else reserves the room, such as an invader core: the mine sends attackers
+            Logger.info('harvester:harvest:reserved-by-other', this.creep.name)
         } else if (err !== OK && err !== ERR_NOT_ENOUGH_RESOURCES) {
             Logger.warning('harvester:harvest:failure', this.creep.name, "couldn't harvest", err)
         }
