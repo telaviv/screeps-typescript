@@ -7,6 +7,7 @@ import autoIncrement from 'utils/autoincrement'
 import { isMiningTask } from './utils'
 import { wrap } from 'utils/profiling'
 import { isAvoided } from 'utils/deadlock'
+import { getStationaryPoints } from 'construction-features'
 
 /** Assigns creep to mine at an available auxiliary harvest position */
 export const makeRequest = wrap((creep: ResourceCreep): boolean => {
@@ -20,6 +21,10 @@ export const makeRequest = wrap((creep: ResourceCreep): boolean => {
         return true
     }
 
+    // Only rooms with planned harvest positions can be mined, not rooms a creep passes through
+    if (!getStationaryPoints(creep.room)?.sources) {
+        return false
+    }
     const sourcesManager = new SourcesManager(creep.room)
     const target = sourcesManager.getNextAuxHarvesterMiningTarget()
     if (target && !isAvoided(creep, target.source)) {
