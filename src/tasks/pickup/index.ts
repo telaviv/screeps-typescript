@@ -1,4 +1,5 @@
 import * as Logger from 'utils/logger'
+import maxBy from 'lodash/maxBy'
 import * as TimeCache from 'utils/time-cache'
 import { moveToRoom, moveWithinRoom } from 'utils/travel'
 import { PickupTarget } from './target'
@@ -139,13 +140,20 @@ function getResource(task: PickupTask): Resource {
 }
 
 /** Filters dropped resources that have enough unclaimed amount */
+/**
+ * Piles with enough unclaimed for a full load. When none has, the largest pile worth a trip, as
+ * withdrawing does: a large creep would otherwise idle next to piles smaller than its capacity.
+ */
 function getDroppedResources(room: Room, capacity: number, resource: ResourceConstant): Resource[] {
-    const targets = PickupTarget.findInRoom(room, resource)
-    const eligibles = targets.filter((target) => {
-        const available = target.resourcesAvailable()
-        return available >= capacity && available > 50
-    })
-    return eligibles.map((eligible) => eligible.resource)
+    const worthATrip = PickupTarget.findInRoom(room, resource).filter(
+        (target) => target.resourcesAvailable() > 50,
+    )
+    const eligibles = worthATrip.filter((target) => target.resourcesAvailable() >= capacity)
+    if (eligibles.length > 0) {
+        return eligibles.map((eligible) => eligible.resource)
+    }
+    const largest = maxBy(worthATrip, (target) => target.resourcesAvailable())
+    return largest ? [largest.resource] : []
 }
 
 /** Returns total unclaimed dropped energy in a room (cached) */
