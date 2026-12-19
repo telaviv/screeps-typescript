@@ -65,8 +65,21 @@ function stepOffRoad(creep: ResourceCreep): void {
  * 15,000 operations, and a limit that is too low looks the same as a room with no path.
  */
 const MAX_TRAVEL_OPS = 20000
-/** Ticks a permanent traveler waits after a failed search, because those use the full limit */
-const NO_PATH_RETRY_TICKS = 50
+/** Ticks a traveler waits after a failed search, because those use the full limit */
+export const NO_PATH_RETRY_TICKS = 50
+
+declare global {
+    interface CreepMemory {
+        /** Tick of the creep's last failed travel search */
+        noPathAt?: number
+    }
+}
+
+/** Whether the creep's last travel search failed too recently to start another trip */
+export function failedSearchRecently(creep: Creep): boolean {
+    const noPathAt = creep.memory.noPathAt
+    return noPathAt !== undefined && Game.time - noPathAt < NO_PATH_RETRY_TICKS
+}
 
 /** Completes when creep reaches the destination room center. Permanent tasks wait for construction features. */
 export const run = wrap((task: TravelTask, creep: ResourceCreep): boolean => {
@@ -102,6 +115,7 @@ export const run = wrap((task: TravelTask, creep: ResourceCreep): boolean => {
         }),
     })
     if (err === ERR_NO_PATH) {
+        creep.memory.noPathAt = Game.time
         const blocked = Memory.pathBlockedRooms ?? {}
         blocked[task.destination] = Game.time
         Memory.pathBlockedRooms = blocked

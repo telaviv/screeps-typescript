@@ -210,4 +210,22 @@ describe('ScoutManager.run spawn requests', () => {
         runManager()
         expect(globals.Game.creeps.scout1.memory.tasks[0].destination).to.equal('W5N3')
     })
+
+    it('leaves a scout too far from every room waiting, and sends one from a closer base', () => {
+        addScout('scout1', undefined, 'W20N3')
+        runManager()
+        expect(globals.Game.creeps.scout1.memory.tasks).to.deep.equal([])
+        expect(queuedRooms()).to.deep.equal(['W1N1'])
+    })
+
+    it('gives no room to a scout whose search just failed', () => {
+        addScout('scout1')
+        globals.Game.time = 100
+        globals.Game.creeps.scout1.memory.noPathAt = 80
+        runManager()
+        expect(globals.Game.creeps.scout1.memory.tasks).to.deep.equal([])
+        globals.Game.creeps.scout1.memory.noPathAt = 40
+        runManager()
+        expect(globals.Game.creeps.scout1.memory.tasks).to.have.length(1)
+    })
 })

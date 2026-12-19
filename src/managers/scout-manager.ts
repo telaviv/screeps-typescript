@@ -19,7 +19,7 @@ import { findBigWalls } from 'utils/big-walls'
 import { RoomManager } from './room-manager'
 import { SubscriptionEvent } from 'pub-sub/constants'
 import { assignMines } from './mine-manager'
-import { createTravelTask } from 'tasks/travel'
+import { createTravelTask, failedSearchRecently } from 'tasks/travel'
 import { getNeighbors } from 'utils/room-position'
 import { getScouts } from 'utils/creep'
 import { isScout, Scout } from 'roles/scout'
@@ -31,6 +31,11 @@ const SCOUT_VERSION = '1.2.0'
 
 /** Maximum distance to scout from owned rooms */
 const MAX_SCOUT_DISTANCE = MAX_CLAIM_DISTANCE + ENEMY_DISTANCE_BUFFER
+/**
+ * Farthest a roaming scout is sent from where it stands. Farther trips need more search than a
+ * search is allowed, so they fail at full cost. Rooms beyond it wait for a scout from a closer base.
+ */
+const MAX_ROAM_DISTANCE = 5
 /** How many roaming (non-permanent) scouts to keep per owned room, including queued ones */
 const SCOUTS_PER_OWNED_ROOM = 2
 /** Average seconds per tick on shard 0 */
@@ -433,15 +438,21 @@ class ScoutManager {
         )
 
         // Assign tasks to ALL idle scouts in one pass so no idle scout is starved.
-        const idleScouts = scouts.filter((s) => s.memory.tasks.length === 0)
+        // A scout whose search just failed waits: each failed search costs the full search limit
+        const idleScouts = scouts.filter(
+            (s) => s.memory.tasks.length === 0 && !failedSearchRecently(s),
+        )
+        // A scout with no room in reach waits without holding back a scout from a closer base
+        let assigned = 0
         for (const idleScout of idleScouts) {
             const nextRoom = this.findNextRoomToScout(coveredDestinations, idleScout.room.name)
-            if (!nextRoom) return
+            if (!nextRoom) continue
             idleScout.memory.tasks.push(createTravelTask(idleScout.name, nextRoom))
             coveredDestinations.add(nextRoom)
+            assigned++
         }
 
-        if (idleScouts.length > 0) return
+        if (assigned > 0) return
 
         // All scouts are busy. Only request another while under the cap: scout requests are
         // spawned ahead of most other creeps, so an uncapped fleet starves the room.
@@ -515,9 +526,15 @@ class ScoutManager {
      */
     @profile
     findNextRoomToScout(skipRooms: Set<string> = new Set(), from?: string): string | null {
-        const rooms = this.findRoomsToScout(skipRooms)
+        let rooms = this.findRoomsToScout(skipRooms)
         if (!from || rooms.length === 0) {
             return rooms[0] ?? null
+        }
+        rooms = rooms.filter(
+            (room) => Game.map.getRoomLinearDistance(from, room) <= MAX_ROAM_DISTANCE,
+        )
+        if (rooms.length === 0) {
+            return null
         }
         // Nearest to the scout; among equally near rooms, the one closest to the owned rooms
         let best = rooms[0]
