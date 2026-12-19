@@ -460,19 +460,21 @@ class ScoutManager {
         const maxScouts = this.ownedRooms.length * SCOUTS_PER_OWNED_ROOM
         if (scouts.length + pendingScoutTasks.length >= maxScouts) return
 
-        const roomToScout = this.findNextRoomToScout(coveredDestinations)
-        if (!roomToScout) return
-
-        if (pendingScoutTasks.some((task) => task.data.room === roomToScout)) {
+        // Closest to the owned rooms first. A room no base with a spawn can reach is passed over,
+        // so that it does not hold up scouting every room after it
+        for (const roomToScout of this.findRoomsToScout(coveredDestinations)) {
+            if (pendingScoutTasks.some((task) => task.data.room === roomToScout)) {
+                return
+            }
+            const scoutRoom = this.findBestRoomToCreateScout(roomToScout)
+            if (!scoutRoom) {
+                Logger.info('scout-manager:run:no-scout-room:', roomToScout)
+                continue
+            }
+            Logger.warning('scout-manager:run:scout-room:', scoutRoom, roomToScout)
+            new RoomManager(Game.rooms[scoutRoom]).addScoutRoomTask(roomToScout)
             return
         }
-        const scoutRoom = this.findBestRoomToCreateScout(roomToScout)
-        if (!scoutRoom) {
-            Logger.warning('scout-manager:run:no-scout-room:', roomToScout)
-            return
-        }
-        Logger.warning('scout-manager:run:scout-room:', scoutRoom, roomToScout)
-        new RoomManager(Game.rooms[scoutRoom]).addScoutRoomTask(roomToScout)
     }
 
     /**

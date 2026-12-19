@@ -218,6 +218,12 @@ describe('ScoutManager.run spawn requests', () => {
         expect(queuedRooms()).to.deep.equal(['W1N1'])
     })
 
+    it('passes over a room no base can send a scout to', () => {
+        stubs[2].withArgs('W1N1').returns(null)
+        runManager()
+        expect(queuedRooms()).to.deep.equal(['W2N2'])
+    })
+
     it('gives no room to a scout whose search just failed', () => {
         addScout('scout1')
         globals.Game.time = 100
