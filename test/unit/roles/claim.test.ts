@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { SinonStub, stub } from 'sinon'
-import roleClaimer, { Claimer } from '../../../src/roles/claim'
+import roleClaimer, { Claimer, calculateMinimalParts } from '../../../src/roles/claim'
 
 const TARGET = 'W56S33'
 
@@ -63,5 +63,25 @@ describe('claimer at the controller', () => {
         run()
         expect(reserveController.calledOnce).to.equal(true)
         expect(claimController.called).to.equal(false)
+    })
+})
+
+describe('minimal claimer body', () => {
+    const moves = (capacity: number) =>
+        calculateMinimalParts(capacity).filter((p) => p === MOVE).length
+
+    it('has one CLAIM part and as many MOVE parts as the energy allows', () => {
+        const parts = calculateMinimalParts(750)
+        expect(parts.filter((p) => p === CLAIM)).to.have.length(1)
+        expect(moves(750)).to.equal(3)
+    })
+
+    it('stops at the MOVE parts that cross swamps at full speed', () => {
+        expect(moves(5000)).to.equal(5)
+    })
+
+    it('always has at least one MOVE part', () => {
+        expect(moves(650)).to.equal(1)
+        expect(moves(600)).to.equal(1)
     })
 })

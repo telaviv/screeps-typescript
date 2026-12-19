@@ -120,7 +120,7 @@ export const createImportantWarCreeps = wrap((spawn: StructureSpawn, warDepartme
             return roleClaimer.create(
                 spawn,
                 warDepartment.target,
-                minimal ? { minimal } : { capacity },
+                minimal ? { minimal, capacity } : { capacity },
             )
         } else if (
             warDepartment.claimerSpotsAvailable() > claimersSent &&

@@ -131,7 +131,7 @@ const roleClaimer = {
             return ERR_NOT_ENOUGH_ENERGY
         }
         if (opts?.minimal) {
-            parts = [CLAIM, MOVE]
+            parts = calculateMinimalParts(capacity)
         }
         const memory = {
             role: ROLE,
@@ -157,6 +157,23 @@ const roleClaimer = {
 
 export function calculateParts(capacity: number): BodyPartConstant[] | null {
     return fromBodyPlanSafe(capacity, [CLAIM, MOVE])
+}
+
+/**
+ * MOVE parts a lone CLAIM part needs to cross swamps at full speed: on a swamp it makes 10
+ * fatigue a step, and each MOVE part takes away 2 a tick.
+ */
+const MINIMAL_CLAIMER_MOVES = 5
+
+/**
+ * Body for a claimer that needs one CLAIM part: as many MOVE parts as the energy allows, up to
+ * MINIMAL_CLAIMER_MOVES, so it reaches far rooms within its 600 ticks.
+ * @param capacity - Energy to spend
+ */
+export function calculateMinimalParts(capacity: number): BodyPartConstant[] {
+    const spare = Math.floor((capacity - BODYPART_COST[CLAIM]) / BODYPART_COST[MOVE])
+    const moves = Math.max(1, Math.min(MINIMAL_CLAIMER_MOVES, spare))
+    return [CLAIM, ...Array<BodyPartConstant>(moves).fill(MOVE)]
 }
 
 export default roleClaimer

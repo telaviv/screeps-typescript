@@ -121,9 +121,10 @@ describe('ScoutManager.run spawn requests', () => {
     let savedMemory: any
     let stubs: SinonStub[]
 
-    const addScout = (name: string, destination?: string) => {
+    const addScout = (name: string, destination?: string, room = HOME) => {
         globals.Game.creeps[name] = {
             name,
+            room: { name: room },
             memory: {
                 role: 'scout',
                 tasks: destination ? [{ type: 'travel', destination, permanent: false }] : [],
@@ -150,6 +151,13 @@ describe('ScoutManager.run spawn requests', () => {
             ...savedGame,
             creeps: {},
             rooms: { [HOME]: { name: HOME, memory: globals.Memory.rooms[HOME] } },
+            map: {
+                getRoomLinearDistance: (a: string, b: string) => {
+                    const [ax, ay] = a.match(/\d+/g)!.map(Number)
+                    const [bx, by] = b.match(/\d+/g)!.map(Number)
+                    return Math.max(Math.abs(ax - bx), Math.abs(ay - by))
+                },
+            },
         }
         const proto = ScoutManager.prototype as any
         stubs = [
@@ -171,8 +179,15 @@ describe('ScoutManager.run spawn requests', () => {
         expect(queuedRooms()).to.deep.equal(['W1N1'])
     })
 
-    it('does not request another scout while one is already busy', () => {
+    it('requests a second scout while only one is busy', () => {
         addScout('scout1', 'W1N1')
+        runManager()
+        expect(queuedRooms()).to.deep.equal(['W2N2'])
+    })
+
+    it("does not request another scout while both of a room's scouts are busy", () => {
+        addScout('scout1', 'W1N1')
+        addScout('scout2', 'W2N2')
         runManager()
         expect(queuedRooms()).to.deep.equal([])
     })
@@ -184,7 +199,15 @@ describe('ScoutManager.run spawn requests', () => {
         const destinations = ['scout1', 'scout2'].map(
             (name) => globals.Game.creeps[name].memory.tasks[0].destination,
         )
-        expect(destinations).to.deep.equal(['W1N1', 'W2N2'])
+        // Both are at home: the nearest rooms to it, and on a tie the one first in home order.
+        // W4N4 is a source keeper room, so it is never scouted.
+        expect(destinations).to.deep.equal(['W2N2', 'W1N1'])
         expect(queuedRooms()).to.deep.equal([])
+    })
+
+    it('sends a scout that is out to the room nearest to it, not the one nearest home', () => {
+        addScout('scout1', undefined, 'W8N3')
+        runManager()
+        expect(globals.Game.creeps.scout1.memory.tasks[0].destination).to.equal('W5N3')
     })
 })

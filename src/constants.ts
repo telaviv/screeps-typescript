@@ -28,10 +28,14 @@ export function isBuildableStructureConstant(
     return ALL_BUILDABLE_STRUCTURES.includes(structure as BuildableStructureConstant)
 }
 
-/** Maximum room distance for sending savior creeps to rebuild a lost room */
-export const MAX_SAVIOR_DISTANCE = 5
-/** Maximum room distance for claiming a new room */
-export const MAX_CLAIM_DISTANCE = 5
+/**
+ * Maximum room distance for claiming a new room, counted in exits from a room that can spawn a
+ * claimer. A claimer lives 600 ticks and a room takes about 50 of them to cross, so 10 rooms
+ * leaves a margin for swamps and detours. Farther rooms come in reach as new bases grow.
+ */
+export const MAX_CLAIM_DISTANCE = 10
+/** Maximum room distance for sending savior creeps to rebuild a lost room: as far as claims go */
+export const MAX_SAVIOR_DISTANCE = MAX_CLAIM_DISTANCE
 /** Minimum distance buffer from enemy rooms when selecting claim targets */
 export const ENEMY_DISTANCE_BUFFER = 1
 /** Number of ticks a creep must be stuck on a road graph path before repathing via cartographer */

@@ -31,7 +31,7 @@ const SCOUT_VERSION = '1.2.0'
 /** Maximum distance to scout from owned rooms */
 const MAX_SCOUT_DISTANCE = MAX_CLAIM_DISTANCE + ENEMY_DISTANCE_BUFFER
 /** How many roaming (non-permanent) scouts to keep per owned room, including queued ones */
-const SCOUTS_PER_OWNED_ROOM = 1
+const SCOUTS_PER_OWNED_ROOM = 2
 /** Average seconds per tick on shard 0 */
 const TIME_PER_TICK = 4.7 // seconds on shard 0
 /** How long a path-blocked room stays blacklisted (24 hours in ticks) */
@@ -45,6 +45,10 @@ export const DistanceTTL: Record<number, number> = {
     5: (60 * 60 * 48) / TIME_PER_TICK,
     6: (60 * 60 * 48) / TIME_PER_TICK,
     7: (60 * 60 * 60) / TIME_PER_TICK,
+    8: (60 * 60 * 60) / TIME_PER_TICK,
+    9: (60 * 60 * 72) / TIME_PER_TICK,
+    10: (60 * 60 * 72) / TIME_PER_TICK,
+    11: (60 * 60 * 72) / TIME_PER_TICK,
 }
 
 if (Object.keys(DistanceTTL).length < MAX_SCOUT_DISTANCE) {
@@ -425,7 +429,7 @@ class ScoutManager {
         // Assign tasks to ALL idle scouts in one pass so no idle scout is starved.
         const idleScouts = scouts.filter((s) => s.memory.tasks.length === 0)
         for (const idleScout of idleScouts) {
-            const nextRoom = this.findNextRoomToScout(coveredDestinations)
+            const nextRoom = this.findNextRoomToScout(coveredDestinations, idleScout.room.name)
             if (!nextRoom) return
             idleScout.memory.tasks.push(createTravelTask(idleScout.name, nextRoom))
             coveredDestinations.add(nextRoom)
@@ -497,11 +501,37 @@ class ScoutManager {
     }
 
     /**
-     * Finds the next room that needs scouting.
+     * Finds the next room that needs scouting: the closest to the owned rooms, or, for a scout
+     * already out, the closest to the scout. Rooms are up to 11 apart, and a scout sent from one
+     * edge of that area to the other wastes its life walking and can exceed the path search limit.
      * @param skipRooms - Rooms to exclude (e.g. already assigned to another scout this tick)
+     * @param from - Room a scout is in, to pick the room nearest to it
      */
     @profile
-    findNextRoomToScout(skipRooms: Set<string> = new Set()): string | null {
+    findNextRoomToScout(skipRooms: Set<string> = new Set(), from?: string): string | null {
+        const rooms = this.findRoomsToScout(skipRooms)
+        if (!from || rooms.length === 0) {
+            return rooms[0] ?? null
+        }
+        // Nearest to the scout; among equally near rooms, the one closest to the owned rooms
+        let best = rooms[0]
+        let bestDistance = Game.map.getRoomLinearDistance(from, best)
+        for (const room of rooms) {
+            const distance = Game.map.getRoomLinearDistance(from, room)
+            if (distance < bestDistance) {
+                best = room
+                bestDistance = distance
+            }
+        }
+        return best
+    }
+
+    /**
+     * Rooms that need scouting, closest to the owned rooms first.
+     * @param skipRooms - Rooms to exclude (e.g. already assigned to another scout this tick)
+     */
+    private findRoomsToScout(skipRooms: Set<string>): string[] {
+        const rooms: string[] = []
         const closestRooms = this.world.getClosestRooms(this.ownedRooms, MAX_SCOUT_DISTANCE)
         Logger.debug(
             'scout-manager:findNextRoomToScout:closestRooms',
@@ -544,12 +574,10 @@ class ScoutManager {
                 continue
             }
             if (roomType === RoomType.ROOM && (!hasFeatures || !hasValidScout)) {
-                Logger.debug('scout-manager:findNextRoomToScout:found', roomName)
-                return roomName
+                rooms.push(roomName)
             }
         }
-        Logger.debug('scout-manager:findNextRoomToScout:none-found')
-        return null
+        return rooms
     }
 
     /**

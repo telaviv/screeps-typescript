@@ -161,8 +161,8 @@ Handles military operations with status tracking:
 | -------------------------------- | ------------------------------------------- |
 | `ALL_BUILDABLE_STRUCTURES`       | Array of all buildable structure types      |
 | `isBuildableStructureConstant()` | Type guard for buildable structures         |
-| `MAX_SAVIOR_DISTANCE`            | Max distance (5) for savior room assignment |
-| `MAX_CLAIM_DISTANCE`             | Max distance (3) for room claiming          |
+| `MAX_SAVIOR_DISTANCE`            | Max distance (10) for savior room assignment |
+| `MAX_CLAIM_DISTANCE`             | Max distance (10) for room claiming          |
 | `ENEMY_DISTANCE_BUFFER`          | Buffer distance (1) from enemy rooms        |
 
 ### types.ts
