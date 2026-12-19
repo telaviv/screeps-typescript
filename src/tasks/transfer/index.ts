@@ -6,7 +6,7 @@ import { ResourceCreep } from 'tasks/types'
 import { TransferStructure } from 'tasks/transfer/structure'
 import { TransferTask } from './types'
 import { currentEnergyHeld } from 'utils/creep'
-import { getVirtualStorage } from 'utils/virtual-storage'
+import { getStorageStructures } from 'utils/virtual-storage'
 import { isTransferTask } from './utils'
 import { wrap } from 'utils/profiling'
 
@@ -184,13 +184,15 @@ function filterFillableStructures(
     if (structures.length === 0) {
         return []
     }
-    const virtualStorage = getVirtualStorage(structures[0].room.name)
+    const storageIds = new Set(
+        getStorageStructures(structures[0].room.name).map((s) => s.id as string),
+    )
     const transferStructures = TransferStructure.getAllStructures()
     return structures.filter((structure) => {
         if (structure.store.getFreeCapacity(RESOURCE_ENERGY) === 0) {
             return false
         }
-        if (opts?.excludeVirtualStorage && virtualStorage && structure.id === virtualStorage.id) {
+        if (opts?.excludeVirtualStorage && storageIds.has(structure.id)) {
             return false
         }
         const transfer = transferStructures[structure.id] ?? new TransferStructure(structure, [])

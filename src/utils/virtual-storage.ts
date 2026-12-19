@@ -1,6 +1,47 @@
-import { getCalculatedLinks, getConstructionFeatures } from 'construction-features'
+import {
+    getCalculatedLinks,
+    getConstructionFeatures,
+    getConstructionFeaturesV3,
+} from 'construction-features'
 import { getContainers } from './room'
+import * as TimeCache from './time-cache'
 
+/**
+ * The structure on the planned storage tile, followed by any container a moved base marked to tear
+ * down. Until it is torn down, energy can sit in the old storage container too.
+ */
+export function getStorageStructures(roomName: string): (StructureStorage | StructureContainer)[] {
+    return TimeCache.get(`storageStructures:${roomName}`, () => {
+        const planned = getVirtualStorage(roomName)
+        const old = getContainersToTearDown(roomName)
+        return planned ? [planned, ...old] : old
+    })
+}
+
+/** Whether a structure is one of the room's storage structures (see getStorageStructures) */
+export function isStorageStructure(structure: { id: string; room?: Room }): boolean {
+    if (!structure.room) {
+        return false
+    }
+    return getStorageStructures(structure.room.name).some((s) => s.id === structure.id)
+}
+
+function getContainersToTearDown(roomName: string): StructureContainer[] {
+    const room = Game.rooms[roomName]
+    const featuresV3 = getConstructionFeaturesV3(roomName)
+    const moveFrom =
+        featuresV3?.type === 'base' ? featuresV3.movement?.[STRUCTURE_CONTAINER]?.moveFrom : null
+    if (!room || !moveFrom) {
+        return []
+    }
+    return moveFrom.flatMap(({ x, y }) =>
+        room
+            .lookForAt(LOOK_STRUCTURES, x, y)
+            .filter((s): s is StructureContainer => s.structureType === STRUCTURE_CONTAINER),
+    )
+}
+
+/** The storage, or the container standing in for it, on the planned storage tile */
 export function getVirtualStorage(roomName: string): StructureStorage | StructureContainer | null {
     const features = getConstructionFeatures(roomName)
     if (!features || !features[STRUCTURE_STORAGE] || features[STRUCTURE_STORAGE].length === 0) {
@@ -54,11 +95,11 @@ export function getVirtualControllerLink(
  * @returns Array of containers excluding virtual storage and virtual controller link containers
  */
 export function getNonVirtualContainers(room: Room): StructureContainer[] {
-    const virtualStorage = getVirtualStorage(room.name)
+    const storageIds = new Set(getStorageStructures(room.name).map((s) => s.id as string))
     const virtualControllerLink = getVirtualControllerLink(room.name)
     const containers = getContainers(room)
     return containers.filter((container) => {
-        if (virtualStorage && container.id === virtualStorage.id) {
+        if (storageIds.has(container.id)) {
             return false
         }
         if (

@@ -36,7 +36,7 @@ describe('energy demand', () => {
         stub(roomUtils, 'getTowers').returns([tower] as any)
         stub(roomUtils, 'getExtensions').returns([extension] as any)
         stub(roomUtils, 'getSpawns').returns([])
-        stub(virtualStorage, 'getVirtualStorage').returns(null)
+        stub(virtualStorage, 'getStorageStructures').returns([])
     })
 
     afterEach(() => restore())

@@ -5,7 +5,7 @@ import { mprofile, profile } from 'utils/profiling'
 import * as TimeCache from 'utils/time-cache'
 import autoIncrement from 'utils/autoincrement'
 import { getAllTasks, removeUnqueuedTasks } from 'tasks/utils'
-import { getConstructionFeatures } from 'construction-features'
+import { isStorageStructure } from 'utils/virtual-storage'
 import { getUsedCapacity } from 'utils/store'
 import { isWithdrawTask } from './utils'
 
@@ -98,16 +98,8 @@ export class WithdrawObject {
                     if (!includes(types, r.structureType)) {
                         return false
                     }
-                    if (opts?.excludeVirtualStorage) {
-                        const features = getConstructionFeatures(room)
-                        if (features) {
-                            const storagePos = features[STRUCTURE_STORAGE]
-                            if (storagePos) {
-                                if (r.pos.x === storagePos[0].x && r.pos.y === storagePos[0].y) {
-                                    return false
-                                }
-                            }
-                        }
+                    if (opts?.excludeVirtualStorage && isStorageStructure(r)) {
+                        return false
                     }
                     return true
                 },

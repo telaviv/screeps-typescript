@@ -44,7 +44,7 @@ import RoomQuery from 'spawn/room-query'
 import SourcesManager from 'managers/sources-manager'
 import { getConstructionSites, getEnergyCapacityForRCL, getMineral } from 'utils/room'
 import { getStationaryPoints } from 'construction-features'
-import { getVirtualControllerLink, getVirtualStorage } from 'utils/virtual-storage'
+import { getStorageStructures, getVirtualControllerLink } from 'utils/virtual-storage'
 import hash from 'utils/hash'
 import roleAttacker from 'roles/attacker'
 import roleClaimer from 'roles/claim'
@@ -150,7 +150,7 @@ const swarmStrategy = wrap((spawn: StructureSpawn): void => {
     const haulers = getCreeps('energy-hauler', room)
     const roomManager = new RoomManager(room)
     const sourcesManager = new SourcesManager(room)
-    const virtualStorage = getVirtualStorage(room.name)
+    const hasStorage = getStorageStructures(room.name).length > 0
     const roomQuery = new RoomQuery(room)
     const isLimited = shouldOperateAtLimitedCapacity(room, roomQuery)
     const capacity = isLimited ? getLimitedCapacity(room) : room.energyCapacityAvailable
@@ -206,7 +206,7 @@ const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    if (roomQuery.getCreepCount('rebalancer') < 1 && virtualStorage) {
+    if (roomQuery.getCreepCount('rebalancer') < 1 && hasStorage) {
         roleRebalancer.create(spawn, capacity)
         return
     }
@@ -222,7 +222,7 @@ const swarmStrategy = wrap((spawn: StructureSpawn): void => {
     if (
         roomQuery.getCreepCount('rebalancer') < 2 &&
         roomQuery.getDroppedResourceCount() > MAX_DROPPED_RESOURCES &&
-        virtualStorage
+        hasStorage
     ) {
         roleRebalancer.create(spawn, capacity)
         return
@@ -318,7 +318,7 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
     const roomManager = new RoomManager(room)
     const sourcesManager = new SourcesManager(room)
     const haulers = getCreeps('energy-hauler', room)
-    const virtualStorage = getVirtualStorage(room.name)
+    const hasStorage = getStorageStructures(room.name).length > 0
     const roomQuery = new RoomQuery(room)
     const isLimited = shouldOperateAtLimitedCapacity(room, roomQuery)
     const capacity = isLimited ? getLimitedCapacity(room) : room.energyCapacityAvailable
@@ -352,7 +352,7 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
         return
     } else if (
         roomQuery.getCreepCount('rebalancer') < 1 &&
-        virtualStorage &&
+        hasStorage &&
         roomQuery.linkCount() < 3
     ) {
         roleRebalancer.create(spawn, capacity)

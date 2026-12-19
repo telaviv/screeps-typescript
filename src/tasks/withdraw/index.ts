@@ -7,7 +7,7 @@ import { getFreeCapacity, getUsedCapacity } from 'utils/store'
 import { ResourceCreep } from '../types'
 import { WithdrawObject } from './object'
 import { findClosestByRange } from 'utils/room-position'
-import { getConstructionFeatures } from 'construction-features'
+import { isStorageStructure } from 'utils/virtual-storage'
 import { getHome } from 'roles/utils'
 import { isWithdrawTask } from './utils'
 import { moveToRoom, moveWithinRoom } from 'utils/travel'
@@ -183,14 +183,9 @@ function isTemporary(withdrawable: WithdrawObject): boolean {
     return isRuin(object) || isTombstone(object)
 }
 
-/** Checks if a container is at the planned storage position (pre-RCL4 storage substitute) */
+/** Checks if a target is the room's storage or a container standing in for it */
 export function isVirtualStorage(structure: Withdrawable): boolean {
-    const features = getConstructionFeatures(structure.room as Room)
-    if (!features || !features[STRUCTURE_STORAGE] || features[STRUCTURE_STORAGE].length === 0) {
-        return false
-    }
-    const pos = features[STRUCTURE_STORAGE][0]
-    return pos.x === structure.pos.x && pos.y === structure.pos.y
+    return isStorageStructure(structure)
 }
 
 /** Finds withdrawable targets, prioritizing tombstones/ruins then by capacity */

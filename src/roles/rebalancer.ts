@@ -6,7 +6,7 @@ import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
 import {
     getNonVirtualContainers,
     getVirtualControllerLink,
-    getVirtualStorage,
+    getStorageStructures,
 } from '../utils/virtual-storage'
 import { profile, wrap } from 'utils/profiling'
 import { LogisticsCreep } from './logistics-constants'
@@ -183,7 +183,9 @@ export class RebalancerCreep {
         }
 
         // Phase 1 behavior: deposit to storage
-        const virtualStorage = getVirtualStorage(this.creep.memory.home)
+        const virtualStorage = getStorageStructures(this.creep.memory.home).find(
+            (s) => s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
+        )
         if (virtualStorage) {
             const structure = TransferTask.makeRequest(this.creep, { structure: virtualStorage })
             if (structure) {

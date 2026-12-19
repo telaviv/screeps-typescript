@@ -11,7 +11,7 @@ import { getSpawns, getTowers } from 'utils/room'
 import { LogisticsCreep } from './logistics-constants'
 import { fromBodyPlan } from 'utils/parts'
 import { getRenewInformation, moveOffExitTile } from 'utils/creep'
-import { getVirtualControllerLink, getVirtualStorage } from '../utils/virtual-storage'
+import { getStorageStructures, getVirtualControllerLink } from '../utils/virtual-storage'
 import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
 import { isWithdrawTask } from 'tasks/withdraw/utils'
 import { moveWithinRoom } from 'utils/travel'
@@ -286,7 +286,9 @@ export class EnergyHaulerCreep {
         if (success) {
             return
         }
-        const virtualStorage = getVirtualStorage(this.creep.memory.home)
+        const virtualStorage = getStorageStructures(this.creep.memory.home).find(
+            (s) => s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
+        )
         if (virtualStorage) {
             if (this.lastWithdrewFrom(virtualStorage.id)) {
                 return

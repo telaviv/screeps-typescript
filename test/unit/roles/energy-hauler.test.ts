@@ -11,7 +11,10 @@ import * as VirtualStorage from '../../../src/utils/virtual-storage'
 import { EnergyHaulerCreep } from '../../../src/roles/energy-hauler'
 
 describe('EnergyHaulerCreep.deliverEnergy', () => {
-    const storage = { id: 'storage1' }
+    const withRoom = { getFreeCapacity: () => 100 }
+    const storage = { id: 'storage1', store: withRoom }
+    const oldStorage = { id: 'oldStorage1', store: withRoom }
+    let storages: any[]
     let makeRequest: SinonStub
     let stubs: SinonStub[]
 
@@ -24,11 +27,12 @@ describe('EnergyHaulerCreep.deliverEnergy', () => {
         makeRequest.getCalls().filter((call) => call.args[1].structure === storage).length
 
     beforeEach(() => {
+        storages = [storage]
         // Nothing else in the room needs energy
         makeRequest = stub(TransferTask, 'makeRequest').returns(null)
         stubs = [
             makeRequest,
-            stub(VirtualStorage, 'getVirtualStorage').returns(storage as any),
+            stub(VirtualStorage, 'getStorageStructures').callsFake(() => storages),
             stub(VirtualStorage, 'getVirtualControllerLink').returns(null),
         ]
     })
@@ -42,6 +46,12 @@ describe('EnergyHaulerCreep.deliverEnergy', () => {
 
     it('stores energy that was collected elsewhere', () => {
         deliver({ id: 'container1', time: Game.time - 1 })
+        expect(storageRequests()).to.equal(1)
+    })
+
+    it("moves energy from a moved base's old storage container into the new one", () => {
+        storages = [storage, oldStorage]
+        deliver({ id: oldStorage.id, time: Game.time - 1 })
         expect(storageRequests()).to.equal(1)
     })
 })
