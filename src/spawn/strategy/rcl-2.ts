@@ -243,6 +243,9 @@ const swarmStrategy = wrap((spawn: StructureSpawn): void => {
 
     const warDepartment = new WarDepartment(spawn.room)
     if (warDepartment.status !== WarStatus.NONE) {
+        if (Memory.miningEnabled && createHarvestersForMines(spawn, roomQuery)) {
+            return
+        }
         const err = createImportantWarCreeps(spawn, warDepartment)
         if (err === OK || isSavingEnergy(room, err)) {
             return
@@ -369,6 +372,13 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
 
     const warDepartment = new WarDepartment(spawn.room)
     if (warDepartment.status !== WarStatus.NONE) {
+        if (
+            roomQuery.allRoadsBuilt() &&
+            Memory.miningEnabled &&
+            createHarvestersForMines(spawn, roomQuery)
+        ) {
+            return
+        }
         const err = createImportantWarCreeps(spawn, warDepartment)
         if (err === OK || isSavingEnergy(room, err)) {
             return
@@ -471,6 +481,27 @@ function retireSurplusHaulers(mineManager: MineManager): void {
         Logger.info('createWorkersForMines:surplus-hauler', mineManager.name, hauler.name)
         roleRemoteHauler.cancelAutoRenew(hauler)
     }
+}
+
+/**
+ * Replaces a missing or dying harvester in one of the room's mines. Called before the room helps
+ * another one, such as a new base, so that the help does not starve the mines that pay for it.
+ * A mine reserved by someone else or with hostiles is left to createWorkersForMines, which sends
+ * claimers and defenders there first.
+ */
+export function createHarvestersForMines(spawn: StructureSpawn, roomQuery: RoomQuery): boolean {
+    for (const mineManager of roomQuery.getMineManagers()) {
+        if (mineManager.isReservedByOther() || mineManager.needsProtection()) {
+            continue
+        }
+        const roadsBuilt = mineManager.hasVision()
+            ? roomQuery.allRoadsBuilt() && new RoomQuery(mineManager.room).allRoadsBuilt()
+            : false
+        if (createMineHarvester(spawn, mineManager, roadsBuilt)) {
+            return true
+        }
+    }
+    return false
 }
 
 /** Spawns a harvester if the mine needs one, even if the mine is not visible */
