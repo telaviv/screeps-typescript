@@ -613,13 +613,10 @@ export function calculateBuildingDiff(
         if (match) {
             continue
         }
-        // A room we do not own can only dismantle walls, which is slow: tear down only the walls
-        // where something is planned. Mine roads go around the big ones.
-        if (
-            builtStructure.structureType === STRUCTURE_WALL &&
-            !room.controller?.my &&
-            !isPlannedAt(features, builtStructure.pos)
-        ) {
+        // A room we do not own can only dismantle, which is slow: tear down only what stands
+        // where something is planned. The rest is in no one's way, and unrepaired roads decay.
+        // Mine roads go around big walls.
+        if (!room.controller?.my && !isPlannedAt(features, builtStructure.pos)) {
             continue
         }
         // if there's a container temporarily replacing a storage, don't worry about it
