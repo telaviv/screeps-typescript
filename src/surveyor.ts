@@ -892,9 +892,15 @@ function clearInvalidConstructionSites(room: Room, features: ConstructionFeature
     }
 }
 
-/** Calculates movement data for all visible rooms that need it. */
-function calculateRoomMovement() {
+/**
+ * Calculates movement data for all visible rooms that need it. Rooms another player owns are
+ * left out: nothing of ours builds or tears down there.
+ */
+export function calculateRoomMovement(): void {
     for (const room of Object.values(Game.rooms)) {
+        if (room.controller?.owner && !room.controller.my) {
+            continue
+        }
         const constructionFeaturesV3 = getConstructionFeaturesV3(room)
         const features = getConstructionFeatures(room)
         if (
