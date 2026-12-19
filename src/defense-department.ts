@@ -35,9 +35,15 @@ export default class DefenseDepartment {
         this.room = room
     }
 
-    /** Checks if the room needs defender creeps based on threat level and safe mode */
+    /**
+     * Checks if the room needs defender creeps: there is a threat, the threat level calls for
+     * more ATTACK parts, and safe mode is not covering the room. A threat is a hostile in the
+     * room now, or a player's attack in the recent past, since a player may come back. An NPC
+     * attack ends when the NPCs are gone.
+     */
     public needsDefenders(): boolean {
         return (
+            (this.hasInvaders() || new HostileRecorder(this.room.name).playerThreat()) &&
             this.attackPartsNeeded() > 0 &&
             (this.room.controller?.safeMode === undefined || this.room.controller.safeMode <= 500)
         )

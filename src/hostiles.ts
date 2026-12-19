@@ -5,7 +5,12 @@ type RecorderTimes = typeof HOSTILE_WINDOW
 
 /** Memory structure tracking hostile creep body parts over time windows */
 type HostileRecorderMemory = {
-    [key in RecorderTimes]: { time: number; parts: BodyPartConstant[][] }
+    [key in RecorderTimes]: {
+        time: number
+        parts: BodyPartConstant[][]
+        /** Whether a player's creep, not only NPCs, was seen in this window */
+        player?: boolean
+    }
 }
 
 declare global {
@@ -16,6 +21,13 @@ declare global {
 
 /** Number of ticks to track hostile activity */
 const HOSTILE_WINDOW = 1000
+/** Owners of NPC creeps: an attack by them ends when they are gone */
+const NPC_USERNAMES = ['Invader', 'Source Keeper']
+
+/** Whether a creep belongs to a player rather than an NPC */
+function isPlayerCreep(creep: Creep): boolean {
+    return !NPC_USERNAMES.includes(creep.owner.username)
+}
 
 /**
  * Records and tracks hostile creep activity in a room over time.
@@ -67,8 +79,11 @@ export class HostileRecorder {
         const parts = hostiles.map((creep) => creep.body.map((part) => part.type))
         const current = this.dangerFromParts(parts)
         const past = this.dangerFromParts(this.hostiles[HOSTILE_WINDOW].parts)
+        const player = this.hostiles[HOSTILE_WINDOW].player === true || hostiles.some(isPlayerCreep)
         if (current >= past) {
-            this.hostiles[HOSTILE_WINDOW] = { time: Game.time, parts }
+            this.hostiles[HOSTILE_WINDOW] = { time: Game.time, parts, player }
+        } else {
+            this.hostiles[HOSTILE_WINDOW].player = player
         }
     }
 
@@ -95,6 +110,14 @@ export class HostileRecorder {
                     .length,
             0,
         )
+    }
+
+    /**
+     * Whether a player attacked in the last HOSTILE_WINDOW ticks. A player may come back, so the
+     * danger they brought is still defended against after they leave; an NPC attack is not.
+     */
+    public playerThreat(): boolean {
+        return this.hostiles[HOSTILE_WINDOW].player === true && this.dangerLevel() > 0
     }
 
     /**
