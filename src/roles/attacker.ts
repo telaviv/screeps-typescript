@@ -254,6 +254,8 @@ const roleAttacker = {
      */
     attack: (creep: Attacker, target: Creep | Structure): ScreepsReturnCode => {
         if (!creep.getActiveBodyparts(ATTACK)) {
+            // Healing restores the ATTACK parts, so a creep that lost them can fight again
+            creep.heal(creep)
             return ERR_NO_BODYPART
         }
         let err

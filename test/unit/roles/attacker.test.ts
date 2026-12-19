@@ -1,8 +1,24 @@
 import { expect } from 'chai'
-import { calculateParts } from '../../../src/roles/attacker'
+import * as sinon from 'sinon'
+import roleAttacker, { Attacker, calculateParts } from '../../../src/roles/attacker'
 import { filter } from 'lodash'
 
 describe('attacker', () => {
+    describe('attack()', () => {
+        it('heals itself when it has no working ATTACK part', () => {
+            const creep = {
+                getActiveBodyparts: (type: BodyPartConstant) => (type === HEAL ? 1 : 0),
+                attack: sinon.stub().returns(ERR_NO_BODYPART),
+                heal: sinon.stub().returns(OK),
+            }
+            const target = { id: 'hostile' } as unknown as Creep
+            const err = roleAttacker.attack(creep as unknown as Attacker, target)
+            expect(err).to.equal(ERR_NO_BODYPART)
+            expect(creep.heal.calledOnceWith(creep)).to.equal(true)
+            expect(creep.attack.called).to.equal(false)
+        })
+    })
+
     describe('calculateParts()', () => {
         it('produces bodies with at least one ATTACK part for valid capacities', () => {
             const checks = [
