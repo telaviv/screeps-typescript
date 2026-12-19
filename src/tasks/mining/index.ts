@@ -6,6 +6,7 @@ import SourcesManager from 'managers/sources-manager'
 import autoIncrement from 'utils/autoincrement'
 import { isMiningTask } from './utils'
 import { wrap } from 'utils/profiling'
+import { isAvoided } from 'utils/deadlock'
 
 /** Assigns creep to mine at an available auxiliary harvest position */
 export const makeRequest = wrap((creep: ResourceCreep): boolean => {
@@ -21,7 +22,7 @@ export const makeRequest = wrap((creep: ResourceCreep): boolean => {
 
     const sourcesManager = new SourcesManager(creep.room)
     const target = sourcesManager.getNextAuxHarvesterMiningTarget()
-    if (target) {
+    if (target && !isAvoided(creep, target.source)) {
         addMiningTask(creep, target)
         return true
     }

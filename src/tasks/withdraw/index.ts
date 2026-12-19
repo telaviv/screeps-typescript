@@ -1,5 +1,6 @@
 import maxBy from 'lodash/maxBy'
 
+import { isAvoided } from 'utils/deadlock'
 import * as Logger from 'utils/logger'
 import * as TimeCache from 'utils/time-cache'
 import { WithdrawTask, Withdrawable } from './types'
@@ -70,9 +71,9 @@ export const makeRequest = wrap((creep: ResourceCreep, opts?: RequestOpts): bool
         withdrawTargets = withdrawTargets.concat(remoteTargets)
     }
     const exclude = opts.exclude
-    if (exclude) {
-        withdrawTargets = withdrawTargets.filter((target) => !exclude(target))
-    }
+    withdrawTargets = withdrawTargets.filter(
+        (target) => !isAvoided(creep, target.id) && !exclude?.(target),
+    )
     if (withdrawTargets.length > 0) {
         let target
         target = withdrawTargets.find((t) => isVirtualStorage(t))

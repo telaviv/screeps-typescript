@@ -8,6 +8,7 @@ import { findClosestByRange } from 'utils/room-position'
 import { getFreeCapacity } from 'utils/store'
 import { isPickupTask } from './utils'
 import { wrap } from 'utils/profiling'
+import { isAvoided } from 'utils/deadlock'
 
 const KEY = 'pickup-total-resources'
 /** Finds dropped energy and creates a pickup task if available */
@@ -37,9 +38,9 @@ export const makeRequest = wrap(
             resources = resources.concat(getDroppedResources(creep.room, capacity, RESOURCE_ENERGY))
         }
         const exclude = opts?.exclude
-        if (exclude) {
-            resources = resources.filter((resource) => !exclude(resource))
-        }
+        resources = resources.filter(
+            (resource) => !isAvoided(creep, resource.id) && !exclude?.(resource),
+        )
         if (resources.length > 0) {
             const resource = findClosestByRange(creep.pos, resources) as Resource
             if (resource) {

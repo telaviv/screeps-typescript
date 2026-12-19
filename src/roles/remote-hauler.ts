@@ -278,13 +278,29 @@ export class RemoteHaulerCreep {
             return
         }
 
-        targets.sort(([id1], [id2]) => {
-            const energy1 = this.getEnergyAtSource(id1 as Id<Source>)
-            const energy2 = this.getEnergyAtSource(id2 as Id<Source>)
-            return energy2 - energy1
-        })
+        // Energy other haulers are already on their way for is not counted, so the haulers of a
+        // mine spread over its sources instead of all going for the biggest pile
+        const unclaimedEnergy = (id: Id<Source>) =>
+            this.getEnergyAtSource(id) - this.getClaimedEnergy(id)
+        targets.sort(
+            ([id1], [id2]) =>
+                unclaimedEnergy(id2 as Id<Source>) - unclaimedEnergy(id1 as Id<Source>),
+        )
         this.memory.target = targets[0][0] as Id<Source>
         this.moveToTarget()
+    }
+
+    /** Energy the mine's other haulers heading for this source will take */
+    getClaimedEnergy(id: Id<Source>): number {
+        return Object.values(Game.creeps)
+            .filter(
+                (creep) =>
+                    creep !== this.creep &&
+                    creep.memory.role === this.memory.role &&
+                    (creep.memory as RemoteHaulerMemory).remote === this.memory.remote &&
+                    (creep.memory as RemoteHaulerMemory).target === id,
+            )
+            .reduce((total, creep) => total + creep.store.getFreeCapacity(RESOURCE_ENERGY), 0)
     }
 
     getEnergyAtSource(id: Id<Source>): number {

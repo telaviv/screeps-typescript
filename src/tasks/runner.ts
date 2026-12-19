@@ -8,6 +8,7 @@ import TransferRunner from 'tasks/transfer'
 import TravelRunner from 'tasks/travel'
 import WithdrawRunner from 'tasks/withdraw'
 import { wrap } from 'utils/profiling'
+import { avoidTarget, isStuck } from 'utils/deadlock'
 
 /** All task runners in priority order */
 const runners: Runner<any>[] = [
@@ -30,6 +31,17 @@ export const run = wrap((task: Task<any>, creep: ResourceCreep): boolean => {
         throw new Error(`This creep has no tasks: ${creep.name}`)
     }
 
+    // Two creeps can block each other for good in a narrow spot, each going where the other
+    // stands. A creep stuck that long gives the task up and goes for something else.
+    const target = getTaskTarget(task)
+    if (target && isStuck(creep)) {
+        Logger.warning('task-runner:stuck:give-up', creep.name, task.type, target)
+        avoidTarget(creep, target)
+        task.complete = true
+        creep.memory.tasks.shift()
+        return false
+    }
+
     for (const runner of runners) {
         if (runner.verifyType(task)) {
             return runner.run(task, creep)
@@ -37,6 +49,17 @@ export const run = wrap((task: Task<any>, creep: ResourceCreep): boolean => {
     }
     throw new Error(`TaskRunner type not found ${JSON.stringify(task)}`)
 }, 'TaskRunner:run')
+
+/** What a task goes to: the pile, store, source or structure its creep has to reach */
+function getTaskTarget(task: Task<any>): string | undefined {
+    const t = task as {
+        resourceId?: string
+        withdrawId?: string
+        source?: string
+        structureId?: string
+    }
+    return t.resourceId ?? t.withdrawId ?? t.source ?? t.structureId
+}
 
 export function isResourceCreep(creep: Creep): creep is ResourceCreep {
     return (
