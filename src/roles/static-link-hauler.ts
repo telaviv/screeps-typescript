@@ -31,7 +31,7 @@ interface StaticLinkHaulerMemory extends CreepMemory {
     }
 }
 
-class StaticLinkHaulerCreep {
+export class StaticLinkHaulerCreep {
     readonly creep: StaticLinkHauler
 
     constructor(creep: StaticLinkHauler) {
@@ -60,10 +60,13 @@ class StaticLinkHaulerCreep {
             return
         }
 
+        // The spawn does the renewing, so the hauler still moves energy on the same tick
+        const spawn = this.getRenewingSpawn()
+        if (spawn) {
+            this.autoRenew(spawn)
+        }
         if (hasNoEnergy(this.creep)) {
             return this.getEnergy()
-        } else if (this.canAutoRenew()) {
-            return this.autoRenew()
         }
         return this.transferEnergy()
     }
@@ -85,7 +88,7 @@ class StaticLinkHaulerCreep {
         }
     }
 
-    getEnergy() {
+    getEnergy(): void {
         const source = Game.getObjectById<StructureLink>(this.creep.memory.sourceId)
         if (!source) {
             Logger.warning(
@@ -127,24 +130,29 @@ class StaticLinkHaulerCreep {
         }
     }
 
-    canAutoRenew(): boolean {
+    /**
+     * The idle spawn next to the hauler, if the hauler is full size, has lived long enough for a
+     * renew to add its full ticks, and the room has the energy. Renewing takes the room's
+     * energy, not the hauler's, so it does not wait for the hauler to carry any.
+     */
+    getRenewingSpawn(): StructureSpawn | null {
         const { cost, ticks } = getRenewInformation(this.creep)
-        const spawns = getSpawns(this.creep.room)
+        if (
+            this.creep.body.length !== 10 ||
+            CREEP_LIFE_TIME - (this.creep.ticksToLive ?? 0) <= ticks ||
+            this.creep.room.energyAvailable < cost
+        ) {
+            return null
+        }
         return (
-            this.creep.body.length === 10 &&
-            spawns.length > 0 &&
-            spawns[0].spawning === null &&
-            cost <= this.energy &&
-            CREEP_LIFE_TIME - (this.creep.ticksToLive ?? 0) > ticks
+            getSpawns(this.creep.room).find(
+                (spawn) => spawn.spawning === null && this.creep.pos.isNearTo(spawn),
+            ) ?? null
         )
     }
 
-    autoRenew(): void {
-        const spawns = getSpawns(this.creep.room)
-        if (spawns.length === 0) {
-            return
-        }
-        const err = spawns[0].renewCreep(this.creep)
+    autoRenew(spawn: StructureSpawn): void {
+        const err = spawn.renewCreep(this.creep)
         if (err !== OK) {
             Logger.info('static-link-hauler:auto-renew', this.creep.name, err)
         }
