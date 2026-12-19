@@ -16,6 +16,7 @@ describe('RemoteHaulerCreep.getTarget', () => {
     const hauler = (name: string, target: string | null = null, free = 300) =>
         ({
             name,
+            pos: { x: 10, y: 10, roomName: 'W2N1' },
             store: { getFreeCapacity: () => free },
             memory: {
                 role: 'remote-hauler',
@@ -63,5 +64,48 @@ describe('RemoteHaulerCreep.getTarget', () => {
         other.memory.remote = 'W3N1'
         ;(global as any).Game.creeps = { b: other, c: { ...other, name: 'c' } }
         expect(pick(hauler('a'))).to.equal('big')
+    })
+
+    describe('when stuck on the way', () => {
+        const stuckFor = (creep: any, ticks: number) => {
+            const remoteHauler = new RemoteHaulerCreep(creep)
+            let gaveUp = false
+            for (let tick = 0; tick <= ticks; tick++) {
+                gaveUp = remoteHauler.giveUpIfStuck()
+            }
+            return gaveUp
+        }
+
+        beforeEach(() => {
+            ;(global as any).Game.creeps = {}
+            ;(global as any).Game.time = 1000
+        })
+
+        it('keeps going for its source while it can still move', () => {
+            const creep = hauler('a', 'big')
+            expect(stuckFor(creep, 49)).to.equal(false)
+            expect(creep.memory.target).to.equal('big')
+        })
+
+        it('goes for another source after 50 ticks without moving', () => {
+            const creep = hauler('a', 'big')
+            expect(stuckFor(creep, 50)).to.equal(true)
+            expect(creep.memory.target).to.equal('small')
+        })
+
+        it('counts again from zero once it moves', () => {
+            const creep = hauler('a', 'big')
+            stuckFor(creep, 40)
+            creep.pos = { x: 11, y: 10, roomName: 'W2N1' }
+            expect(stuckFor(creep, 40)).to.equal(false)
+            expect(creep.memory.target).to.equal('big')
+        })
+
+        it('goes back to the same source when there is no other', () => {
+            const creep = hauler('a', 'big')
+            creep.memory.pickupTracker = { big: false, small: true }
+            stuckFor(creep, 50)
+            expect(creep.memory.target).to.equal('big')
+        })
     })
 })

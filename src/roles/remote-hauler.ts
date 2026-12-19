@@ -35,6 +35,7 @@ import {
 import { getRenewInformation } from 'utils/creep'
 import { profile, wrap } from 'utils/profiling'
 import { sortBy } from 'lodash'
+import { GIVE_UP_STUCK_TICKS, avoidTarget, isAvoided } from 'utils/deadlock'
 
 declare global {
     interface Memory {
@@ -57,6 +58,10 @@ export interface RemoteHaulerMemory extends ResourceCreepMemory {
     pickupTracker: Record<Id<Source>, boolean>
     autoRenew: boolean
     creationCapacity: number
+    /** Where the hauler stood last tick on its way to its target, to tell when it is stuck */
+    stuckPos?: string
+    /** Ticks in a row the hauler has stood at stuckPos on its way to its target */
+    stuckTicks?: number
 }
 
 function isRemoteHaulerMemory(
@@ -212,7 +217,7 @@ export class RemoteHaulerCreep {
             this.getTarget()
         } else if (this.canPickup()) {
             this.pickup()
-        } else {
+        } else if (!this.giveUpIfStuck()) {
             this.moveToTarget()
         }
 
@@ -271,8 +276,36 @@ export class RemoteHaulerCreep {
         return this.creep.pos.isNearTo(pos)
     }
 
+    /**
+     * Gives up on the target after GIVE_UP_STUCK_TICKS without moving towards it, as when another
+     * creep stands in the only way to it, and goes for another source instead. Haulers keep their
+     * own count: following a mine path does not update the one other creeps use.
+     * Returns true if the hauler gave up.
+     */
+    giveUpIfStuck(): boolean {
+        const pos = `${this.creep.pos.x},${this.creep.pos.y},${this.creep.pos.roomName}`
+        if (this.memory.stuckPos !== pos) {
+            this.memory.stuckPos = pos
+            this.memory.stuckTicks = 0
+            return false
+        }
+        this.memory.stuckTicks = (this.memory.stuckTicks ?? 0) + 1
+        if (this.memory.stuckTicks < GIVE_UP_STUCK_TICKS || !this.target) {
+            return false
+        }
+        Logger.warning('remote-hauler:stuck:give-up', this.creep.name, this.target)
+        avoidTarget(this.creep, this.target)
+        this.memory.stuckTicks = 0
+        this.memory.target = null
+        this.getTarget()
+        return true
+    }
+
     getTarget(): void {
-        const targets = Object.entries(this.memory.pickupTracker).filter(([, picked]) => !picked)
+        const unpicked = Object.entries(this.memory.pickupTracker).filter(([, picked]) => !picked)
+        // A source the hauler gave up on is only gone back to when there is no other
+        const others = unpicked.filter(([id]) => !isAvoided(this.creep, id))
+        const targets = others.length > 0 ? others : unpicked
         if (targets.length === 0) {
             this.memory.target = null
             return
