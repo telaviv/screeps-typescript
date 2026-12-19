@@ -1,7 +1,12 @@
 import { expect } from 'chai'
 import { SinonStub, restore, stub } from 'sinon'
 import * as cartographer from 'screeps-cartographer'
-import { MAX_SEARCH_ROOMS, NO_PATH_RETRY_TICKS, moveToRoom } from '../../../src/utils/travel'
+import {
+    MAX_SEARCH_ROOMS,
+    NO_PATH_RETRY_TICKS,
+    PATH_ALERT_INTERVAL,
+    moveToRoom,
+} from '../../../src/utils/travel'
 
 type RouteCallback = (fromRoom: string, toRoom: string) => number | undefined
 
@@ -27,7 +32,11 @@ describe('moveToRoom and source keeper rooms', () => {
             cpu: { limit: 100, getUsed: () => 0 },
             rooms: { W57S37: { name: 'W57S37', controller: { my: true } } },
             creeps: {},
-            map: { getRoomStatus: () => ({ status: 'normal' }) },
+            map: {
+                getRoomStatus: () => ({ status: 'normal' }),
+                findRoute: () => ERR_NO_PATH,
+            },
+            notify: stub(),
         }
         ;(global as any).Memory = { rooms: {}, creeps: {} }
         originalRoomPosition = (global as any).RoomPosition
@@ -92,6 +101,32 @@ describe('moveToRoom and source keeper rooms', () => {
             moveTo.returns(OK)
             expect(moveToRoom(creep, 'W54S37')).to.equal(OK)
             expect(moveTo.callCount).to.be.greaterThan(searches)
+        })
+
+        it('stays quiet when no room route exists either', () => {
+            moveTo.returns(ERR_NO_PATH)
+            moveToRoom(scout('W56S37'), 'W53S37')
+            expect((Game.notify as SinonStub).called).to.equal(false)
+        })
+
+        it('emails once a day when a room route exists but the search failed', () => {
+            moveTo.returns(ERR_NO_PATH)
+            Game.map.findRoute = (() => [
+                { exit: FIND_EXIT_LEFT, room: 'W55S37' },
+                { exit: FIND_EXIT_LEFT, room: 'W54S37' },
+            ]) as any
+            const notify = Game.notify as SinonStub
+            const creep = scout('W56S37')
+            moveToRoom(creep, 'W53S37')
+            expect(notify.callCount).to.equal(1)
+            expect(notify.firstCall.args[0]).to.contain('W56S37 > W55S37 > W54S37')
+            const firstAlert = Game.time
+            Game.time += NO_PATH_RETRY_TICKS
+            moveToRoom(creep, 'W53S37')
+            expect(notify.callCount).to.equal(1)
+            Game.time = firstAlert + PATH_ALERT_INTERVAL
+            moveToRoom(creep, 'W53S37')
+            expect(notify.callCount).to.equal(2)
         })
 
         it('forgets the failure once a path is found', () => {

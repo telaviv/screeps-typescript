@@ -194,6 +194,52 @@ function findMinePathForRooms(currentRoom: string, targetRoom: string): MinePath
     return null
 }
 
+declare global {
+    interface Memory {
+        /** Last tick a failed search between two rooms was emailed, by "from>to" */
+        pathAlerts?: Record<string, number>
+    }
+}
+
+/** Ticks between emails about the same pair of rooms: about a day */
+export const PATH_ALERT_INTERVAL = 20000
+
+/**
+ * Raises an alarm when a search fails although a room route exists. A failure with no room route
+ * is ordinary: the target is walled off or only reachable through unsafe rooms. With a route, the
+ * search itself gave up, which is a bug to fix rather than a result to live with.
+ */
+export function reportFailedSearch(
+    creep: Creep,
+    roomName: string,
+    roomCost: (fromRoom: string, toRoom: string) => number | undefined,
+): void {
+    const route = Game.map.findRoute(creep.room.name, roomName, {
+        // findRoute passes the room entered first; the bot's callbacks take the room left first
+        routeCallback: (toRoom, fromRoom) => roomCost(fromRoom, toRoom) ?? 1,
+    })
+    if (route === ERR_NO_PATH) {
+        return
+    }
+    const rooms = [creep.room.name, ...route.map((step) => step.room)].join(' > ')
+    Logger.error('travel:search-failed-with-route', creep.name, creep.pos, roomName, rooms)
+    const key = `${creep.room.name}>${roomName}`
+    const alerts = Memory.pathAlerts ?? {}
+    for (const [pair, time] of Object.entries(alerts)) {
+        if (Game.time - time >= PATH_ALERT_INTERVAL) {
+            delete alerts[pair]
+        }
+    }
+    if (alerts[key] === undefined) {
+        Game.notify(
+            `Path search failed although a room route exists: ${creep.name} at ${creep.pos} ` +
+                `to ${roomName}, route ${rooms}`,
+        )
+        alerts[key] = Game.time
+    }
+    Memory.pathAlerts = alerts
+}
+
 /** Ticks a creep waits after finding no path to a room before it searches again */
 export const NO_PATH_RETRY_TICKS = 20
 
@@ -269,6 +315,12 @@ export const moveToRoom = wrap(
         }
         if (err === ERR_NO_PATH) {
             Logger.error('moveToCartographer:no-path', creep.name, creep.room.name, roomName)
+            reportFailedSearch(
+                creep,
+                roomName,
+                cartographerOpts.routeCallback ??
+                    moveToRoomRouteCallback(roomName, creep.room.name, true),
+            )
             // eslint-disable-next-line no-underscore-dangle
             creep.memory._noPath = { room: roomName, until: Game.time + NO_PATH_RETRY_TICKS }
         } else if (noPath) {
