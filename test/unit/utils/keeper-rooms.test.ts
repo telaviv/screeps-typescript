@@ -1,16 +1,11 @@
 import { expect } from 'chai'
 import { SinonStub, restore, stub } from 'sinon'
 import * as cartographer from 'screeps-cartographer'
-import {
-    MAX_SEARCH_ROOMS,
-    NO_PATH_RETRY_TICKS,
-    PATH_ALERT_INTERVAL,
-    moveToRoom,
-} from '../../../src/utils/travel'
+import { NO_PATH_RETRY_TICKS, PATH_ALERT_INTERVAL, moveToRoom } from '../../../src/utils/travel'
 
 type RouteCallback = (fromRoom: string, toRoom: string) => number | undefined
 
-describe('moveToRoom and source keeper rooms', () => {
+describe('moveToRoom routes', () => {
     let moveTo: SinonStub
     let originalRoomPosition: unknown
 
@@ -34,7 +29,17 @@ describe('moveToRoom and source keeper rooms', () => {
             creeps: {},
             map: {
                 getRoomStatus: () => ({ status: 'normal' }),
-                findRoute: () => ERR_NO_PATH,
+                // A room route made of the rooms these tests use, minus any the rules rule out
+                findRoute: (
+                    from: string,
+                    _to: string,
+                    opts: { routeCallback: (room: string, fromRoom: string) => number },
+                ) =>
+                    ['W56S37', 'W55S36', 'W55S37', 'W54S37', 'W53S37']
+                        .filter(
+                            (room) => room !== from && opts.routeCallback(room, from) !== Infinity,
+                        )
+                        .map((room) => ({ exit: FIND_EXIT_LEFT, room })),
             },
             notify: stub(),
         }
@@ -51,28 +56,26 @@ describe('moveToRoom and source keeper rooms', () => {
         ;(global as any).RoomPosition = originalRoomPosition
     })
 
-    it('keeps the route out of keeper rooms, including corners next to the start', () => {
+    it('lets the route go through keeper rooms', () => {
+        moveToRoom(scout('W56S37'), 'W53S37')
+        // W55S36 is a source keeper room
+        expect(routeCallback(0)('W56S37', 'W55S36')).to.equal(undefined)
+        expect(routeCallback(0)('W55S36', 'W56S37')).to.equal(undefined)
+    })
+
+    it('searches once', () => {
+        moveTo.returns(ERR_NO_PATH)
+        moveToRoom(scout('W56S37'), 'W53S37')
+        expect(moveTo.callCount).to.equal(1)
+    })
+
+    it('keeps the search to the rooms of the room route', () => {
         moveToRoom(scout('W56S37'), 'W53S37')
         const callback = routeCallback(0)
-        // W55S36 is a source keeper room; cartographer asks about a corner room first
-        expect(callback('W55S36', 'W56S37')).to.equal(Infinity)
-        expect(callback('W56S37', 'W55S36')).to.equal(Infinity)
-        expect(callback('W56S37', 'W55S37')).to.equal(undefined)
         expect(callback('W55S37', 'W54S37')).to.equal(undefined)
-    })
-
-    it('goes through keeper rooms when there is no other way', () => {
-        moveTo.onFirstCall().returns(ERR_NO_PATH)
-        expect(moveToRoom(scout('W56S37'), 'W53S37')).to.equal(OK)
-        expect(moveTo.callCount).to.equal(2)
-        expect(routeCallback(1)('W55S36', 'W56S37')).to.equal(undefined)
-    })
-
-    it('keeps the search to the route and a few rooms around it', () => {
-        moveToRoom(scout('W57S37'), 'W53S38')
-        expect((moveTo.getCall(0).args[2] as { maxRooms: number }).maxRooms).to.equal(
-            MAX_SEARCH_ROOMS,
-        )
+        // W57S36 is next to the start but not on the route
+        expect(callback('W56S37', 'W57S36')).to.equal(Infinity)
+        expect(callback('W57S36', 'W56S37')).to.equal(Infinity)
     })
 
     it('can still travel to a keeper room', () => {
@@ -105,6 +108,7 @@ describe('moveToRoom and source keeper rooms', () => {
 
         it('stays quiet when no room route exists either', () => {
             moveTo.returns(ERR_NO_PATH)
+            Game.map.findRoute = (() => ERR_NO_PATH) as any
             moveToRoom(scout('W56S37'), 'W53S37')
             expect((Game.notify as SinonStub).called).to.equal(false)
         })

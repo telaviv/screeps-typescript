@@ -53,20 +53,12 @@ function formatTargetForLog(target: MoveToTarget): string {
     return JSON.stringify({ pos: m.pos, range: (m as { range?: number }).range })
 }
 
-/**
- * Most rooms a search may cover. Cartographer pads the room route with neighboring rooms up to
- * this many, and by default allows 64: a search then spends its whole limit in rooms off the route
- * and finds no path even between rooms 7 apart. 16 is PathFinder's own default.
- */
-export const MAX_SEARCH_ROOMS = 16
-
 export const moveToCartographer = wrap(
     (
         creep: Creep,
         target: MoveToTarget,
-        moveOpts: MoveOpts = {},
+        opts: MoveOpts = {},
     ): ReturnType<typeof moveToCartographerUnwrapped> => {
-        const opts: MoveOpts = { maxRooms: MAX_SEARCH_ROOMS, ...moveOpts }
         if (Memory.cartographerDebugEnabled) {
             const start = Game.cpu.getUsed()
             const result = moveToCartographerUnwrapped(creep, target, opts)
@@ -100,6 +92,35 @@ function hasRoomPosition(target: MoveToTarget): target is _HasRoomPosition {
     return (target as _HasRoomPosition).pos !== undefined
 }
 
+/**
+ * Tiles this close to a keeper room's sources and mineral are within a keeper's reach: a keeper
+ * stands next to its source, and its ranged attack reaches 3 tiles. Cartographer blocks 5, which
+ * closes the way through some keeper rooms, such as W54S36.
+ */
+export const KEEPER_AVOID_RANGE = 4
+
+/**
+ * Blocks the tiles around a keeper room's sources and mineral, where its keepers stay, using the
+ * positions scouting recorded. A creep can then cross the room without passing a keeper.
+ */
+export function avoidKeeperAreas(roomName: string, matrix: CostMatrix): CostMatrix {
+    const scout = Memory.rooms[roomName]?.scout
+    const keeperSpots = [
+        ...Object.values(scout?.sourcePositions ?? {}),
+        ...(scout?.mineralPosition ? [scout.mineralPosition] : []),
+    ]
+    for (const spot of keeperSpots) {
+        for (let x = spot.x - KEEPER_AVOID_RANGE; x <= spot.x + KEEPER_AVOID_RANGE; x++) {
+            for (let y = spot.y - KEEPER_AVOID_RANGE; y <= spot.y + KEEPER_AVOID_RANGE; y++) {
+                if (x >= 0 && x <= 49 && y >= 0 && y <= 49) {
+                    matrix.set(x, y, 255)
+                }
+            }
+        }
+    }
+    return matrix
+}
+
 function roomCallback(roomName: string, forceSafe?: true): CostMatrix | boolean {
     if (!forceSafe && !safeRoomCallback(roomName)) {
         return false
@@ -107,44 +128,28 @@ function roomCallback(roomName: string, forceSafe?: true): CostMatrix | boolean 
     if (!Memory.rooms[roomName]) {
         return true
     }
-    return MatrixCacheManager.getTravelMatrix(roomName)
+    const matrix = MatrixCacheManager.getTravelMatrix(roomName)
+    if (getRoomType(roomName) === RoomType.SOURCE_KEEPER) {
+        // The cached matrix is shared, so mark a copy
+        return avoidKeeperAreas(roomName, matrix.clone())
+    }
+    return matrix
 }
 
 /**
- * Route cost of a room. Source keeper rooms are left out unless allowed: keepers kill small
- * creeps, and a route that only passes nearby can still cut across a keeper room's corner.
- * Callers retry with them allowed when there is no other way.
+ * Route cost of a room: unsafe rooms are left out. Source keeper rooms are allowed, since the
+ * travel matrix keeps creeps away from their keepers, and the direct way is usually shorter.
  */
-function routeCallback(
-    fromRoom: string,
-    toRoom: string,
-    allowKeeperRooms = false,
-): number | undefined {
+function routeCallback(fromRoom: string, toRoom: string): number | undefined {
     if (!safeRoomCallback(toRoom)) {
-        return Infinity
-    }
-    if (!allowKeeperRooms && touchesKeeperRoom(fromRoom, toRoom)) {
         return Infinity
     }
     return undefined
 }
 
-/**
- * Whether a step of a route enters or leaves a source keeper room, other than the given rooms.
- * Cartographer passes a corner room it wants to add as the first argument, so both are checked.
- */
-function touchesKeeperRoom(fromRoom: string, toRoom: string, except: string[] = []): boolean {
-    return [fromRoom, toRoom].some(
-        (room) => !except.includes(room) && getRoomType(room) === RoomType.SOURCE_KEEPER,
-    )
-}
-
 const moveToRoomRouteCallback =
-    (room: string, currentRoom: string, allowKeeperRooms = false) =>
+    (room: string, currentRoom: string) =>
     (fromRoom: string, toRoom: string): number | undefined => {
-        if (!allowKeeperRooms && touchesKeeperRoom(fromRoom, toRoom, [room, currentRoom])) {
-            return Infinity
-        }
         if (
             toRoom === room ||
             fromRoom === room ||
@@ -153,7 +158,7 @@ const moveToRoomRouteCallback =
         ) {
             return undefined
         }
-        return routeCallback(fromRoom, toRoom, true)
+        return routeCallback(fromRoom, toRoom)
     }
 
 const moveToRoomRoomCallback =
@@ -204,24 +209,56 @@ declare global {
 /** Ticks between emails about the same pair of rooms: about a day */
 export const PATH_ALERT_INTERVAL = 20000
 
-/**
- * Raises an alarm when a search fails although a room route exists. A failure with no room route
- * is ordinary: the target is walled off or only reachable through unsafe rooms. With a route, the
- * search itself gave up, which is a bug to fix rather than a result to live with.
- */
-export function reportFailedSearch(
-    creep: Creep,
-    roomName: string,
-    roomCost: (fromRoom: string, toRoom: string) => number | undefined,
-): void {
-    const route = Game.map.findRoute(creep.room.name, roomName, {
+type RoomCost = (fromRoom: string, toRoom: string) => number | undefined
+
+/** The rooms of a room route under the given room rules, start included, or null if none */
+function findRoomRoute(fromRoom: string, toRoom: string, roomCost: RoomCost): string[] | null {
+    const route = Game.map.findRoute(fromRoom, toRoom, {
         // findRoute passes the room entered first; the bot's callbacks take the room left first
-        routeCallback: (toRoom, fromRoom) => roomCost(fromRoom, toRoom) ?? 1,
+        routeCallback: (enteredRoom, leftRoom) => roomCost(leftRoom, enteredRoom) ?? 1,
     })
     if (route === ERR_NO_PATH) {
-        return
+        return null
     }
-    const rooms = [creep.room.name, ...route.map((step) => step.room)].join(' > ')
+    return [fromRoom, ...route.map((step) => step.room)]
+}
+
+/**
+ * Keeps a search to the rooms of one room route. Otherwise Cartographer pads its route with
+ * neighboring rooms, up to 64: the search then spends its whole limit in rooms off the route, and
+ * a lower limit leaves PathFinder too few rooms for a long route. The route is only found when
+ * Cartographer plans a path, so a creep following a stored path pays nothing for it.
+ */
+function searchAlongRoute(
+    fromRoom: string,
+    toRoom: string,
+    roomCost: RoomCost,
+): { routeCallback: RoomCost; route: () => string[] | null } {
+    let rooms: Set<string> | null | undefined
+    const route = (): string[] | null => {
+        if (rooms === undefined) {
+            const found = findRoomRoute(fromRoom, toRoom, roomCost)
+            rooms = found && new Set(found)
+        }
+        return rooms && [...rooms]
+    }
+    const onRoute = (first: string, second: string): number | undefined => {
+        route()
+        if (!rooms || !rooms.has(first) || !rooms.has(second)) {
+            return Infinity
+        }
+        return roomCost(first, second)
+    }
+    return { routeCallback: onRoute, route }
+}
+
+/**
+ * Raises an alarm when a search fails although its room route exists. A failure with no room
+ * route is ordinary: the target is walled off or only reachable through unsafe rooms. With a
+ * route, the search itself gave up, which is a bug to fix rather than a result to live with.
+ */
+export function reportFailedSearch(creep: Creep, roomName: string, route: string[]): void {
+    const rooms = route.join(' > ')
     Logger.error('travel:search-failed-with-route', creep.name, creep.pos, roomName, rooms)
     const key = `${creep.room.name}>${roomName}`
     const alerts = Memory.pathAlerts ?? {}
@@ -302,25 +339,22 @@ export const moveToRoom = wrap(
 
         const moveToCartographerStartCPU = Game.cpu.getUsed()
         const target = { pos: new RoomPosition(25, 25, roomName), range: MAX_ROOM_RANGE }
-        const moveAround = (allowKeeperRooms: boolean) =>
-            moveToCartographer(creep, target, {
-                roomCallback: moveToRoomRoomCallback(roomName, creep.room.name),
-                routeCallback: moveToRoomRouteCallback(roomName, creep.room.name, allowKeeperRooms),
-                ...cartographerOpts,
-            })
-        let err = moveAround(false)
-        if (err === ERR_NO_PATH && !cartographerOpts.routeCallback) {
-            // The only way may lead through a source keeper room
-            err = moveAround(true)
+        const search = searchAlongRoute(
+            creep.room.name,
+            roomName,
+            cartographerOpts.routeCallback ?? moveToRoomRouteCallback(roomName, creep.room.name),
+        )
+        const err = moveToCartographer(creep, target, {
+            roomCallback: moveToRoomRoomCallback(roomName, creep.room.name),
+            ...cartographerOpts,
+            routeCallback: search.routeCallback,
+        })
+        const route = err === ERR_NO_PATH ? search.route() : null
+        if (route) {
+            reportFailedSearch(creep, roomName, route)
         }
         if (err === ERR_NO_PATH) {
             Logger.error('moveToCartographer:no-path', creep.name, creep.room.name, roomName)
-            reportFailedSearch(
-                creep,
-                roomName,
-                cartographerOpts.routeCallback ??
-                    moveToRoomRouteCallback(roomName, creep.room.name, true),
-            )
             // eslint-disable-next-line no-underscore-dangle
             creep.memory._noPath = { room: roomName, until: Game.time + NO_PATH_RETRY_TICKS }
         } else if (noPath) {
@@ -551,9 +585,7 @@ export const moveTo = (
                 swampCost: 5,
                 maxOps: 2000,
                 roomCallback,
-                // The only way may lead through a source keeper room
-                routeCallback: (fromRoom: string, toRoom: string) =>
-                    routeCallback(fromRoom, toRoom, true),
+                routeCallback,
                 ...opts,
             })
             // Logger.error(`moveTo: ${Game.cpu.getUsed() - startCPU}`, creep.name, target, err)
