@@ -48,16 +48,6 @@ function isRoomUnsafe(roomName: string): boolean {
         return true
     }
 
-    /**
-     * Let's try to trust Traveler
-     * 
-    const exitType = getRoomType(roomName)
-    if ([RoomType.CENTER, RoomType.SOURCE_KEEPER].includes(exitType)) {
-        Logger.debug(`isRoomUnsafe(${roomName}): CENTER/SK room`)
-        return true
-    }
-    **/
-
     const status = currentStatusSearchSpace()
     const roomStatus = Game.map.getRoomStatus(roomName).status
 
