@@ -191,7 +191,8 @@ export class MasonCreep {
             const err = this.creep.build(targets[0])
             if (err === ERR_NOT_IN_RANGE) {
                 const nerr = moveToParkingSpot(this.creep, { pos: targets[0].pos, range: 3 })
-                if (nerr !== OK) {
+                // A tired mason moves next tick
+                if (nerr !== OK && nerr !== ERR_TIRED) {
                     Logger.warning('mason:build:moveTo:failure', nerr, this.creep.name)
                 }
             } else if (err !== OK) {
