@@ -582,6 +582,13 @@ function setMineConstructionFeaturesV3(
  * @param existingMovement - Optional existing movement to check against (to avoid duplicate warnings)
  * @returns Movement instructions for misplaced structures
  */
+/** Whether any structure is planned on a tile */
+function isPlannedAt(features: ConstructionFeatures, pos: Position): boolean {
+    return Object.values(features).some((positions) =>
+        positions?.some(({ x, y }) => x === pos.x && y === pos.y),
+    )
+}
+
 export function calculateBuildingDiff(
     room: Room,
     features: ConstructionFeatures,
@@ -604,6 +611,15 @@ export function calculateBuildingDiff(
             ({ x, y }) => x === builtStructure.pos.x && y === builtStructure.pos.y,
         )
         if (match) {
+            continue
+        }
+        // A room we do not own can only dismantle walls, which is slow: tear down only the walls
+        // where something is planned. Mine roads go around the big ones.
+        if (
+            builtStructure.structureType === STRUCTURE_WALL &&
+            !room.controller?.my &&
+            !isPlannedAt(features, builtStructure.pos)
+        ) {
             continue
         }
         // if there's a container temporarily replacing a storage, don't worry about it

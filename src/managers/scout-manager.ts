@@ -15,6 +15,7 @@ import {
 } from 'utils/room'
 import { mprofile, profile } from 'utils/profiling'
 import { Position } from 'types'
+import { findBigWalls } from 'utils/big-walls'
 import { RoomManager } from './room-manager'
 import { SubscriptionEvent } from 'pub-sub/constants'
 import { assignMines } from './mine-manager'
@@ -111,6 +112,11 @@ export interface ScoutMemory {
     respawnRoomUntil?: number
     /** Array of blocked exit directions ("1", "3", "5", "7") */
     respawnBlocks?: string[]
+    /**
+     * Constructed walls with more than MAX_DISMANTLE_WALL_HITS, as y * 50 + x to keep Memory
+     * small, if there are any
+     */
+    bigWalls?: number[]
 }
 
 declare global {
@@ -724,6 +730,8 @@ class ScoutManager {
             scoutMemory.sourcePositions[source.id] = { x: source.pos.x, y: source.pos.y }
         }
         scoutMemory.wallTerrain = getWallTerrainCount(room)
+        const bigWalls = findBigWalls(room)
+        scoutMemory.bigWalls = bigWalls.length > 0 ? bigWalls : undefined
         if (controller) {
             scoutMemory.controllerPosition = { x: controller.pos.x, y: controller.pos.y }
             scoutMemory.controllerBlocked = !ScoutManager.hasAccessibleControllerNeighbors(

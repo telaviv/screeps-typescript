@@ -13,6 +13,7 @@ import {
 import { FlatRoomPosition, Position } from '../types'
 import { Mine } from '../managers/mine-manager'
 import * as Logger from '../utils/logger'
+import { getBigWallKeys } from '../utils/big-walls'
 
 /**
  * Result of calculating roads from base to a remote mine
@@ -70,7 +71,8 @@ function findNearestSourceId(
 /**
  * Builds the multi-room cost callback for pathfinding from base to mine.
  * Prefers bunker road tiles, blocks all other bunker structures, the base's stationary points
- * (where harvesters and link haulers stand all their lives), and source tiles.
+ * (where harvesters and link haulers stand all their lives), source tiles, and the mine's big
+ * walls (too slow to dismantle). Walls in the base are not avoided: a base can destroy them.
  */
 function buildMineRoadCostCallback(
     baseRoomName: string,
@@ -105,6 +107,9 @@ function buildMineRoadCostCallback(
     const sourceObstacles = new Set<string>(
         sourcePositions.map((pos) => `${mineName}:${pos.x},${pos.y}`),
     )
+    for (const key of getBigWallKeys(mineName)) {
+        sourceObstacles.add(`${mineName}:${key}`)
+    }
 
     let getCost: MultiRoomCostCallback = createMultiRoomTerrainCost()
     getCost = withMultiRoomPreferredPaths(getCost, roadPositions, 1)
@@ -184,8 +189,9 @@ function calculateSourcePaths(
 
     // Remaining sources: route from entrance within mine room, share the base segment
     if (sourceEntries.length > 1) {
-        const mineTerrainCost: CostCallback = createTerrainCostCallback(
-            Game.map.getRoomTerrain(mineName),
+        const mineTerrainCost: CostCallback = withObstacles(
+            createTerrainCostCallback(Game.map.getRoomTerrain(mineName)),
+            getBigWallKeys(mineName),
         )
 
         // Track stationary (miner) positions computed so far — they must be treated as
@@ -261,7 +267,10 @@ function calculateSourceToSourcePath(
         mineRoadPreferred.set(`${pos.x},${pos.y}`, 1)
     }
 
-    const mineBaseCost: CostCallback = createTerrainCostCallback(Game.map.getRoomTerrain(mineName))
+    const mineBaseCost: CostCallback = withObstacles(
+        createTerrainCostCallback(Game.map.getRoomTerrain(mineName)),
+        getBigWallKeys(mineName),
+    )
     // findPath excludes the start node, so start from pickup1 and prepend it manually.
     // This guarantees s2sPath[0] === pickup1 and s2sPath[-1] === pickup2 exactly.
     const s2sRest = findPath(

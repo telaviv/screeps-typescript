@@ -173,6 +173,34 @@ describe('calculateMineRoads', () => {
 
         assert.equal(roadsOnTower.length, 0, 'Should not place mine roads on positions with towers')
     })
+    it('goes around big walls in the mine', () => {
+        // A line of big walls down x = 5 of the mine, with one gap at y = 40
+        const bigWalls: number[] = []
+        for (let y = 0; y < 50; y++) {
+            if (y !== 40) bigWalls.push(y * 50 + 5)
+        }
+        ;(global as any).Memory = {
+            rooms: {
+                E53S29: { scout: { sourcePositions: { aaa: { x: 10, y: 10 } }, bigWalls } },
+            },
+        }
+
+        const [result] = calculateMineRoads(
+            'E52S29',
+            { x: 25, y: 25 },
+            [{ name: 'E53S29' }],
+            new Map(),
+        )
+
+        const mineTiles = result.sourcePaths.aaa.filter((p) => p.roomName === 'E53S29')
+        const onWalls = mineTiles.filter((p) => bigWalls.includes(p.y * 50 + p.x))
+        assert.deepEqual(onWalls, [], 'Mine road should not cross a big wall')
+        assert.isTrue(
+            mineTiles.some((p) => p.x === 5 && p.y === 40),
+            'Mine road should go through the gap',
+        )
+    })
+
     it('does not run mine roads through spots where base creeps stand for good', () => {
         // A road straight east from storage, as a road to a source would be, with a harvester's
         // spot on it
