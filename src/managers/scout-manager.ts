@@ -56,6 +56,12 @@ export const EXPIRATION_TTL = !Game.cpu.generatePixel
     ? (60 * 60 * 48) / 0.2
     : (60 * 60 * 48) / TIME_PER_TICK
 
+/**
+ * Ticks between records of a visible room's scout data. The data barely changes, and safe mode
+ * is stored as ticks left at the time of the record, so it stays right in between.
+ */
+export const SCOUT_RECORD_INTERVAL = 50
+
 /** Subscriber ID for the construction feature cache */
 const FEATURE_CACHE_SUBSCRIPTION_ID = 'scout-manager-feature-cache'
 
@@ -394,7 +400,12 @@ class ScoutManager {
     run(): void {
         this.clearExpiredScoutData()
         for (const room of Object.values(Game.rooms)) {
-            this.recordScoutData(room)
+            if (Memory.pathBlockedRooms?.[room.name]) {
+                delete Memory.pathBlockedRooms[room.name]
+            }
+            if (this.needsScoutRecord(room)) {
+                this.recordScoutData(room)
+            }
         }
 
         // Auto-assign mines when first base has all distance-1 rooms scouted
@@ -649,6 +660,16 @@ class ScoutManager {
         return false
     }
 
+    /** Whether a visible room's scout data is missing, out of date, or SCOUT_RECORD_INTERVAL old */
+    private needsScoutRecord(room: Room): boolean {
+        const scout = room.memory.scout
+        return (
+            !scout?.updatedAt ||
+            this.gameTime - scout.updatedAt >= SCOUT_RECORD_INTERVAL ||
+            !semverGte(scout.version, SCOUT_VERSION)
+        )
+    }
+
     /**
      * Records scout data for a visible room.
      * @param room - The room to record data for
@@ -704,10 +725,6 @@ class ScoutManager {
             // Clear respawn data if room is no longer a respawn room
             scoutMemory.respawnRoomUntil = undefined
             scoutMemory.respawnBlocks = undefined
-        }
-
-        if (Memory.pathBlockedRooms?.[room.name]) {
-            delete Memory.pathBlockedRooms[room.name]
         }
 
         room.memory.scout = scoutMemory

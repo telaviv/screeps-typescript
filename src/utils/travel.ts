@@ -289,15 +289,19 @@ export const moveToRoom = wrap(
 )
 
 /**
- * Returns true when currentRoom and targetRoom are a base/mine pair with matching
- * entrance/exit positions and all roads built in both rooms.
+ * The base and mine when currentRoom and targetRoom are a base and one of its mines, with the
+ * base's exit and the mine's entrance planned, so creeps can follow the planned mine paths
+ * between them, whether or not the roads are built yet. Otherwise null.
  */
-export function isMineTravel(currentRoom: string, targetRoom: string): boolean {
+export function getMinePair(
+    currentRoom: string,
+    targetRoom: string,
+): { baseRoom: string; mineRoom: string } | null {
     const currentFeatures = getConstructionFeaturesV3(currentRoom)
     const targetFeatures = getConstructionFeaturesV3(targetRoom)
 
     if (!currentFeatures || !targetFeatures) {
-        return false
+        return null
     }
 
     let baseRoom: string
@@ -310,7 +314,7 @@ export function isMineTravel(currentRoom: string, targetRoom: string): boolean {
         baseRoom = targetRoom
         mineRoom = currentRoom
     } else {
-        return false
+        return null
     }
 
     const baseFeatures = getConstructionFeaturesV3(baseRoom)
@@ -322,11 +326,11 @@ export function isMineTravel(currentRoom: string, targetRoom: string): boolean {
         !mineFeatures ||
         mineFeatures.type !== 'mine'
     ) {
-        return false
+        return null
     }
 
     if (!baseFeatures.miner[mineRoom]?.exitPosition) {
-        return false
+        return null
     }
 
     if (
@@ -334,11 +338,30 @@ export function isMineTravel(currentRoom: string, targetRoom: string): boolean {
         mineFeatures.minee.miner !== baseRoom ||
         !mineFeatures.minee.entrancePosition
     ) {
+        return null
+    }
+
+    return { baseRoom, mineRoom }
+}
+
+/** Whether currentRoom and targetRoom are a base and one of its mines: see getMinePair */
+export function isMinePair(currentRoom: string, targetRoom: string): boolean {
+    return getMinePair(currentRoom, targetRoom) !== null
+}
+
+/**
+ * Returns true when currentRoom and targetRoom are a base/mine pair with matching
+ * entrance/exit positions and all roads built in both rooms, so the road-only mine travel
+ * matrix can be used.
+ */
+export function isMineTravel(currentRoom: string, targetRoom: string): boolean {
+    const pair = getMinePair(currentRoom, targetRoom)
+    if (!pair) {
         return false
     }
 
-    const baseRoomObj = Game.rooms[baseRoom]
-    const mineRoomObj = Game.rooms[mineRoom]
+    const baseRoomObj = Game.rooms[pair.baseRoom]
+    const mineRoomObj = Game.rooms[pair.mineRoom]
 
     if (!baseRoomObj || !mineRoomObj) {
         return false

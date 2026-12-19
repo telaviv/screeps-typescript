@@ -14,16 +14,8 @@ const setGame = (time: number, rooms: Record<string, unknown> = {}) => {
 describe('memory pruning', () => {
     afterEach(() => restore())
 
-    describe('cached matrices', () => {
+    describe('cached matrices in Memory', () => {
         const entry = (time: number) => ({ matrix: '[]', time })
-
-        /** Runs clearCaches over enough ticks that every entry gets its age checked */
-        const clearOver = (from: number, ticks: number) => {
-            for (let t = from; t < from + ticks; t++) {
-                ;(global as any).Game.time = t
-                MatrixCacheManager.clearCaches()
-            }
-        }
 
         beforeEach(() => {
             setGame(100000)
@@ -31,33 +23,25 @@ describe('memory pruning', () => {
                 rooms: {
                     W1N1: {
                         matrixCache: {
-                            'default-terrain': entry(1),
+                            'default-terrain': entry(99999),
                             'road-preferred-terrain:no-edges': entry(1),
                             'base-defense-bounds': entry(1),
                         },
                     },
-                    W2N2: { matrixCache: { 'default-terrain': entry(99000) } },
+                    W2N2: { matrixCache: { 'default-terrain': entry(99999) } },
                 },
             }
+            MatrixCacheManager.clearCaches()
         })
 
-        it('evicts old matrices, default-terrain included', () => {
-            clearOver(100000, 1000)
-            const cache = Memory.rooms.W1N1.matrixCache as Record<string, unknown>
-            expect(cache['default-terrain']).to.equal(undefined)
-            expect(cache['road-preferred-terrain:no-edges']).to.equal(undefined)
+        it('removes every matrix but the base defense bounds, however new', () => {
+            expect(Object.keys(Memory.rooms.W1N1.matrixCache ?? {})).to.deep.equal([
+                'base-defense-bounds',
+            ])
         })
 
-        it('keeps base defense bounds however old they are', () => {
-            clearOver(100000, 1000)
-            const cache = Memory.rooms.W1N1.matrixCache as Record<string, unknown>
-            expect(cache['base-defense-bounds']).to.not.equal(undefined)
-        })
-
-        it('keeps matrices younger than the eviction time', () => {
-            clearOver(100000, 1000)
-            const cache = Memory.rooms.W2N2.matrixCache as Record<string, unknown>
-            expect(cache['default-terrain']).to.not.equal(undefined)
+        it('removes the cache from rooms left with no matrices', () => {
+            expect(Memory.rooms.W2N2.matrixCache).to.equal(undefined)
         })
     })
 

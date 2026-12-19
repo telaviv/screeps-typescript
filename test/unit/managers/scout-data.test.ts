@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { safeRoomCallback } from '../../../src/utils/world'
-import { ScoutManager } from '../../../src/managers/scout-manager'
+import { SCOUT_RECORD_INTERVAL, ScoutManager } from '../../../src/managers/scout-manager'
 
 const ROOM = 'W58S34'
 
@@ -57,5 +57,27 @@ describe('scout data for a room whose state changed', () => {
         room.controller.owner = { username: 'me' }
         record()
         expect(safeRoomCallback(ROOM)).to.equal(true)
+    })
+    describe('how often a visible room is recorded', () => {
+        const needs = () =>
+            (new ScoutManager({} as any, new Map(), {}, Game.time) as any).needsScoutRecord(room)
+
+        it('records a room with no scout data at once', () => {
+            expect(needs()).to.equal(true)
+        })
+
+        it('waits the record interval before recording a room again', () => {
+            record()
+            Game.time += SCOUT_RECORD_INTERVAL - 1
+            expect(needs()).to.equal(false)
+            Game.time += 1
+            expect(needs()).to.equal(true)
+        })
+
+        it('records again at once when the data is from an older version', () => {
+            record()
+            room.memory.scout.version = '0.0.1'
+            expect(needs()).to.equal(true)
+        })
     })
 })

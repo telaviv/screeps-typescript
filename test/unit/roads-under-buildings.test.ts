@@ -98,6 +98,7 @@ describe('roads under buildings', () => {
         })
         Game.rooms = { [ROOM]: room }
         global.Game = Game
+        MatrixCacheManager.clearCaches(true)
     })
 
     describe('cost matrices', () => {

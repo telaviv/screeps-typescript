@@ -9,7 +9,6 @@ import * as Logger from 'utils/logger'
 import { mprofile, profile, wrap } from 'utils/profiling'
 import { SubscriptionEvent } from 'pub-sub/constants'
 import { getObstacleKeys, getObstacles } from 'utils/room'
-import hash from 'utils/hash'
 import { subscribe } from 'pub-sub/pub-sub'
 
 /** Tags used to identify different cost matrix configurations */
@@ -29,11 +28,12 @@ const TAG_ORDER: MatrixTag[] = [
     'base-defense-bounds',
 ]
 const MATRIX_CACHE_ID = 'matrix-cache'
-const DEPRECATED_TAGS: MatrixTag[] = []
-/** Number of ticks before a cached matrix is eligible for eviction */
-const EVICTION_TIME = 2500
-/** Each cached matrix is checked for age on about one tick in this many */
+/** Ticks a cached matrix can go unused before it is evicted */
+export const EVICTION_TIME = 2500
+/** Ticks between checks for unused matrices */
 const EVICTION_CHECK_INTERVAL = 100
+/** The only matrix kept in Memory: it is defense state, not a cache */
+const BASE_DEFENSE_BOUNDS = 'base-defense-bounds'
 
 /** Cost values for different terrain types in pathfinding */
 interface TerrainCosts {
@@ -50,7 +50,7 @@ const ROAD_COST = 1
 /** Cost indicating an impassable tile */
 const WALL_COST = 255
 
-/** Cached cost matrices stored as serialized JSON strings with timestamps */
+/** Matrices kept in Memory, as serialized JSON strings. Only base defense bounds are kept there */
 interface MatrixCache {
     [key: string]: { matrix: string; time: number }
 }
@@ -89,6 +89,22 @@ function keyToTags(key: string): MatrixTag[] {
     return key.split(':') as MatrixTag[]
 }
 
+/** Whether a matrix includes things that move, such as creeps, so it is only good for one tick */
+function isPerTick(key: string): boolean {
+    return key === 'mine-travel' || keyToTags(key).includes('no-obstacles')
+}
+
+/** A matrix cached in the heap */
+interface HeapEntry {
+    matrix: CostMatrix
+    /** Tick it was built */
+    built: number
+    /** Last tick it was asked for */
+    used: number
+    /** This tick's copy, handed to callers so that changing it cannot change the cached matrix */
+    copy?: { time: number; matrix: CostMatrix }
+}
+
 /**
  * Splits tags into prefix array and last tag for incremental matrix building.
  * @param tags - Array of matrix tags
@@ -124,7 +140,14 @@ export function printMatrix(matrix: CostMatrix): void {
 export class MatrixCacheManager {
     private roomName: string
 
-    private static deserializedCache: Map<string, { time: number; matrix: CostMatrix }> = new Map()
+    /**
+     * Matrices cached in the heap, by room and key. They last until a global reset, which is far
+     * cheaper than keeping them in Memory: Memory is parsed and serialized every tick.
+     */
+    private static heap: Map<string, Map<string, HeapEntry>> = new Map()
+
+    /** Base defense bounds parsed from Memory this tick, by room */
+    private static boundsThisTick: Map<string, { time: number; matrix: CostMatrix }> = new Map()
 
     /**
      * @param roomName - Name of the room to manage matrices for
@@ -197,18 +220,13 @@ export class MatrixCacheManager {
     public static getMineTravelMatrix(roomName: string): CostMatrix {
         const manager = new MatrixCacheManager(roomName)
         const key = 'mine-travel'
-
-        if (!manager.matrixCache[key]) {
-            const matrix = manager.generateMineTravelMatrix()
-            manager.matrixCache[key] = {
-                matrix: JSON.stringify(matrix.serialize()),
-                time: Game.time,
-            }
+        const cached = manager.heapCache.get(key)
+        if (cached && cached.built === Game.time) {
+            return cached.matrix.clone()
         }
-
-        return PathFinder.CostMatrix.deserialize(
-            JSON.parse(manager.matrixCache[key].matrix) as number[],
-        )
+        const matrix = manager.generateMineTravelMatrix()
+        manager.heapCache.set(key, { matrix, built: Game.time, used: Game.time })
+        return matrix.clone()
     }
 
     /**
@@ -228,15 +246,17 @@ export class MatrixCacheManager {
      */
     @mprofile('MatrixCacheManager.getBaseDefenseBounds')
     public static getBaseDefenseBounds(roomName: string): CostMatrix | null {
-        const manager = new MatrixCacheManager(roomName)
-        const cache = manager.matrixCache // Access private property
-        const key = 'base-defense-bounds'
-
-        if (!cache[key]) {
+        const stored = Memory.rooms[roomName]?.matrixCache?.[BASE_DEFENSE_BOUNDS]
+        if (!stored) {
             return null
         }
-
-        return manager.getCostMatrix(['base-defense-bounds'])
+        const parsed = MatrixCacheManager.boundsThisTick.get(roomName)
+        if (parsed && parsed.time === Game.time) {
+            return parsed.matrix
+        }
+        const matrix = PathFinder.CostMatrix.deserialize(JSON.parse(stored.matrix) as number[])
+        MatrixCacheManager.boundsThisTick.set(roomName, { time: Game.time, matrix })
+        return matrix
     }
 
     /**
@@ -333,10 +353,11 @@ export class MatrixCacheManager {
 
         // Cache the matrix
         const manager = new MatrixCacheManager(roomName)
-        manager.matrixCache['base-defense-bounds'] = {
+        manager.matrixCache[BASE_DEFENSE_BOUNDS] = {
             matrix: JSON.stringify(matrix.serialize()),
             time: Game.time,
         }
+        MatrixCacheManager.boundsThisTick.delete(roomName)
 
         return matrix
     }
@@ -348,39 +369,69 @@ export class MatrixCacheManager {
     public static clearBaseDefenseBounds(roomName: string): void {
         const manager = new MatrixCacheManager(roomName)
         const cache = manager.matrixCache
-        delete cache['base-defense-bounds']
+        delete cache[BASE_DEFENSE_BOUNDS]
+        MatrixCacheManager.boundsThisTick.delete(roomName)
     }
 
     /**
-     * Clears cached matrices that are rebuilt every tick, deprecated, or older than EVICTION_TIME.
-     * Each entry is checked for age on about one tick in EVICTION_CHECK_INTERVAL, picked by a
-     * hash of the room, key and tick, so the checks are spread out over time.
-     * base-defense-bounds is defense state, not a cache, so age never removes it.
-     * @param clearAll - If true, clears all caches regardless of age
+     * Clears cached matrices: in the heap, those only good for this tick, and every
+     * EVICTION_CHECK_INTERVAL ticks those unused for EVICTION_TIME. In Memory, every matrix but the
+     * base defense bounds: they are cached in the heap now.
+     * @param clearAll - If true, clears all of them, base defense bounds included
      */
     @mprofile('MatrixCacheManager.clearCaches')
     public static clearCaches(clearAll = false): void {
-        for (const [roomName, roomMemory] of Object.entries(Memory.rooms)) {
+        for (const roomMemory of Object.values(Memory.rooms)) {
             const cache = roomMemory.matrixCache
             if (!cache) {
                 continue
             }
             for (const key of Object.keys(cache)) {
-                if (clearAll) {
-                    delete cache[key]
-                } else if (DEPRECATED_TAGS.some((tag) => keyToTags(key).includes(tag))) {
-                    delete cache[key]
-                } else if (keyToTags(key).includes('no-obstacles') || key === 'mine-travel') {
-                    delete cache[key]
-                } else if (
-                    key !== 'base-defense-bounds' &&
-                    Game.time - cache[key].time > EVICTION_TIME &&
-                    hash(`${roomName}:${key}:${Game.time}`) % EVICTION_CHECK_INTERVAL === 0
-                ) {
+                if (clearAll || key !== BASE_DEFENSE_BOUNDS) {
                     delete cache[key]
                 }
             }
+            if (Object.keys(cache).length === 0) {
+                delete roomMemory.matrixCache
+            }
         }
+
+        if (clearAll) {
+            MatrixCacheManager.heap.clear()
+            MatrixCacheManager.boundsThisTick.clear()
+            return
+        }
+        const checkAge = Game.time % EVICTION_CHECK_INTERVAL === 0
+        for (const [roomName, entries] of MatrixCacheManager.heap) {
+            for (const [key, entry] of entries) {
+                if (isPerTick(key) || (checkAge && Game.time - entry.used > EVICTION_TIME)) {
+                    entries.delete(key)
+                }
+            }
+            if (entries.size === 0) {
+                MatrixCacheManager.heap.delete(roomName)
+            }
+        }
+    }
+
+    /** Room and key of each matrix cached in the heap, for checks and tests */
+    public static heapKeys(): string[] {
+        const keys: string[] = []
+        for (const [roomName, entries] of MatrixCacheManager.heap) {
+            for (const key of entries.keys()) {
+                keys.push(`${roomName}: ${key}`)
+            }
+        }
+        return keys
+    }
+
+    private get heapCache(): Map<string, HeapEntry> {
+        let entries = MatrixCacheManager.heap.get(this.roomName)
+        if (!entries) {
+            entries = new Map()
+            MatrixCacheManager.heap.set(this.roomName, entries)
+        }
+        return entries
     }
 
     private get matrixCache(): MatrixCache {
@@ -394,23 +445,21 @@ export class MatrixCacheManager {
     }
 
     /**
-     * Gets a cost matrix built from the specified tags.
+     * Gets a cost matrix built from the specified tags. Callers get this tick's copy, so changing
+     * it does not change the cached matrix.
      * @param tags - Array of matrix tags defining the matrix configuration
      */
     @profile
     public getCostMatrix(tags: MatrixTag[]): CostMatrix {
-        const key = tagsToKey(tags)
-        const deserializedKey = `${this.roomName}:${key}`
-        const cached = MatrixCacheManager.deserializedCache.get(deserializedKey)
-        if (cached && cached.time === Game.time) {
-            return cached.matrix
+        const entry = this.ensureCache(tags)
+        entry.used = Game.time
+        if (isPerTick(tagsToKey(tags))) {
+            return entry.matrix
         }
-        this.ensureCache(tags)
-        const matrix = PathFinder.CostMatrix.deserialize(
-            JSON.parse(this.matrixCache[key].matrix) as number[],
-        )
-        MatrixCacheManager.deserializedCache.set(deserializedKey, { time: Game.time, matrix })
-        return matrix
+        if (!entry.copy || entry.copy.time !== Game.time) {
+            entry.copy = { time: Game.time, matrix: entry.matrix.clone() }
+        }
+        return entry.copy.matrix
     }
 
     /**
@@ -419,12 +468,7 @@ export class MatrixCacheManager {
      */
     @profile
     public getSerializedMatrix(tags: MatrixTag[]): number[] {
-        if (tags.length === 0) {
-            throw new Error('Cannot get matrix with empty tags')
-        }
-        this.ensureCache(tags)
-        const key = tagsToKey(tags)
-        return JSON.parse(this.matrixCache[key].matrix) as number[]
+        return this.getCostMatrix(tags).serialize()
     }
 
     /**
@@ -432,25 +476,24 @@ export class MatrixCacheManager {
      * @param tags - Array of matrix tags
      */
     @profile
-    private ensureCache(tags: MatrixTag[]): void {
+    private ensureCache(tags: MatrixTag[]): HeapEntry {
         if (tags.length === 0) {
             throw new Error('Cannot get matrix with empty tags')
         }
         const key = tagsToKey(tags)
-        if (this.matrixCache[key]) {
-            return
+        const cached = this.heapCache.get(key)
+        if (cached && (!isPerTick(key) || cached.built === Game.time)) {
+            return cached
         }
 
-        // Special handling for base-defense-bounds (standalone tag)
-        if (key === 'base-defense-bounds') {
-            // This matrix is generated externally via generateBaseDefenseBounds
-            // If it's not in cache, it hasn't been generated yet
-            throw new Error('base-defense-bounds matrix not generated yet')
+        if (key === BASE_DEFENSE_BOUNDS) {
+            // Generated by generateBaseDefenseBounds and read by getBaseDefenseBounds
+            throw new Error('base-defense-bounds is not a cached matrix')
         }
 
         const [prefix, latest] = splitTags(tags)
         let prefixMatrix =
-            prefix.length === 0 ? new PathFinder.CostMatrix() : this.getCostMatrix(prefix)
+            prefix.length === 0 ? new PathFinder.CostMatrix() : this.getCostMatrix(prefix).clone()
         if (latest === 'default-terrain') {
             prefixMatrix = this.calculateTerrain(DEFAULT_TERRAIN_COSTS, prefixMatrix)
         } else if (latest === 'road-preferred-terrain') {
@@ -462,10 +505,9 @@ export class MatrixCacheManager {
         } else {
             throw new Error(`Unknown matrix tag: ${latest}`)
         }
-        this.matrixCache[key] = {
-            matrix: JSON.stringify(prefixMatrix.serialize()),
-            time: Game.time,
-        }
+        const entry: HeapEntry = { matrix: prefixMatrix, built: Game.time, used: Game.time }
+        this.heapCache.set(key, entry)
+        return entry
     }
 
     /**
@@ -669,10 +711,10 @@ function clearAllCaches(): void {
 global.matrix = {
     clear: clearAllCaches,
     keys: (): void => {
-        const descriptions: string[] = []
+        const descriptions = MatrixCacheManager.heapKeys().map((key) => `heap ${key}`)
         for (const [roomName, roomMemory] of Object.entries(Memory.rooms)) {
             for (const key of Object.keys(roomMemory.matrixCache ?? {})) {
-                descriptions.push(`${roomName}: ${key}`)
+                descriptions.push(`Memory ${roomName}: ${key}`)
             }
         }
         descriptions.sort()

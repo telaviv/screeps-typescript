@@ -33,7 +33,7 @@ import {
 } from 'utils/room'
 import { hasNoEnergy, isFullOfEnergy } from 'utils/energy-harvesting'
 import {
-    isMineTravel,
+    isMinePair,
     moveToRoom,
     moveToRoomForMineTravel,
     moveToParkingSpot,
@@ -714,7 +714,7 @@ class RoleLogistics {
             return
         }
 
-        if (isMineTravel(this.creep.room.name, this.creep.memory.home)) {
+        if (isMinePair(this.creep.room.name, this.creep.memory.home)) {
             const mineRoom = this.creep.memory.home
             const minePaths = getMinePaths(mineRoom)
             if (minePaths) {

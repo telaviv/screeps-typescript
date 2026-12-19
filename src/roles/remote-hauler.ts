@@ -19,7 +19,7 @@ import {
     TASK_HAULING,
 } from './logistics-constants'
 import {
-    isMineTravel,
+    isMinePair,
     moveToRoom,
     moveToRoomForMineTravel,
     moveTowardMinePath,
@@ -436,7 +436,7 @@ export class RemoteHaulerCreep {
         }
 
         const target = this.target
-        if (isMineTravel(this.memory.home, this.memory.remote) && target) {
+        if (isMinePair(this.memory.home, this.memory.remote) && target) {
             const minePaths = getMinePaths(this.memory.remote)
 
             // Try source-to-source path if we already picked up from another source
@@ -484,7 +484,7 @@ export class RemoteHaulerCreep {
 
     @profile
     goToHome(): void {
-        if (isMineTravel(this.memory.home, this.memory.remote)) {
+        if (isMinePair(this.memory.home, this.memory.remote)) {
             const sourceId =
                 this.getLastPickedSourceId() ??
                 (Object.keys(this.memory.pickupTracker)[0] as Id<Source> | undefined)
