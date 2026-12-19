@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 
-import { isNearEnemyBase, safeRoomCallback } from '../../../src/utils/world'
+import { findEnemyBaseDistance, isNearEnemyBase, safeRoomCallback } from '../../../src/utils/world'
 
 describe('safeRoomCallback', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -60,6 +60,11 @@ describe('safeRoomCallback', () => {
         it('looks only as far as asked', () => {
             expect(isNearEnemyBase('W1N1', 1)).to.equal(false)
             expect(isNearEnemyBase('W1N1', 2)).to.equal(true)
+        })
+
+        it('counts the room steps to the nearest enemy base', () => {
+            expect(findEnemyBaseDistance('W1N1', 10)).to.equal(2)
+            expect(findEnemyBaseDistance('W1N1', 1)).to.equal(null)
         })
 
         it('does not count our own rooms', () => {

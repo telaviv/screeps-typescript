@@ -146,9 +146,17 @@ export function safeRoomCallback(roomName: string): boolean {
  * World.getClosestRooms skips unsafe rooms, so it never reaches the rooms other players own.
  */
 export function isNearEnemyBase(roomName: string, distance: number): boolean {
+    return findEnemyBaseDistance(roomName, distance) !== null
+}
+
+/**
+ * Room steps from a room to the nearest room another player owns, as scouted, counting through
+ * rooms creeps may not enter. Null when there is none within maxDistance.
+ */
+export function findEnemyBaseDistance(roomName: string, maxDistance: number): number | null {
     let frontier = [roomName]
     const seen = new Set(frontier)
-    for (let step = 0; step < distance; step++) {
+    for (let step = 1; step <= maxDistance; step++) {
         const next: string[] = []
         for (const room of frontier) {
             for (const exit of Object.values(Game.map.describeExits(room) ?? {})) {
@@ -156,14 +164,14 @@ export function isNearEnemyBase(roomName: string, distance: number): boolean {
                 seen.add(exit)
                 const owner = Memory.rooms[exit]?.scout?.controllerOwner
                 if (owner && owner !== global.USERNAME) {
-                    return true
+                    return step
                 }
                 next.push(exit)
             }
         }
         frontier = next
     }
-    return false
+    return null
 }
 
 /** World map utilities for finding rooms and calculating distances */

@@ -1,6 +1,12 @@
 import * as Logger from 'utils/logger'
-import { ENEMY_DISTANCE_BUFFER, MAX_CLAIM_DISTANCE, MAX_SAVIOR_DISTANCE } from './constants'
-import { RoomDistanceInfo, World, isNearEnemyBase } from 'utils/world'
+import {
+    ENEMY_DISTANCE_BUFFER,
+    MAX_CLAIM_DISTANCE,
+    MAX_SAVIOR_DISTANCE,
+    PREFERRED_CLAIM_REACH,
+    PREFERRED_CLAIM_SPACING,
+} from './constants'
+import { RoomDistanceInfo, World, findEnemyBaseDistance, isNearEnemyBase } from 'utils/world'
 import { RoomManager, RoomTask } from 'managers/room-manager'
 import WarDepartment, { SpawnWarMemory, WarMemory, WarStatus } from 'war-department'
 import { findClaimCapableRooms, findMyRooms, findSpawnRooms, hasNoSpawns } from 'utils/room'
@@ -14,7 +20,7 @@ declare global {
         miningBases?: string
     }
 }
-import { canBeClaimCandidate } from 'claim'
+import { ClaimPair, canBeClaimCandidate, claimPenalty, compareClaimPairs } from 'claim'
 import { getConstructionFeaturesV3 } from 'construction-features'
 import { profile } from 'utils/profiling'
 import { getClaimBudget } from 'expansion-budget'
@@ -26,24 +32,6 @@ import { getClaimBudget } from 'expansion-budget'
  */
 const isSpawnWarMemory = (mem: WarMemory): mem is SpawnWarMemory => mem.status === WarStatus.SPAWN
 
-declare global {
-    interface Memory {
-        autoclaim: boolean
-    }
-    namespace NodeJS {
-        interface Global {
-            findClaimCandidates: () => void
-            checkControllerBlocked: (roomName: string) => void
-            nextScoutRoom: () => void
-            enableAutoClaim: () => void
-            disableAutoClaim: () => void
-            expansionStatus: () => void
-        }
-    }
-}
-
-if (Memory.autoclaim === undefined) Memory.autoclaim = false
-
 /**
  * Console command to find and display the best room claim candidate.
  * Searches for claimable rooms and outputs the best match with distance info.
@@ -52,13 +40,24 @@ function findClaimCandidates(): void {
     const empire = new Empire()
     const candidates = empire.findClaimCandidates()
     console.log(`Found ${candidates.length} candidates: ${candidates.join(', ')}`)
-    const match = empire.findBestClaimPair(candidates)
-    if (!match) {
+    const pairs = empire.rankClaimPairs(candidates)
+    if (pairs.length === 0) {
         console.log('no match')
         return
     }
-    const { candidate, claimer, distance } = match
-    console.log(`candidate: ${candidate} claimer: ${claimer} distance: ${distance}`)
+    const show = (d: number | null) => (d === null ? `>${MAX_CLAIM_DISTANCE}` : String(d))
+    console.log(
+        `Ranked by danger, penalty, then farthest from enemies, then nearest to the claimer ` +
+            `(penalty: rooms closer than ${PREFERRED_CLAIM_SPACING} to ours ` +
+            `+ rooms farther than ${PREFERRED_CLAIM_REACH} from the claimer)`,
+    )
+    for (const p of pairs) {
+        console.log(
+            `${p.candidate} claimer ${p.claimer} distance ${p.distance} own ${show(
+                p.ownDistance,
+            )} enemy ${show(p.enemyDistance)} danger ${p.danger} penalty ${p.penalty}`,
+        )
+    }
 }
 
 /**
@@ -330,36 +329,45 @@ export default class Empire {
     }
 
     /**
-     * Finds the optimal pairing of a claim candidate with a claimer room.
-     * Sorts by danger level, then distance, then claimer energy capacity.
+     * Finds the best pairing of a claim candidate with a claimer room (see rankClaimPairs).
      * @param candidates - Array of potential rooms to claim
      * @returns The best candidate-claimer pair or null if none found
      */
-    findBestClaimPair(
-        candidates: string[],
-    ): { candidate: string; claimer: string; distance: number } | null {
+    findBestClaimPair(candidates: string[]): ClaimPair | null {
+        return this.rankClaimPairs(candidates)[0] ?? null
+    }
+
+    /**
+     * Pairs each claim candidate with its nearest claimer room and ranks the pairs with
+     * compareClaimPairs.
+     * @param candidates - Array of potential rooms to claim
+     */
+    rankClaimPairs(candidates: string[]): ClaimPair[] {
         const world = new World()
         const claimers = findSpawnRooms()
             .filter((room) => room.energyCapacityAvailable >= 650)
             .map((room) => room.name)
-        const pairs: { candidate: string; claimer: string; distance: number }[] = []
+        const myRooms = findMyRooms().map((room) => room.name)
+        const pairs: ClaimPair[] = []
         for (const candidate of candidates) {
             const ri = world.getClosestRoom(candidate, claimers, MAX_CLAIM_DISTANCE)
             if (!ri) continue
-            pairs.push({ candidate, claimer: ri.roomName, distance: ri.distance })
+            const ownDistance =
+                world.getClosestRoom(candidate, myRooms, MAX_CLAIM_DISTANCE)?.distance ?? null
+            pairs.push({
+                candidate,
+                claimer: ri.roomName,
+                distance: ri.distance,
+                danger: HostileRecorder.getDangerLevel(candidate),
+                ownDistance,
+                enemyDistance: findEnemyBaseDistance(candidate, MAX_CLAIM_DISTANCE),
+                penalty: claimPenalty(ownDistance, ri.distance),
+            })
         }
-        pairs.sort((a, b) => {
-            const dangerA = HostileRecorder.getDangerLevel(a.candidate)
-            const dangerB = HostileRecorder.getDangerLevel(b.candidate)
-            if (dangerA !== dangerB) return dangerA - dangerB
-            if (a.distance !== b.distance) return a.distance - b.distance
-            return (
-                Game.rooms[b.claimer].energyCapacityAvailable -
-                Game.rooms[a.claimer].energyCapacityAvailable
-            )
-        })
-        if (pairs.length === 0) return null
-        return pairs[0]
+        pairs.sort((a, b) =>
+            compareClaimPairs(a, b, (name) => Game.rooms[name].energyCapacityAvailable),
+        )
+        return pairs
     }
 
     /**

@@ -38,6 +38,16 @@ export const MAX_CLAIM_DISTANCE = 10
 export const MAX_SAVIOR_DISTANCE = MAX_CLAIM_DISTANCE
 /** Minimum distance buffer from enemy rooms when selecting claim targets */
 export const ENEMY_DISTANCE_BUFFER = 1
+/**
+ * Claims prefer rooms at least this far from our own rooms, so that bases' mines do not overlap.
+ * A preference, not a limit: each room closer adds one to the candidate's penalty.
+ */
+export const PREFERRED_CLAIM_SPACING = 3
+/**
+ * Claims prefer rooms at most this far from the claiming base, so that saviors arrive quickly.
+ * A preference, not a limit: each room farther adds one to the candidate's penalty.
+ */
+export const PREFERRED_CLAIM_REACH = 5
 /** Number of ticks a creep must be stuck on a road graph path before repathing via cartographer */
 export const ROAD_STUCK_THRESHOLD = 5
 /** Number of ticks a creep must be stuck in mine-path avoidance before falling back to cartographer */
