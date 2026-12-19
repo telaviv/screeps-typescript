@@ -126,10 +126,26 @@ export function canMine(roomName: string, claimCandidates?: string[]): boolean {
     return true
 }
 
-/** Recalculates and assigns remote mines to their nearest owned room */
+/**
+ * Lowest controller level at which a base runs remote mines. From here it can reserve them,
+ * which doubles what they produce. Before it, a mine costs the base more than it brings.
+ */
+export const MIN_MINING_LEVEL = 3
+
+/** Whether an owned room is high enough to run remote mines */
+export function isMiningBase(room: Room): boolean {
+    return room.controller?.my === true && room.controller.level >= MIN_MINING_LEVEL
+}
+
+/** Owned rooms that run remote mines */
+export function findMiningBases(): Room[] {
+    return findMyRooms().filter(isMiningBase)
+}
+
+/** Recalculates and assigns remote mines to their nearest base that can run them */
 export function assignMines(claimCandidates?: string[]): void {
     clearMines()
-    const mineDecider = new MineDecider(findMyRooms(), claimCandidates)
+    const mineDecider = new MineDecider(findMiningBases(), claimCandidates)
     mineDecider.assignMines()
 }
 
@@ -799,7 +815,7 @@ export class MineDecider {
     }
 
     static create(): MineDecider {
-        return new MineDecider(findMyRooms())
+        return new MineDecider(findMiningBases())
     }
 
     /** Assigns each mine to its best adjacent owned room */
@@ -837,7 +853,7 @@ export class MineDecider {
         const exits = Game.map.describeExits(mine)
         const miners = []
         for (const room of Object.values(exits ?? {})) {
-            if (!Game.rooms[room] || !Game.rooms[room].controller?.my) {
+            if (!Game.rooms[room] || !isMiningBase(Game.rooms[room])) {
                 continue
             }
             miners.push(room)

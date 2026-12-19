@@ -120,6 +120,13 @@ export class RemoteHaulerCreep {
         )
     }
 
+    /** Whether the hauler's mine is still one of its base's mines; if not, it is not renewed */
+    isStillMine(): boolean {
+        return (Memory.rooms[this.memory.home]?.mines ?? []).some(
+            (mine) => mine.name === this.memory.remote,
+        )
+    }
+
     autoRenewCreep(spawn: StructureSpawn): void {
         spawn.renewCreep(this.creep)
         this.creep.say('🚚⏳')
@@ -190,7 +197,7 @@ export class RemoteHaulerCreep {
 
         if (isHome && this.allPickupsFree()) {
             if (this.creep.ticksToLive && this.creep.ticksToLive < 75) {
-                if (this.autoRenew) {
+                if (this.autoRenew && this.isStillMine()) {
                     this.tryAutoRenew()
                 } else {
                     // Normal at the end of every hauler's life: too few ticks for another trip

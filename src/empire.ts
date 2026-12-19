@@ -6,7 +6,14 @@ import WarDepartment, { SpawnWarMemory, WarMemory, WarStatus } from 'war-departm
 import { findClaimCapableRooms, findMyRooms, findSpawnRooms, hasNoSpawns } from 'utils/room'
 import { HostileRecorder } from 'hostiles'
 import { ScoutManager } from 'managers/scout-manager'
-import { assignMines } from 'managers/mine-manager'
+import { assignMines, findMiningBases } from 'managers/mine-manager'
+
+declare global {
+    interface Memory {
+        /** Bases that ran remote mines when mines were last assigned, sorted and joined by commas */
+        miningBases?: string
+    }
+}
 import { canBeClaimCandidate } from 'claim'
 import { getConstructionFeaturesV3 } from 'construction-features'
 import { profile } from 'utils/profiling'
@@ -186,6 +193,23 @@ export default class Empire {
     }
 
     /**
+     * Reassigns mines when the bases that can run them change, as when a base reaches
+     * MIN_MINING_LEVEL and can take on the mines next to it.
+     */
+    private updateMiningBases(): void {
+        const bases = findMiningBases()
+            .map((room) => room.name)
+            .sort()
+            .join(',')
+        if (Memory.miningBases === bases) {
+            return
+        }
+        Logger.warning('empire:mining-bases:changed', Memory.miningBases, bases)
+        Memory.miningBases = bases
+        assignMines()
+    }
+
+    /**
      * Executes per-tick empire management.
      * Manages savior assignments, auto-claiming, and war department updates.
      */
@@ -193,6 +217,7 @@ export default class Empire {
     public run(): void {
         this.clearSaviors()
         this.findSaviors()
+        this.updateMiningBases()
 
         if (Memory.autoclaim) {
             this.autoClaim()
