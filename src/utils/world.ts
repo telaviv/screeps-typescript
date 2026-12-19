@@ -28,7 +28,11 @@ function isInRespawnArea(): boolean {
     return rooms.some((room) => Game.map.getRoomStatus(room.name).status === 'respawn')
 }
 
-/** Checks if room should be avoided: SK rooms, enemy-owned, wrong status, etc. */
+/**
+ * Checks if room should be avoided: enemy-owned, wrong status, etc. A room another player only
+ * mines is safe to cross: remote mines have no towers. Mines and claims skip those rooms on their
+ * own.
+ */
 function isRoomUnsafe(roomName: string): boolean {
     const scout = Memory.rooms[roomName]?.scout
 
@@ -68,11 +72,6 @@ function isRoomUnsafe(roomName: string): boolean {
 
     if (!scout) {
         return false
-    }
-
-    if (scout.enemyThatsMining) {
-        Logger.debug(`isRoomUnsafe(${roomName}): enemy mining`)
-        return true
     }
 
     // not every room has a controller owner.
