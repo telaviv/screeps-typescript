@@ -10,6 +10,7 @@ import { assignMines } from 'managers/mine-manager'
 import { canBeClaimCandidate } from 'claim'
 import { getConstructionFeaturesV3 } from 'construction-features'
 import { profile } from 'utils/profiling'
+import { getClaimBudget } from 'expansion-budget'
 
 /**
  * Type guard to check if war memory indicates spawn phase.
@@ -29,6 +30,7 @@ declare global {
             nextScoutRoom: () => void
             enableAutoClaim: () => void
             disableAutoClaim: () => void
+            expansionStatus: () => void
         }
     }
 }
@@ -50,6 +52,25 @@ function findClaimCandidates(): void {
     }
     const { candidate, claimer, distance } = match
     console.log(`candidate: ${candidate} claimer: ${claimer} distance: ${distance}`)
+}
+
+/**
+ * Console command: whether another base can be claimed, the CPU budget, and the candidates.
+ */
+function expansionStatus(): void {
+    const budget = getClaimBudget()
+    console.log(
+        [
+            `GCL ${Game.gcl.level}, owned rooms ${findMyRooms().length}, autoclaim ${
+                Memory.autoclaim
+            }`,
+            `Claim allowed: ${budget.allowed} (${budget.reason})`,
+            `Average CPU ${budget.averageCpu.toFixed(1)} over ${budget.ticks} ticks, ` +
+                `budget ${budget.budget.toFixed(0)} of limit ${Game.cpu.limit}`,
+            `Young bases: ${budget.youngBases.join(', ') || 'none'}`,
+        ].join('\n'),
+    )
+    findClaimCandidates()
 }
 
 /**
@@ -107,6 +128,7 @@ function disableAutoClaim(): void {
 }
 
 global.findClaimCandidates = findClaimCandidates
+global.expansionStatus = expansionStatus
 global.checkControllerBlocked = checkControllerBlocked
 global.nextScoutRoom = nextScoutRoom
 global.enableAutoClaim = enableAutoClaim
@@ -208,14 +230,18 @@ export default class Empire {
     }
 
     /**
-     * Automatically claims new rooms when GCL allows.
-     * Waits for scouting to complete before selecting candidates.
+     * Automatically claims new rooms when GCL allows and the CPU budget has room for another
+     * base (see getClaimBudget). Claims the best room scouted so far, without waiting for
+     * scouting to finish: scout data expires, so scouting is never done for good.
      */
     @profile
     autoClaim(): void {
         if (Game.gcl.level <= findMyRooms().length) return
-        const scout = ScoutManager.create().findNextRoomToScout()
-        if (scout) return
+        const budget = getClaimBudget()
+        if (!budget.allowed) {
+            Logger.info('empire:autoclaim:over-budget', budget.reason)
+            return
+        }
         const candidates = this.findClaimCandidates()
         if (candidates.length === 0) return
 
