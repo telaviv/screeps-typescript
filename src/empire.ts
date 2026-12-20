@@ -23,6 +23,7 @@ import {
     countMineSources,
 } from 'claim'
 import { getConstructionFeaturesV3 } from 'construction-features'
+import { isClaimBlacklisted } from 'claim-blacklist'
 import { profile } from 'utils/profiling'
 import { GROWN_BASE_CPU, getClaimBudget } from 'expansion-budget'
 
@@ -344,7 +345,7 @@ export default class Empire {
         const closestRooms = world.getClosestRooms(roomNames, MAX_CLAIM_DISTANCE)
         if (closestRooms.length === 0) return []
         const candidates = closestRooms.filter(({ roomName }) => {
-            if (!Memory.rooms[roomName]) return false
+            if (!Memory.rooms[roomName] || isClaimBlacklisted(roomName)) return false
             if (Game.rooms[roomName]?.controller?.my) return false
             const constructionFeaturesV3 = getConstructionFeaturesV3(roomName)
             if (!constructionFeaturesV3 || constructionFeaturesV3.type !== 'base') return false
