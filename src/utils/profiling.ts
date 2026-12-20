@@ -5,6 +5,7 @@
 
 import sizeof from 'object-sizeof'
 import { table } from 'table'
+import * as Logger from 'utils/logger'
 
 interface ProfilerData {
     [key: string]: { total: number; calls: number }
@@ -103,6 +104,14 @@ export function mprofile(key: string) {
 }
 
 function markProfileMemory(key: string, time: number) {
+    const part = tickParts.get(key)
+    if (part) {
+        part.total += time
+        part.calls += 1
+    } else {
+        tickParts.set(key, { total: time, calls: 1 })
+    }
+
     // Skip profiling if Memory is not available (e.g., in test environment)
     if (typeof Memory === 'undefined') {
         return
@@ -166,37 +175,39 @@ export function output(): void {
     console.log(table(outputData))
 }
 
-/** Whether the first completed tick since the code was loaded has been reported */
-let reloadReported = false
-/** CPU already used when the loop started: compiling and loading the code, on a reload */
-let reloadStartCpu = 0
-
 /**
- * Starts profiling the first tick after the code is loaded, when every cache is empty. If that
- * tick runs out of CPU its Memory is not saved, so the next tick is profiled instead.
+ * A tick using more CPU than this is logged with its costliest parts. Normal ticks use about 50
+ * of a 140 limit, so a tick over this drains the bucket.
  */
-export function startReloadProfile(): void {
-    if (reloadReported) return
-    reloadStartCpu = Game.cpu.getUsed()
-    init()
-    // Only recording is switched on: setting start would have trackProfiler report it too
-    Memory.profiler.data = {}
-    Memory.profiler.recording = true
+export const EXPENSIVE_TICK_CPU = 200
+
+/** CPU and calls of each profiled part in the current tick, whether or not the profiler records */
+const tickParts = new Map<string, { total: number; calls: number }>()
+/** CPU already used when the loop started: compiling and loading the code, on a reload */
+let tickStartCpu = 0
+/** Whether the loop has run since the code was loaded */
+let loopRan = false
+
+/** Starts a tick's part totals. Totals left by a tick that ran out of CPU are dropped */
+export function startTickProfile(): void {
+    tickParts.clear()
+    tickStartCpu = Game.cpu.getUsed()
 }
 
-/** Logs the costliest parts of the tick startReloadProfile profiled */
-export function reportReloadProfile(): void {
-    if (reloadReported) return
-    reloadReported = true
-    Memory.profiler.recording = false
-    const parts = Object.entries(Memory.profiler.data)
+/** Logs the costliest parts of the tick if it used more than EXPENSIVE_TICK_CPU */
+export function reportExpensiveTick(): void {
+    const used = Game.cpu.getUsed()
+    const reload = !loopRan
+    loopRan = true
+    if (used <= EXPENSIVE_TICK_CPU) return
+    const parts = Array.from(tickParts.entries())
         .sort(([, a], [, b]) => b.total - a.total)
-        .slice(0, 25)
+        .slice(0, 15)
         .map(([key, data]) => `${key} ${data.total.toFixed(1)} (${data.calls} calls)`)
-    console.log(
-        `[reload-profile] tick ${Game.time}: ${Game.cpu.getUsed().toFixed(1)} CPU, ` +
-            `${reloadStartCpu.toFixed(1)} before the loop, bucket ${Game.cpu.bucket}\n` +
-            parts.join('\n'),
+    Logger.warning(
+        `expensive-tick ${Game.time}${reload ? ' (first since reload)' : ''}: ` +
+            `${used.toFixed(1)} CPU, ${tickStartCpu.toFixed(1)} before the loop, ` +
+            `bucket ${Game.cpu.bucket}\n${parts.join('\n')}`,
     )
 }
 

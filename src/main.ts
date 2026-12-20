@@ -28,7 +28,7 @@ import roleStaticLinkHauler, { StaticLinkHauler } from 'roles/static-link-hauler
 import roleStaticUpgrader, { StaticUpgrader } from 'roles/static-upgrader'
 import roleWrecker, { Wrecker } from 'roles/wrecker'
 import survey, { isSurveyComplete } from './surveyor'
-import { reportReloadProfile, startReloadProfile, trackProfiler, wrap } from 'utils/profiling'
+import { reportExpensiveTick, startTickProfile, trackProfiler, wrap } from 'utils/profiling'
 import updateStrategy, { StrategyPhase } from './strategy'
 import DefenseDepartment from 'defense-department'
 import Empire from 'empire'
@@ -427,7 +427,7 @@ const runAllCreeps = () => {
  * Orchestrates initialization, room processing, creep execution, stats recording, and cache clearing.
  */
 function unwrappedLoop(): void {
-    startReloadProfile()
+    startTickProfile()
     startAccountingTick()
     initialize()
     runAllRooms()
@@ -449,7 +449,7 @@ function unwrappedLoop(): void {
 
     tickStatsMonitor()
     endAccountingTick()
-    reportReloadProfile()
+    reportExpensiveTick()
 }
 
 // When compiling TS to JS and bundling with rollup, the line numbers and file names in error messages change
