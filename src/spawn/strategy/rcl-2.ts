@@ -15,7 +15,6 @@ import {
     MAX_DROPPED_RESOURCES,
     MAX_LIMITED_HARVESTER_CAPACITY,
     MIN_USEFUL_LINK_ENERGY,
-    ATTACKERS_COUNT,
     BUILDERS_COUNT,
     LOGISTICS_UNIT_COST,
     MASON_COUNT,
@@ -51,7 +50,6 @@ import {
 import { getStationaryPoints } from 'construction-features'
 import { getStorageStructures, getVirtualControllerLink } from 'utils/virtual-storage'
 import hash from 'utils/hash'
-import roleAttacker from 'roles/attacker'
 import roleClaimer from 'roles/claim'
 import roleHarvester from 'roles/harvester'
 import roleHealer from 'roles/healer'
@@ -494,7 +492,7 @@ function retireSurplusHaulers(mineManager: MineManager): void {
 }
 
 /**
- * Sends attackers to a mine with hostiles, up to ATTACKERS_COUNT. Called before the room helps
+ * Sends attackers to a mine with hostiles, as many ATTACK parts as the hostiles call for. Called before the room helps
  * another one, like createHarvestersForMines, because hostile creeps kill the harvesters. A mine
  * where only an invader core stands waits: the core blocks the mine's income but threatens no
  * one, and the room's help, such as a spawn being rebuilt, comes first.
@@ -510,7 +508,7 @@ export function createDefendersForMines(
             !!mineManager.room &&
             !hasHostileCreeps(mineManager.room)
         if (mineManager.needsProtection() && !onlyCore && !mineManager.hasEnoughDefenders()) {
-            roleAttacker.create(spawn, mineManager.name, capacity)
+            mineManager.createDefender(spawn, capacity)
             return true
         }
     }
@@ -569,9 +567,8 @@ const createMineWorkers = wrap(
         if (!mineManager.room) {
             // If hostiles were recently recorded, send an attacker — not a scout that will just die
             if (mineManager.needsProtection()) {
-                const currentDefenders = mineManager.getDefenders()
-                if (currentDefenders.length < ATTACKERS_COUNT) {
-                    roleAttacker.create(spawn, mineManager.name, capacity)
+                if (!mineManager.hasEnoughDefenders()) {
+                    mineManager.createDefender(spawn, capacity)
                     return true
                 }
                 return false
@@ -614,9 +611,8 @@ const createMineWorkers = wrap(
             return true
         }
 
-        const defenders = mineManager.getDefenders()
-        if (mineManager.needsProtection() && defenders.length < ATTACKERS_COUNT) {
-            roleAttacker.create(spawn, mineManager.name, capacity)
+        if (mineManager.needsProtection() && !mineManager.hasEnoughDefenders()) {
+            mineManager.createDefender(spawn, capacity)
             return true
         }
 

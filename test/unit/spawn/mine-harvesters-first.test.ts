@@ -67,6 +67,8 @@ describe('createDefendersForMines()', () => {
         needsProtection: () => hostiles,
         hasInvaderCore: () => opts.core ?? false,
         hasEnoughDefenders: () => defenders >= 2,
+        createDefender: (s: StructureSpawn, capacity: number) =>
+            roleAttacker.create(s, 'W1N1', capacity, 2),
     })
 
     const roomQuery = (mines: unknown[]) =>
@@ -83,7 +85,7 @@ describe('createDefendersForMines()', () => {
 
     it('sends an attacker to a mine with hostile creeps', () => {
         expect(createDefendersForMines(spawn, roomQuery([mine(true, 0)]), 1300)).to.equal(true)
-        expect(create.firstCall.args.slice(1)).to.deep.equal(['W1N1', 1300])
+        expect(create.firstCall.args.slice(1)).to.deep.equal(['W1N1', 1300, 2])
     })
 
     it('stops at enough attackers', () => {

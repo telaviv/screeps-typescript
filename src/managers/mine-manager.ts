@@ -2,7 +2,6 @@ import sortBy from 'lodash/sortBy'
 import sum from 'lodash/sum'
 
 import * as Logger from 'utils/logger'
-import { ATTACKERS_COUNT } from 'spawn/strategy/constants'
 import {
     ConstructionMovement,
     getConstructionFeatures,
@@ -11,7 +10,8 @@ import {
     getMinePaths,
     getStationaryPointsMine,
 } from 'construction-features'
-import { HostileRecorder } from 'hostiles'
+import { HostileRecorder, dangerOfCreeps } from 'hostiles'
+import roleAttacker from 'roles/attacker'
 import { calculateBuildingDiff, setConstructionFeaturesV3 } from '../surveyor'
 import { ClaimerMemory } from 'roles/claim'
 import { HealerMemory } from 'roles/healer'
@@ -339,6 +339,11 @@ global.mines = {
     canMine,
 }
 
+/** ATTACK parts a mine's defenders bring for each fighting part of its hostiles */
+export const DEFENDER_FORCE_MULTIPLIER = 2
+/** Fewest ATTACK parts sent to a mine with hostiles */
+export const MIN_DEFENDER_ATTACK_PARTS = 2
+
 /**
  * Manages a remote mining room.
  * Tracks harvester, hauler, and reserver needs for the mine.
@@ -559,8 +564,35 @@ export class MineManager {
         return this.getDefenders().length > 0
     }
 
+    /**
+     * ATTACK parts the mine's defenders need: DEFENDER_FORCE_MULTIPLIER for each fighting part of
+     * the hostiles, those in the room now or, without vision, the most recorded, and at least
+     * MIN_DEFENDER_ATTACK_PARTS, for hostiles that do not fight back, such as reservers.
+     */
+    defenderAttackPartsNeeded(): number {
+        const danger = this.room
+            ? dangerOfCreeps(getHostileCreeps(this.room))
+            : HostileRecorder.getDangerLevel(this.roomName)
+        return Math.max(MIN_DEFENDER_ATTACK_PARTS, danger * DEFENDER_FORCE_MULTIPLIER)
+    }
+
+    /** ATTACK parts of the defenders sent to the mine, the damaged ones whole: they heal */
+    defenderAttackParts(): number {
+        return sum(
+            this.getDefenders().map(
+                (creep) => creep.body.filter(({ type }) => type === ATTACK).length,
+            ),
+        )
+    }
+
     hasEnoughDefenders(): boolean {
-        return this.getDefenders().length >= ATTACKERS_COUNT
+        return this.defenderAttackParts() >= this.defenderAttackPartsNeeded()
+    }
+
+    /** Spawns an attacker with the ATTACK parts the defenders are short of */
+    createDefender(spawn: StructureSpawn, capacity: number): number {
+        const missing = this.defenderAttackPartsNeeded() - this.defenderAttackParts()
+        return roleAttacker.create(spawn, this.roomName, capacity, Math.max(1, missing))
     }
 
     /** Attackers sent to this mine, both those already there and those still on the way */

@@ -19,6 +19,26 @@ describe('attacker', () => {
         })
     })
 
+    describe('run()', () => {
+        afterEach(() => sinon.restore())
+
+        it('goes home to be recycled once nothing is left to fight in its room', () => {
+            const room = { name: 'W1N1', find: () => [], lookForAtArea: () => [] }
+            ;(global as any).Game = { ...(global as any).Game, rooms: { W1N1: room } }
+            const creep = {
+                spawning: false,
+                memory: { role: 'attack', roomName: 'W1N1', home: 'W2N2' },
+                room,
+                pos: { x: 25, y: 25 },
+                notifyWhenAttacked: sinon.stub(),
+                heal: sinon.stub(),
+            }
+            const cleanup = sinon.stub(roleAttacker, 'cleanup')
+            roleAttacker.run(creep as unknown as Attacker)
+            expect(cleanup.calledOnceWith(creep as unknown as Creep)).to.equal(true)
+        })
+    })
+
     describe('calculateParts()', () => {
         it('produces bodies with at least one ATTACK part for valid capacities', () => {
             const checks = [

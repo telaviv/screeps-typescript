@@ -191,8 +191,10 @@ const roleAttacker = {
             return
         }
 
-        wander(creep)
+        // Nothing left to fight: the spawn takes back part of its energy, and spawns another
+        // attacker, sized to the hostiles, if more come
         creep.heal(creep)
+        roleAttacker.cleanup(creep)
     }, 'runAttacker'),
 
     /**

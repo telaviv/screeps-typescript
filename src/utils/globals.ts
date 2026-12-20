@@ -29,7 +29,6 @@ import type { Links } from 'construction-features'
 import ErrorMapper from './ErrorMapper'
 import Empire from 'empire'
 import roleWrecker from 'roles/wrecker'
-import { ATTACKERS_COUNT } from 'spawn/strategy/constants'
 
 function killAllCreeps(roomName: string) {
     Object.values(Game.creeps).forEach((creep) => {
@@ -750,9 +749,10 @@ function debugMineWorkerSpawn(mineName: string, baseRoomName: string) {
         const needsProtectionNoVision = mineManager.needsProtection()
         console.log(`Needs protection (from recorded data): ${needsProtectionNoVision}`)
         if (needsProtectionNoVision) {
-            const currentDefenders = mineManager.getDefenders()
-            console.log(`Defenders already assigned: ${currentDefenders.length}`)
-            if (currentDefenders.length < 2) {
+            console.log(
+                `Defender ATTACK parts: ${mineManager.defenderAttackParts()} of ${mineManager.defenderAttackPartsNeeded()}`,
+            )
+            if (!mineManager.hasEnoughDefenders()) {
                 console.log(`✅ Should spawn attacker (recorded hostiles, no vision)`)
             } else {
                 console.log(`⏳ Enough defenders already assigned, waiting for them to arrive`)
@@ -802,12 +802,13 @@ function debugMineWorkerSpawn(mineName: string, baseRoomName: string) {
 
     // Check defenders
     console.log(`\n--- Step 2: Defense Check ---`)
-    const defenders = mineManager.getDefenders()
     const needsProtection = mineManager.needsProtection()
     console.log(`Needs protection: ${needsProtection}`)
-    console.log(`Defenders: ${defenders.length}`)
+    console.log(
+        `Defender ATTACK parts: ${mineManager.defenderAttackParts()} of ${mineManager.defenderAttackPartsNeeded()}`,
+    )
 
-    if (needsProtection && defenders.length < ATTACKERS_COUNT) {
+    if (needsProtection && !mineManager.hasEnoughDefenders()) {
         console.log(`✅ Should spawn attacker (line 407-410)`)
         return
     }

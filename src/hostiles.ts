@@ -24,6 +24,18 @@ const HOSTILE_WINDOW = 1000
 /** Owners of NPC creeps: an attack by them ends when they are gone */
 const NPC_USERNAMES = ['Invader', 'Source Keeper']
 
+/** The fighting parts of hostile creeps: their ATTACK, RANGED_ATTACK and HEAL parts */
+export function dangerOfCreeps(creeps: Creep[]): number {
+    return creeps.reduce(
+        (acc, creep) =>
+            acc +
+            creep.body.filter(
+                ({ type }) => type === ATTACK || type === RANGED_ATTACK || type === HEAL,
+            ).length,
+        0,
+    )
+}
+
 /** Whether a creep belongs to a player rather than an NPC */
 function isPlayerCreep(creep: Creep): boolean {
     return !NPC_USERNAMES.includes(creep.owner.username)

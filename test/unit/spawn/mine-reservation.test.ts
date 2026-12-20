@@ -51,6 +51,7 @@ describe('creeps for mines', () => {
             name,
             room: base,
             memory: { role, home: BASE, tasks: [], ...memory },
+            body: Object.entries(parts).flatMap(([type, count]) => Array(count).fill({ type })),
             getActiveBodyparts: (part: string) => parts[part] ?? 0,
         }
     }
@@ -395,12 +396,36 @@ describe('creeps for mines', () => {
             expect(firstSpawned()).to.equal('attack')
         })
 
+        const attackParts = () =>
+            (spawnCreep.firstCall.args[0] as string[]).filter((part) => part === ATTACK).length
+
         it('counts attackers that are still on their way', () => {
             hostiles = [invader]
-            addCreep('attack', { roomName: MINE })
-            addCreep('attack', { roomName: MINE })
+            addCreep('attack', { roomName: MINE }, { [ATTACK]: 1 })
+            addCreep('attack', { roomName: MINE }, { [ATTACK]: 1 })
             expect(manager().getDefenders()).to.have.length(2)
             expect(firstSpawned()).to.equal('harvester')
+        })
+
+        it('sends 2 ATTACK parts for each fighting part of the hostiles', () => {
+            hostiles = [
+                { ...invader, body: [{ type: ATTACK }, { type: RANGED_ATTACK }, { type: HEAL }] },
+            ]
+            expect(firstSpawned()).to.equal('attack')
+            expect(attackParts()).to.equal(6)
+        })
+
+        it('sends at least 2 ATTACK parts, for hostiles that do not fight', () => {
+            hostiles = [{ ...invader, body: [{ type: CLAIM }] }]
+            expect(firstSpawned()).to.equal('attack')
+            expect(attackParts()).to.equal(2)
+        })
+
+        it('sends only the ATTACK parts that the attackers on their way fall short of', () => {
+            hostiles = [{ ...invader, body: [{ type: ATTACK }, { type: ATTACK }] }]
+            addCreep('attack', { roomName: MINE }, { [ATTACK]: 3 })
+            expect(firstSpawned()).to.equal('attack')
+            expect(attackParts()).to.equal(1)
         })
 
         it('goes back to work as soon as the hostiles are gone, whatever was recorded', () => {
