@@ -3,6 +3,7 @@ import { sortBy } from 'lodash'
 import * as Logger from './logger'
 import { RoomType, findMyRooms, getRoomType } from './room'
 import { profile } from './profiling'
+import * as TimeCache from './time-cache'
 
 export interface RoomDistanceInfo {
     roomName: string
@@ -22,10 +23,31 @@ declare global {
 const CLOSEST_ROOM_CACHE_TTL = 10000
 const CLOSEST_ROOM_CACHE: Map<string, { time: number; info: RoomDistanceInfo[] }> = new Map()
 
-/** Checks if any owned room is in a respawn area */
+type RoomStatusName = RoomStatus['status']
+
+/**
+ * Ticks a room's status is kept. Statuses change rarely (novice and respawn areas last for days),
+ * and a lookup costs about 0.05 CPU, which adds up over the hundreds of rooms a search reaches.
+ */
+const ROOM_STATUS_TTL = 1000
+const ROOM_STATUS_CACHE = new Map<string, { status: RoomStatusName; time: number }>()
+
+/** A room's status, looked up again every ROOM_STATUS_TTL ticks */
+export function getRoomStatus(roomName: string): RoomStatusName {
+    const cached = ROOM_STATUS_CACHE.get(roomName)
+    if (cached && Game.time - cached.time < ROOM_STATUS_TTL) {
+        return cached.status
+    }
+    const status = Game.map.getRoomStatus(roomName).status
+    ROOM_STATUS_CACHE.set(roomName, { status, time: Game.time })
+    return status
+}
+
+/** Checks if any owned room is in a respawn area. Worked out once a tick */
 function isInRespawnArea(): boolean {
-    const rooms = findMyRooms()
-    return rooms.some((room) => Game.map.getRoomStatus(room.name).status === 'respawn')
+    return TimeCache.get('world:isInRespawnArea', () =>
+        findMyRooms().some((room) => getRoomStatus(room.name) === 'respawn'),
+    )
 }
 
 /**
@@ -49,7 +71,7 @@ function isRoomUnsafe(roomName: string): boolean {
     }
 
     const status = currentStatusSearchSpace()
-    const roomStatus = Game.map.getRoomStatus(roomName).status
+    const roomStatus = getRoomStatus(roomName)
 
     // If we're in normal areas, only allow normal rooms
     // If we're in respawn, allow both respawn and normal rooms
@@ -76,12 +98,11 @@ function isRoomUnsafe(roomName: string): boolean {
     return false
 }
 
+/** Which rooms searches may use: normal ones, or respawn ones too. Worked out once a tick */
 function currentStatusSearchSpace(): 'normal' | 'respawn' {
-    const rooms = findMyRooms()
-    if (Game.map.getRoomStatus(rooms[0].name).status === 'respawn') {
-        return 'respawn'
-    }
-    return 'normal'
+    return TimeCache.get('world:currentStatusSearchSpace', () =>
+        getRoomStatus(findMyRooms()[0].name) === 'respawn' ? 'respawn' : 'normal',
+    )
 }
 
 /**

@@ -72,4 +72,19 @@ describe('safeRoomCallback', () => {
             expect(isNearEnemyBase('W2N1', 1)).to.equal(false)
         })
     })
+
+    it('looks up each room status once, not for every exit', () => {
+        let lookups = 0
+        g.Game.time = 777
+        g.Game.map.getRoomStatus = () => {
+            lookups++
+            return { status: 'normal' }
+        }
+        for (let i = 0; i < 5; i++) {
+            safeRoomCallback('W5N5')
+            safeRoomCallback('W6N6')
+        }
+        // W5N5, W6N6 and the owned room W1N1
+        expect(lookups).to.equal(3)
+    })
 })
