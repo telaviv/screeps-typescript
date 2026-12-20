@@ -76,6 +76,25 @@ describe('logistics', () => {
             } as unknown as Game
         })
 
+        describe('signing', () => {
+            const canSign = () => (new RoleLogistics(creep) as any).canSign() as boolean
+
+            beforeEach(() => {
+                room.memory = {}
+                ;(global.Game as any).creeps = {}
+                ;(global.Game as any).time = 5000
+            })
+
+            it('signs an unsigned home room once in it', () => {
+                expect(canSign()).to.equal(true)
+            })
+
+            it('waits until it reaches a home room far away', () => {
+                creep.room = { name: 'elsewhere' } as any
+                expect(canSign()).to.equal(false)
+            })
+        })
+
         describe('upgrade behavior', () => {
             beforeEach(() => {
                 ;(getBuildManager as any) = stub().returns(buildManager)

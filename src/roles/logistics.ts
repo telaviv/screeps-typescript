@@ -180,9 +180,16 @@ class RoleLogistics {
         }
     }
 
-    /** Checks if the creep can sign the controller */
+    /**
+     * Checks if the creep can sign the controller. Only in its home room: a worker sent to a new
+     * base far away would spend the sign task's whole timeout on the trip, and a timed-out sign is
+     * not tried again for SIGN_RETRY_TIME ticks
+     */
     @profile
     private canSign(): boolean {
+        if (this.creep.room.name !== this.creep.memory.home) {
+            return false
+        }
         const home = Game.rooms[this.creep.memory.home]
         if (!home || !SignTask.needsSign(home)) {
             return false
