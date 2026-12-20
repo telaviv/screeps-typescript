@@ -65,10 +65,77 @@ export class StaticLinkHaulerCreep {
         if (spawn) {
             this.autoRenew(spawn)
         }
+        if (this.findCarriedMineral()) {
+            return this.transferMineral()
+        }
         if (hasNoEnergy(this.creep)) {
             return this.getEnergy()
         }
         return this.transferEnergy()
+    }
+
+    /** A resource other than energy the hauler carries, if any */
+    findCarriedMineral(): ResourceConstant | undefined {
+        return (Object.keys(this.creep.store) as ResourceConstant[]).find(
+            (resource) => resource !== RESOURCE_ENERGY && this.creep.store[resource] > 0,
+        )
+    }
+
+    /**
+     * The terminal, if the hauler can reach it from its spot and it has room: minerals are
+     * sold from there.
+     */
+    findTerminal(): StructureTerminal | null {
+        const terminal = this.creep.room.terminal
+        if (!terminal || !this.creep.pos.isNearTo(terminal)) {
+            return null
+        }
+        return terminal.store.getFreeCapacity() > 0 ? terminal : null
+    }
+
+    /**
+     * With the link empty, takes a mineral from the storage, as much as the hauler and the
+     * terminal have room for, to put in the terminal.
+     */
+    takeMineralFromStorage(): void {
+        const storage = this.creep.room.storage
+        const terminal = this.findTerminal()
+        if (!storage || !terminal) {
+            return
+        }
+        const mineral = (Object.keys(storage.store) as ResourceConstant[]).find(
+            (resource) => resource !== RESOURCE_ENERGY && storage.store[resource] > 0,
+        )
+        if (!mineral) {
+            return
+        }
+        const amount = Math.min(
+            storage.store[mineral],
+            this.creep.store.getFreeCapacity(),
+            terminal.store.getFreeCapacity(),
+        )
+        const err = this.creep.withdraw(storage, mineral, amount)
+        if (err !== OK) {
+            Logger.warning('static-link-hauler:take-mineral:failed', this.creep.name, mineral, err)
+        }
+    }
+
+    /** Puts the mineral carried in the terminal, or back in the storage if it has no room */
+    transferMineral(): void {
+        const mineral = this.findCarriedMineral()
+        const sink = this.findTerminal() ?? this.creep.room.storage
+        if (!mineral || !sink) {
+            return
+        }
+        const err = this.creep.transfer(sink, mineral)
+        if (err !== OK) {
+            Logger.warning(
+                'static-link-hauler:transfer-mineral:failed',
+                this.creep.name,
+                mineral,
+                err,
+            )
+        }
     }
 
     isAtPosition(): boolean {
@@ -104,7 +171,7 @@ export class StaticLinkHaulerCreep {
             this.creep.store.getFreeCapacity(RESOURCE_ENERGY),
         )
         if (amountAvailable === 0) {
-            return
+            return this.takeMineralFromStorage()
         }
         const err = this.creep.withdraw(source, RESOURCE_ENERGY, amountAvailable)
         if (err !== OK) {

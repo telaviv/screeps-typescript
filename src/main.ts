@@ -39,6 +39,7 @@ import { LogisticsCreep } from 'roles/logistics-constants'
 import { MatrixCacheManager } from 'matrix-cache'
 import RoleLogistics from 'roles/logistics'
 import { ScoutManager } from 'managers/scout-manager'
+import { runMarket } from 'managers/market-manager'
 import { World } from 'utils/world'
 import { assignMines } from 'managers/mine-manager'
 import { ensureSlidingWindow } from 'room-window'
@@ -389,6 +390,7 @@ const initialize = wrap(() => {
     // ScoutManager subscriptions run every tick to pick up rooms that newly gained features.
     ScoutManager.addSubscriptions()
     runEmpire()
+    runMarket()
     if (Game.time % 11 === 0) {
         runSurvey()
     }
