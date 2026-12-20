@@ -1,4 +1,4 @@
-import { sortBy } from 'lodash'
+import sortBy from 'lodash/sortBy'
 
 import * as Logger from './logger'
 import { RoomType, findMyRooms, getRoomType } from './room'

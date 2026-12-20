@@ -1,4 +1,5 @@
-import { sortBy, sum } from 'lodash'
+import sortBy from 'lodash/sortBy'
+import sum from 'lodash/sum'
 
 import * as Logger from 'utils/logger'
 import { ATTACKERS_COUNT } from 'spawn/strategy/constants'

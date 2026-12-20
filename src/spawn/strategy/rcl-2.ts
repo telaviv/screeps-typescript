@@ -1,4 +1,4 @@
-import { sortBy } from 'lodash'
+import sortBy from 'lodash/sortBy'
 
 import { canSpendSurplus } from 'storage-pacing'
 import * as Logger from 'utils/logger'

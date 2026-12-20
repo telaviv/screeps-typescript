@@ -9,7 +9,7 @@
  * until the last new base has a spawn.
  */
 import { AccountingWindow, summarize } from 'accounting'
-import { sum } from 'lodash'
+import sum from 'lodash/sum'
 import { WarStatus } from 'war-department'
 import { isClaimRoomTask } from 'managers/room-manager'
 

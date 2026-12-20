@@ -1,4 +1,4 @@
-import { sortBy } from 'lodash'
+import sortBy from 'lodash/sortBy'
 
 import * as Logger from 'utils/logger'
 import * as PickupTask from 'tasks/pickup'

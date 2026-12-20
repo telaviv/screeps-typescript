@@ -1,4 +1,5 @@
-import { includes, groupBy } from 'lodash'
+import includes from 'lodash/includes'
+import groupBy from 'lodash/groupBy'
 
 import { WithdrawTask, Withdrawable } from './types'
 import { mprofile, profile } from 'utils/profiling'

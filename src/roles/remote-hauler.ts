@@ -34,7 +34,7 @@ import {
 } from 'utils/mine-travel'
 import { getRenewInformation } from 'utils/creep'
 import { profile, wrap } from 'utils/profiling'
-import { sortBy } from 'lodash'
+import sortBy from 'lodash/sortBy'
 import { GIVE_UP_STUCK_TICKS, avoidTarget, isAvoided } from 'utils/deadlock'
 
 declare global {

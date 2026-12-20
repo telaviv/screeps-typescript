@@ -1,5 +1,6 @@
 import * as Logger from 'utils/logger'
-import { constant, times } from 'lodash'
+import constant from 'lodash/constant'
+import times from 'lodash/times'
 
 /**
  * Creates a body plan for a creep based on the given capacity and body part plan.

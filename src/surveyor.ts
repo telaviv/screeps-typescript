@@ -1,4 +1,4 @@
-import { each } from 'lodash'
+import each from 'lodash/each'
 import semverGte from 'semver/functions/gte'
 
 import * as Logger from 'utils/logger'

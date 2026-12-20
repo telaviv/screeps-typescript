@@ -1,7 +1,7 @@
 /* eslint-disable no-underscore-dangle */
 
 import { SourceMapConsumer } from 'source-map'
-import { escape } from 'lodash'
+import escape from 'lodash/escape'
 
 export default class ErrorMapper {
     // Cache consumer

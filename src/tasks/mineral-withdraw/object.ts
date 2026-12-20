@@ -1,4 +1,4 @@
-import { groupBy } from 'lodash'
+import groupBy from 'lodash/groupBy'
 
 import { MineralWithdrawTask, MineralWithdrawable } from './types'
 import { mprofile, profile } from 'utils/profiling'

@@ -1,4 +1,4 @@
-import { isEqual } from 'lodash'
+import isEqual from 'lodash/isEqual'
 import semverGte from 'semver/functions/gte'
 
 import * as Logger from 'utils/logger'
