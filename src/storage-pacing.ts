@@ -61,6 +61,16 @@ export function storageFloor(room: Room): number {
     return STORAGE_FLOOR[room.controller?.level ?? 0] ?? 0
 }
 
+/** Whether the room's storage holds at least the target, above which spending is not limited */
+export function isAboveStorageTarget(room: Room): boolean {
+    const target = storageFloor(room) * STORAGE_TARGET_MULTIPLIER
+    return (
+        target > 0 &&
+        !!room.storage &&
+        room.storage.store.getUsedCapacity(RESOURCE_ENERGY) >= target
+    )
+}
+
 /**
  * Whether the room may spawn creeps it can do without: extra (latent) workers. It does not change
  * what creeps already spawned do. Paces that spawning by the stored energy:
@@ -73,11 +83,11 @@ export function canSpendSurplus(room: Room): boolean {
     if (!room.storage) {
         return true
     }
-    const stored = room.storage.store.getUsedCapacity(RESOURCE_ENERGY)
-    const floor = storageFloor(room)
-    if (stored >= floor * STORAGE_TARGET_MULTIPLIER) {
+    if (isAboveStorageTarget(room)) {
         return true
     }
+    const stored = room.storage.store.getUsedCapacity(RESOURCE_ENERGY)
+    const floor = storageFloor(room)
     if (stored < floor) {
         Logger.debug('storage-pacing:below-floor', room.name, stored, floor)
         return false

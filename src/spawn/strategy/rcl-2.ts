@@ -30,6 +30,7 @@ import {
     getLatentWorkerInterval,
     getLimitedCapacity,
     isEnergyRestricted,
+    isLatentWorkerDue,
     shouldOperateAtLimitedCapacity,
 } from './utils'
 import { isTravelTask } from 'tasks/travel/utils'
@@ -783,7 +784,7 @@ const createLatentWorkers = wrap((spawn: StructureSpawn, capacity?: number): voi
             return
         }
         let cerr: ScreepsReturnCode | null = null
-        if (Game.time - (room.memory.lastLatentWorker ?? 0) >= getLatentWorkerInterval(room)) {
+        if (isLatentWorkerDue(room)) {
             cerr = RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, { capacity })
         } else {
             Logger.info(

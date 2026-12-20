@@ -2,6 +2,7 @@ import { expect } from 'chai'
 import {
     STORAGE_SAMPLE_INTERVAL,
     canSpendSurplus,
+    isAboveStorageTarget,
     recordStorage,
     storageTrend,
 } from '../../src/storage-pacing'
@@ -69,6 +70,21 @@ describe('storage pacing', () => {
         stored = 200000
         run(1000, -20)
         expect(canSpendSurplus(room)).to.equal(true)
+    })
+
+    it('is above the target from three times the floor', () => {
+        stored = 149999
+        expect(isAboveStorageTarget(room)).to.equal(false)
+        stored = 150000
+        expect(isAboveStorageTarget(room)).to.equal(true)
+    })
+
+    it('is never above the target without storage, or below RCL 4', () => {
+        delete room.storage
+        expect(isAboveStorageTarget(room)).to.equal(false)
+        room.storage = { store: { getUsedCapacity: () => 1000000 } }
+        room.controller.level = 3
+        expect(isAboveStorageTarget(room)).to.equal(false)
     })
 
     it('does not pace rooms without storage', () => {

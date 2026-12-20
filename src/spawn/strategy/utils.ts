@@ -4,11 +4,23 @@ import { DataPoint, exponential, logarithmic, polynomial, Result } from 'regress
 import { LATENT_WORKER_INTERVAL_MULTIPLIER } from './constants'
 import { getSlidingEnergy } from 'room-window'
 import { wrap } from 'utils/profiling'
+import { isAboveStorageTarget } from 'storage-pacing'
 import RoomQuery from '../room-query'
 
 /** Calculates delay between spawning "latent" workers based on room's energy capacity */
 export function getLatentWorkerInterval(room: Room): number {
     return Math.floor(minAvailableEnergy(room) * LATENT_WORKER_INTERVAL_MULTIPLIER)
+}
+
+/**
+ * Whether the room may spawn its next latent worker: once the interval has passed since the last,
+ * or at any time while storage is above its target, so a full storage turns into upgrading.
+ */
+export function isLatentWorkerDue(room: Room): boolean {
+    return (
+        isAboveStorageTarget(room) ||
+        Game.time - (room.memory.lastLatentWorker ?? 0) >= getLatentWorkerInterval(room)
+    )
 }
 
 const ENERGY_DATA: DataPoint[] = [
