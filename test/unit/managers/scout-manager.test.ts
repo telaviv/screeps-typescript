@@ -9,7 +9,7 @@ import {
     EXPIRATION_TTL,
     FREE_BASE_REFRESH_TICKS,
     FREE_ROOM_REFRESH_TICKS,
-    REFRESH_TICKS_PER_LEVEL,
+    OTHER_BASE_REFRESH_TICKS,
     ScoutManager,
     findMostRewardingRoom,
     refreshTicks,
@@ -342,12 +342,9 @@ describe('refreshTicks', () => {
         ;(global as any).USERNAME = 'BigSean'
     })
 
-    it("looks at another player's room sooner the lower its controller level", () => {
-        const owned = (level?: number) => ({ controllerOwner: 'Eltee', controllerLevel: level })
-        expect(refreshTicks(owned(1) as any)).to.equal(REFRESH_TICKS_PER_LEVEL)
-        expect(refreshTicks(owned(8) as any)).to.equal(REFRESH_TICKS_PER_LEVEL * 8)
-        // Recorded before levels were: looked at soon, to learn it
-        expect(refreshTicks(owned() as any)).to.equal(REFRESH_TICKS_PER_LEVEL)
+    it("looks at another player's base about once a week", () => {
+        expect(refreshTicks({ controllerOwner: 'Eltee' } as any)).to.equal(OTHER_BASE_REFRESH_TICKS)
+        expect(OTHER_BASE_REFRESH_TICKS).to.be.within(120000, 150000)
     })
 
     it('looks at a free room planned as a base more often than other free rooms', () => {

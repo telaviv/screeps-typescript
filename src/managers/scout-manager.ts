@@ -43,8 +43,6 @@ const MAX_SCOUTS = 3
 const ROOMS_PER_SCOUT = 20
 /** Bases from this controller level spawn scouts, when one can reach: younger ones need energy */
 const MIN_SCOUT_SPAWN_LEVEL = 3
-/** Ticks before another player's room is looked at again, for each level of its controller */
-export const REFRESH_TICKS_PER_LEVEL = 5000
 /** Ticks before a free room planned as a base is looked at again: another player may take it */
 export const FREE_BASE_REFRESH_TICKS = 10000
 /** Ticks before any other free room is looked at again: a player's base there is a neighbor */
@@ -53,6 +51,11 @@ export const FREE_ROOM_REFRESH_TICKS = 30000
 const TIME_PER_TICK = 4.7 // seconds on shard 0
 /** How long a path-blocked room stays blacklisted (24 hours in ticks) */
 const PATH_BLOCK_TTL = (60 * 60 * 24) / TIME_PER_TICK
+/**
+ * Ticks before another player's base is looked at again: about a week. Seldom, as a scout
+ * walking in may meet its towers, and bases are rarely given up.
+ */
+export const OTHER_BASE_REFRESH_TICKS = (60 * 60 * 24 * 7) / TIME_PER_TICK
 /** Time-to-live for scout data by room distance (in ticks) */
 export const DistanceTTL: Record<number, number> = {
     1: (60 * 60 * 24) / TIME_PER_TICK,
@@ -120,8 +123,6 @@ export interface ScoutMemory {
     sourcePositions?: Record<Id<Source>, Position>
     /** Position of the controller */
     controllerPosition?: Position
-    /** Controller level of another player's room */
-    controllerLevel?: number
     /** Position of the mineral */
     mineralPosition?: Position
     /** Remaining safe mode ticks */
@@ -311,14 +312,13 @@ global.scout = {
 }
 
 /**
- * Ticks after which a scouted room is looked at again. Another player's room is looked at sooner
- * the lower its controller level, as a young base is the likeliest to be given up or destroyed.
- * A free room planned as a base is looked at often, as another player could take it. Any other
+ * Ticks after which a scouted room is looked at again. Another player's base is looked at about
+ * once a week, to see it given up or destroyed. A free room planned as a base is looked at often, as another player could take it. Any other
  * free room is looked at less often: a player's base there would still be a neighbor.
  */
 export function refreshTicks(scout: ScoutMemory, plan?: ConstructionFeaturesV3): number {
     if (scout.controllerOwner && scout.controllerOwner !== global.USERNAME) {
-        return REFRESH_TICKS_PER_LEVEL * (scout.controllerLevel ?? 1)
+        return OTHER_BASE_REFRESH_TICKS
     }
     return plan?.type === 'base' ? FREE_BASE_REFRESH_TICKS : FREE_ROOM_REFRESH_TICKS
 }
@@ -793,13 +793,11 @@ class ScoutManager {
         if (controller && controller.owner) {
             scoutMemory.controllerOwner = controller.owner.username
             scoutMemory.controllerProgress = controller.progressTotal
-            scoutMemory.controllerLevel = controller.level
             scoutMemory.enemyThatsMining = undefined
         } else {
             // Clear the previous owner, or an abandoned room stays off limits while we can see it
             scoutMemory.controllerOwner = undefined
             scoutMemory.controllerProgress = undefined
-            scoutMemory.controllerLevel = undefined
             scoutMemory.hasInvaderCore = ScoutManager.hasInvaderCore(room)
             scoutMemory.enemyThatsMining = ScoutManager.enemyThatsMining(room)
         }

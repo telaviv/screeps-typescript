@@ -92,6 +92,18 @@ describe('moveToRoom routes', () => {
         expect(routeCallback(1)('W55S36', 'W55S37')).to.equal(Infinity)
     })
 
+    it("keeps the route out of another player's room next to the creep", () => {
+        Memory.rooms.W55S36 = { scout: { controllerOwner: 'Conventia' } } as any
+        moveToRoom(scout('W56S37'), 'W53S37')
+        expect(routeCallback(0)('W56S37', 'W55S36')).to.equal(Infinity)
+    })
+
+    it("can still travel to another player's room", () => {
+        Memory.rooms.W55S36 = { scout: { controllerOwner: 'Conventia' } } as any
+        moveToRoom(scout('W56S37'), 'W55S36')
+        expect(routeCallback(0)('W56S37', 'W55S36')).to.equal(undefined)
+    })
+
     it('can still travel to a keeper room', () => {
         moveToRoom(scout('W56S37'), 'W55S36')
         expect(routeCallback(0)('W56S37', 'W55S36')).to.equal(undefined)

@@ -125,15 +125,15 @@ function routeCallback(fromRoom: string, toRoom: string): number | undefined {
     return undefined
 }
 
+/**
+ * Route cost when travelling to a room: the destination and the creep's own room may always be
+ * entered, whatever their owner. Every other room entered follows the room rules, the creep's
+ * neighbors too: the search may not enter an unsafe room, so a route through one fails.
+ */
 const moveToRoomRouteCallback =
     (room: string, currentRoom: string) =>
     (fromRoom: string, toRoom: string): number | undefined => {
-        if (
-            toRoom === room ||
-            fromRoom === room ||
-            toRoom === currentRoom ||
-            fromRoom === currentRoom
-        ) {
+        if (toRoom === room || toRoom === currentRoom) {
             return undefined
         }
         return routeCallback(fromRoom, toRoom)
