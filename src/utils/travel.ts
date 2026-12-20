@@ -29,6 +29,8 @@ declare global {
 }
 
 const MAX_ROOM_RANGE = 20
+/** Range from a room's center that takes in every tile of the room, its edges included */
+const ANY_TILE_RANGE = 25
 const ASTAR_DEBUG_CPU_THRESHOLD = 0
 
 type MoveToTarget = _HasRoomPosition | RoomPosition | MoveTarget | RoomPosition[] | MoveTarget[]
@@ -285,9 +287,9 @@ export const moveToRoom = wrap(
     (
         creep: Creep,
         roomName: string,
-        opts: MoveOpts & { skipMinePath?: boolean } = {},
+        opts: MoveOpts & { skipMinePath?: boolean; anyTile?: boolean } = {},
     ): ReturnType<typeof moveToCartographer> => {
-        const { skipMinePath, ...cartographerOpts } = opts
+        const { skipMinePath, anyTile, ...cartographerOpts } = opts
         const startCPU = Game.cpu.getUsed()
         Logger.info('moveToRoom:starting', creep.name, creep.room.name, roomName, startCPU)
         if (creep.fatigue > 0) {
@@ -338,7 +340,10 @@ export const moveToRoom = wrap(
         }
 
         const moveToCartographerStartCPU = Game.cpu.getUsed()
-        const target = { pos: new RoomPosition(25, 25, roomName), range: MAX_ROOM_RANGE }
+        const target = {
+            pos: new RoomPosition(25, 25, roomName),
+            range: anyTile ? ANY_TILE_RANGE : MAX_ROOM_RANGE,
+        }
         const search = searchAlongRoute(
             creep.room.name,
             roomName,

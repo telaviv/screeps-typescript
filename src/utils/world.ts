@@ -145,6 +145,12 @@ export function safeRoomCallback(roomName: string): boolean {
  * Whether another player owns a room within distance rooms of roomName. Every exit counts:
  * World.getClosestRooms skips unsafe rooms, so it never reaches the rooms other players own.
  */
+/** Whether another player owns a room, as scouted */
+export function isOtherPlayersRoom(roomName: string): boolean {
+    const owner = Memory.rooms[roomName]?.scout?.controllerOwner
+    return owner !== undefined && owner !== global.USERNAME
+}
+
 export function isNearEnemyBase(roomName: string, distance: number): boolean {
     return findEnemyBaseDistance(roomName, distance) !== null
 }

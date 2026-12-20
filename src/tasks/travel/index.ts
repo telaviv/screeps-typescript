@@ -5,6 +5,7 @@ import autoIncrement from 'utils/autoincrement'
 import { getConstructionFeaturesV3 } from 'construction-features'
 import { isTravelTask } from './utils'
 import { moveToRoom } from 'utils/travel'
+import { isOtherPlayersRoom } from 'utils/world'
 import { wrap } from 'utils/profiling'
 
 export const makeRequest = wrap((creep: ResourceCreep, destination: string): boolean => {
@@ -83,7 +84,10 @@ export function failedSearchRecently(creep: Creep): boolean {
 
 /** Completes when creep reaches the destination room center. Permanent tasks wait for construction features. */
 export const run = wrap((task: TravelTask, creep: ResourceCreep): boolean => {
-    if (creep.room.name === task.destination && creep.pos.inRangeTo(25, 25, 23)) {
+    // Another player's room is reached at any tile: its walls may keep creeps from the middle,
+    // and a creep anywhere in it gives vision of it
+    const anyTile = isOtherPlayersRoom(task.destination)
+    if (creep.room.name === task.destination && (anyTile || creep.pos.inRangeTo(25, 25, 23))) {
         if (getConstructionFeaturesV3(creep.room)) {
             if (task.permanent) {
                 stepOffRoad(creep)
@@ -107,6 +111,7 @@ export const run = wrap((task: TravelTask, creep: ResourceCreep): boolean => {
         return false
     }
     const err = moveToRoom(creep, task.destination, {
+        anyTile,
         maxOps: MAX_TRAVEL_OPS,
         reusePath: 100,
         ...(task.ignoreDenylist && {

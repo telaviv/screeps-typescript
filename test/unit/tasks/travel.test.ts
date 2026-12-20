@@ -48,4 +48,28 @@ describe('travel task', () => {
         expect(task.complete).to.equal(true)
         expect(Memory.pathBlockedRooms).to.have.property(TARGET, 1000)
     })
+
+    describe("in another player's room", () => {
+        beforeEach(() => {
+            ;(global as any).USERNAME = 'me'
+            Memory.rooms[TARGET] = { scout: { controllerOwner: 'enemy' } } as any
+        })
+
+        it('aims for any tile of it, since walls may keep creeps from the middle', () => {
+            travel(false)
+            expect(moveToRoom.firstCall.args[2].anyTile).to.equal(true)
+        })
+
+        it('is reached on its edge', () => {
+            creep.room = { name: TARGET }
+            creep.pos = { inRangeTo: () => false }
+            expect(travel(false).done).to.equal(true)
+            expect(moveToRoom.callCount).to.equal(0)
+        })
+    })
+
+    it('aims near the middle of a room no other player owns', () => {
+        travel(false)
+        expect(moveToRoom.firstCall.args[2].anyTile).to.equal(false)
+    })
 })
