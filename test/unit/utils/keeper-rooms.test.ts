@@ -78,6 +78,20 @@ describe('moveToRoom routes', () => {
         expect(callback('W57S36', 'W56S37')).to.equal(Infinity)
     })
 
+    it('keeps the route off a keeper room side that the keeper areas cut off', () => {
+        // W55S36's bottom edge is wall except next to a source: no way south avoids its keeper
+        ;(Game.map as any).getRoomTerrain = () => ({
+            get: (x: number, y: number) => (y === 49 && (x < 21 || x > 29) ? TERRAIN_MASK_WALL : 0),
+        })
+        Memory.rooms.W55S36 = { scout: { sourcePositions: {} } } as any
+        moveToRoom(scout('W56S37'), 'W53S37')
+        expect(routeCallback(0)('W55S37', 'W55S36')).to.equal(undefined)
+        Memory.rooms.W55S36 = { scout: { sourcePositions: { a: { x: 25, y: 45 } } } } as any
+        moveToRoom(scout('W56S37'), 'W53S37')
+        expect(routeCallback(1)('W55S37', 'W55S36')).to.equal(Infinity)
+        expect(routeCallback(1)('W55S36', 'W55S37')).to.equal(Infinity)
+    })
+
     it('can still travel to a keeper room', () => {
         moveToRoom(scout('W56S37'), 'W55S36')
         expect(routeCallback(0)('W56S37', 'W55S36')).to.equal(undefined)

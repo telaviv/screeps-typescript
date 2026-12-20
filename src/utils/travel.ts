@@ -13,6 +13,7 @@ import { RoadGraph } from 'types'
 import { MoveToReturnCode } from './creep'
 import { RoomType, getRoomType } from './room'
 import { safeRoomCallback } from './world'
+import { KEEPER_AVOID_RANGE, avoidKeeperAreas, crossesCutKeeperSide } from './keeper-areas'
 import { wrap } from './profiling'
 import { trackPosition } from './deadlock'
 import * as Logger from './logger'
@@ -94,34 +95,7 @@ function hasRoomPosition(target: MoveToTarget): target is _HasRoomPosition {
     return (target as _HasRoomPosition).pos !== undefined
 }
 
-/**
- * Tiles this close to a keeper room's sources and mineral are within a keeper's reach: a keeper
- * stands next to its source, and its ranged attack reaches 3 tiles. Cartographer blocks 5, which
- * closes the way through some keeper rooms, such as W54S36.
- */
-export const KEEPER_AVOID_RANGE = 4
-
-/**
- * Blocks the tiles around a keeper room's sources and mineral, where its keepers stay, using the
- * positions scouting recorded. A creep can then cross the room without passing a keeper.
- */
-export function avoidKeeperAreas(roomName: string, matrix: CostMatrix): CostMatrix {
-    const scout = Memory.rooms[roomName]?.scout
-    const keeperSpots = [
-        ...Object.values(scout?.sourcePositions ?? {}),
-        ...(scout?.mineralPosition ? [scout.mineralPosition] : []),
-    ]
-    for (const spot of keeperSpots) {
-        for (let x = spot.x - KEEPER_AVOID_RANGE; x <= spot.x + KEEPER_AVOID_RANGE; x++) {
-            for (let y = spot.y - KEEPER_AVOID_RANGE; y <= spot.y + KEEPER_AVOID_RANGE; y++) {
-                if (x >= 0 && x <= 49 && y >= 0 && y <= 49) {
-                    matrix.set(x, y, 255)
-                }
-            }
-        }
-    }
-    return matrix
-}
+export { KEEPER_AVOID_RANGE, avoidKeeperAreas }
 
 function roomCallback(roomName: string, forceSafe?: true): CostMatrix | boolean {
     if (!forceSafe && !safeRoomCallback(roomName)) {
@@ -140,10 +114,12 @@ function roomCallback(roomName: string, forceSafe?: true): CostMatrix | boolean 
 
 /**
  * Route cost of a room: unsafe rooms are left out. Source keeper rooms are allowed, since the
- * travel matrix keeps creeps away from their keepers, and the direct way is usually shorter.
+ * travel matrix keeps creeps away from their keepers, and the direct way is usually shorter, but
+ * not through an exit side the keeper areas cut off: no path keeping away from the keepers
+ * crosses there.
  */
 function routeCallback(fromRoom: string, toRoom: string): number | undefined {
-    if (!safeRoomCallback(toRoom)) {
+    if (!safeRoomCallback(toRoom) || crossesCutKeeperSide(fromRoom, toRoom)) {
         return Infinity
     }
     return undefined

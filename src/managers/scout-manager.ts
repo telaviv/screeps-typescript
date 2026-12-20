@@ -118,6 +118,12 @@ export interface ScoutMemory {
     /** Array of blocked exit directions ("1", "3", "5", "7") */
     respawnBlocks?: string[]
     /**
+     * Exit sides of a keeper room, as FIND_EXIT_* directions, that no way avoiding the keeper
+     * areas leads to from another side (see getKeeperCutSides). Worked out when first needed, so
+     * it is worked out again each time the scout data is recorded again.
+     */
+    keeperCutSides?: string[]
+    /**
      * Constructed walls with more than MAX_DISMANTLE_WALL_HITS, as y * 50 + x to keep Memory
      * small, if there are any
      */
