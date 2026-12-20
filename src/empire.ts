@@ -107,6 +107,12 @@ function expansionStatus(): void {
         ].join('\n'),
     )
     findClaimCandidates()
+    const later = new Empire().findCandidatesComingIntoReach()
+    console.log(
+        'Coming into reach when young bases reach 650 energy capacity: ' +
+            (later.map((r) => `${r.candidate} (${r.distance} from ${r.base})`).join(', ') ||
+                'none'),
+    )
 }
 
 /**
@@ -336,13 +342,13 @@ export default class Empire {
     /**
      * Finds rooms that are valid candidates for claiming.
      * Filters by distance, construction features, and enemy proximity.
+     * @param bases - Rooms to measure reach from: by default those that can launch a claim
      * @returns Array of room names sorted by distance
      */
     @profile
-    findClaimCandidates(): string[] {
+    findClaimCandidates(bases = findClaimCapableRooms().map((room) => room.name)): string[] {
         const world = new World()
-        const roomNames = findClaimCapableRooms().map((room) => room.name)
-        const closestRooms = world.getClosestRooms(roomNames, MAX_CLAIM_DISTANCE)
+        const closestRooms = world.getClosestRooms(bases, MAX_CLAIM_DISTANCE)
         if (closestRooms.length === 0) return []
         const candidates = closestRooms.filter(({ roomName }) => {
             if (!Memory.rooms[roomName] || isClaimBlacklisted(roomName)) return false
@@ -355,6 +361,27 @@ export default class Empire {
         })
         candidates.sort(({ distance: a }, { distance: b }) => a - b)
         return candidates.map(({ roomName }) => roomName)
+    }
+
+    /**
+     * Claim candidates that are in reach only of our young bases, those that cannot launch a
+     * claim yet, with the nearest young base: they become candidates as that base grows.
+     */
+    findCandidatesComingIntoReach(): { candidate: string; base: string; distance: number }[] {
+        const claimers = new Set(findClaimCapableRooms().map((room) => room.name))
+        const ownRooms = this.rooms.map((room) => room.name)
+        const youngBases = ownRooms.filter((name) => !claimers.has(name))
+        if (youngBases.length === 0) return []
+        const inReach = new Set(this.findClaimCandidates())
+        const world = new World()
+        const later: { candidate: string; base: string; distance: number }[] = []
+        for (const candidate of this.findClaimCandidates(ownRooms)) {
+            if (inReach.has(candidate)) continue
+            const nearest = world.getClosestRoom(candidate, youngBases, MAX_CLAIM_DISTANCE)
+            if (!nearest) continue
+            later.push({ candidate, base: nearest.roomName, distance: nearest.distance })
+        }
+        return later
     }
 
     /**
