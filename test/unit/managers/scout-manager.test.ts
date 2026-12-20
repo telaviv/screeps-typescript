@@ -6,9 +6,15 @@ import { expect } from 'chai'
 
 import {
     DistanceTTL,
+    EXPIRATION_TTL,
+    FREE_BASE_REFRESH_TICKS,
+    FREE_ROOM_REFRESH_TICKS,
+    REFRESH_TICKS_PER_LEVEL,
     ScoutManager,
     findMostRewardingRoom,
+    refreshTicks,
 } from '../../../src/managers/scout-manager'
+import * as roomUtils from '../../../src/utils/room'
 
 /** Exits of a grid of rooms WxNy: each room leads to the rooms one step along x or y */
 const gridExits = (roomName: string): ExitsInformation => {
@@ -134,10 +140,14 @@ describe('ScoutManager.run spawn requests', () => {
     let savedMemory: any
     let stubs: SinonStub[]
 
+    /** The rooms the world finds around the owned rooms */
+    let areaRooms: string[]
+
     const addScout = (name: string, destination?: string, room = HOME) => {
         globals.Game.creeps[name] = {
             name,
             room: { name: room },
+            suicide: stub(),
             memory: {
                 role: 'scout',
                 tasks: destination ? [{ type: 'travel', destination, permanent: false }] : [],
@@ -147,8 +157,7 @@ describe('ScoutManager.run spawn requests', () => {
 
     const runManager = () => {
         const world = {
-            getClosestRooms: () =>
-                ['W1N1', 'W2N2', 'W4N4', 'W5N3'].map((roomName) => ({ roomName, distance: 1 })),
+            getClosestRooms: () => areaRooms.map((roomName) => ({ roomName, distance: 1 })),
             describeExits: gridExits,
         }
         new ScoutManager(world as any, new Map([[HOME, 0]]), {}, 100).run()
@@ -161,11 +170,13 @@ describe('ScoutManager.run spawn requests', () => {
         savedGame = globals.Game
         savedMemory = globals.Memory
         globals.Memory = { rooms: { [HOME]: {} } }
+        areaRooms = ['W1N1', 'W2N2', 'W4N4', 'W5N3']
         globals.Game = {
             ...savedGame,
             creeps: {},
             rooms: { [HOME]: { name: HOME, memory: globals.Memory.rooms[HOME] } },
             map: {
+                describeExits: gridExits,
                 getRoomLinearDistance: (a: string, b: string) => {
                     const [ax, ay] = a.match(/\d+/g)!.map(Number)
                     const [bx, by] = b.match(/\d+/g)!.map(Number)
@@ -193,15 +204,21 @@ describe('ScoutManager.run spawn requests', () => {
         expect(queuedRooms()).to.deep.equal(['W1N1'])
     })
 
-    it('requests a second scout while only one is busy', () => {
+    it('requests a second scout once there are more than 20 rooms to scout', () => {
         addScout('scout1', 'W1N1')
         runManager()
-        expect(queuedRooms()).to.deep.equal(['W2N2'])
+        expect(queuedRooms()).to.deep.equal([])
+        // 21 rooms: W10N1, W20N1 and W30N1 are highways, which are not scouted
+        areaRooms = Array.from({ length: 24 }, (_, i) => `W${i + 1}N1`)
+        runManager()
+        expect(queuedRooms()).to.deep.equal(['W2N1'])
     })
 
-    it("does not request another scout while both of a room's scouts are busy", () => {
+    it('keeps no more than 3 scouts however many rooms there are to scout', () => {
+        areaRooms = Array.from({ length: 100 }, (_, i) => `W${i + 1}N1`)
         addScout('scout1', 'W1N1')
-        addScout('scout2', 'W2N2')
+        addScout('scout2', 'W2N1')
+        addScout('scout3', 'W3N1')
         runManager()
         expect(queuedRooms()).to.deep.equal([])
     })
@@ -226,11 +243,48 @@ describe('ScoutManager.run spawn requests', () => {
         expect(globals.Game.creeps.scout1.memory.tasks[0].destination).to.equal('W5N3')
     })
 
-    it('leaves a scout too far from every room waiting, and sends one from a closer base', () => {
+    it('sends a scout with no room to scout within reach to the nearest one anyway', () => {
         addScout('scout1', undefined, 'W20N3')
         runManager()
-        expect(globals.Game.creeps.scout1.memory.tasks).to.deep.equal([])
-        expect(queuedRooms()).to.deep.equal(['W1N1'])
+        expect(globals.Game.creeps.scout1.memory.tasks[0].destination).to.equal('W5N3')
+    })
+
+    it('retires an idle scout when nothing is left to scout', () => {
+        areaRooms = []
+        addScout('scout1')
+        runManager()
+        expect(globals.Game.creeps.scout1.suicide.calledOnce).to.equal(true)
+    })
+
+    it('looks at a scouted room again once it is due, after rooms never scouted', () => {
+        const scouted = { updatedAt: 1, version: '9.9.9' }
+        globals.Memory.rooms.W1N1 = { scout: scouted }
+        const features = { W1N1: { type: 'mine' } } as any
+        const world = {
+            getClosestRooms: () => areaRooms.map((roomName) => ({ roomName, distance: 1 })),
+            describeExits: gridExits,
+        }
+        const at = (time: number) =>
+            new ScoutManager(world as any, new Map([[HOME, 0]]), features, time)
+        expect(at(FREE_ROOM_REFRESH_TICKS).findRoomsToScout(new Set())).to.deep.equal([
+            'W2N2',
+            'W5N3',
+        ])
+        expect(at(FREE_ROOM_REFRESH_TICKS + 1).findRoomsToScout(new Set())).to.deep.equal([
+            'W2N2',
+            'W5N3',
+            'W1N1',
+        ])
+    })
+
+    it('keeps old scout data inside the area, and clears it outside', () => {
+        // The manager runs at tick 100
+        const old = { updatedAt: 100 - EXPIRATION_TTL - 1, version: '9.9.9' }
+        globals.Memory.rooms.W1N1 = { scout: { ...old } }
+        globals.Memory.rooms.W31N31 = { scout: { ...old } }
+        runManager()
+        expect(globals.Memory.rooms.W1N1.scout).to.not.equal(undefined)
+        expect(globals.Memory.rooms.W31N31.scout).to.equal(undefined)
     })
 
     it('passes over a room no base can send a scout to', () => {
@@ -280,5 +334,58 @@ describe('findMostRewardingRoom', () => {
             ) as ExitsInformation
         }
         expect(findMostRewardingRoom('W5N5', rooms, exits)).to.equal('W7N5')
+    })
+})
+
+describe('refreshTicks', () => {
+    before(() => {
+        ;(global as any).USERNAME = 'BigSean'
+    })
+
+    it("looks at another player's room sooner the lower its controller level", () => {
+        const owned = (level?: number) => ({ controllerOwner: 'Eltee', controllerLevel: level })
+        expect(refreshTicks(owned(1) as any)).to.equal(REFRESH_TICKS_PER_LEVEL)
+        expect(refreshTicks(owned(8) as any)).to.equal(REFRESH_TICKS_PER_LEVEL * 8)
+        // Recorded before levels were: looked at soon, to learn it
+        expect(refreshTicks(owned() as any)).to.equal(REFRESH_TICKS_PER_LEVEL)
+    })
+
+    it('looks at a free room planned as a base more often than other free rooms', () => {
+        expect(refreshTicks({} as any, { type: 'base' } as any)).to.equal(FREE_BASE_REFRESH_TICKS)
+        expect(refreshTicks({} as any, { type: 'mine' } as any)).to.equal(FREE_ROOM_REFRESH_TICKS)
+        expect(FREE_BASE_REFRESH_TICKS).to.be.lessThan(FREE_ROOM_REFRESH_TICKS)
+    })
+})
+
+describe('findBestRoomToCreateScout', () => {
+    afterEach(() => {
+        ;(roomUtils.hasNoSpawns as any).restore?.()
+    })
+
+    const manager = (rooms: Record<string, number>) => {
+        ;(global as any).Game = {
+            ...(global as any).Game,
+            rooms: Object.fromEntries(
+                Object.entries(rooms).map(([name, level]) => [
+                    name,
+                    { name, controller: { level } },
+                ]),
+            ),
+        }
+        stub(roomUtils, 'hasNoSpawns').returns(false)
+        // The nearest owned room that passes the filter
+        const world = {
+            findBestOwnedRoom: (_room: string, _distance: number, _progress: any, opts: any) =>
+                Object.keys(rooms).find(opts.filter) ?? null,
+        }
+        return new ScoutManager(world as any, new Map(), {}, 100)
+    }
+
+    it('spawns scouts from a base at RCL 3 or more, even a farther one', () => {
+        expect(manager({ W1N1: 1, W2N1: 3 }).findBestRoomToCreateScout('W1N2')).to.equal('W2N1')
+    })
+
+    it('falls back to a younger base when no grown one can reach', () => {
+        expect(manager({ W1N1: 1 }).findBestRoomToCreateScout('W1N2')).to.equal('W1N1')
     })
 })

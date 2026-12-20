@@ -3,10 +3,11 @@ import { gte as semverGte } from 'semver'
 import * as Logger from 'utils/logger'
 import { ConstructionFeaturesV3, getConstructionFeaturesV3 } from 'construction-features'
 import { ENEMY_DISTANCE_BUFFER, MAX_CLAIM_DISTANCE } from '../constants'
-import { OwnedRoomProgress, World } from 'utils/world'
+import { OwnedRoomProgress, RoomDistanceInfo, World, isOtherPlayersRoom } from 'utils/world'
+import minBy from 'lodash/minBy'
+import sortBy from 'lodash/sortBy'
 import {
     findMyRooms,
-    findSpawnRooms,
     getRoomType,
     getSources,
     getWallTerrainCount,
@@ -32,12 +33,22 @@ const SCOUT_VERSION = '1.2.0'
 /** Maximum distance to scout from owned rooms */
 const MAX_SCOUT_DISTANCE = MAX_CLAIM_DISTANCE + ENEMY_DISTANCE_BUFFER
 /**
- * Farthest a roaming scout is sent from where it stands. Farther trips need more search than a
- * search is allowed, so they fail at full cost. Rooms beyond it wait for a scout from a closer base.
+ * Room steps within which a scout picks the way that passes the most rooms to scout. With no
+ * room to scout that close, it goes to the nearest one, however far.
  */
 const MAX_ROAM_DISTANCE = 5
-/** How many roaming (non-permanent) scouts to keep per owned room, including queued ones */
-const SCOUTS_PER_OWNED_ROOM = 2
+/** Most roaming (non-permanent) scouts at once, queued ones included */
+const MAX_SCOUTS = 3
+/** Rooms to scout for each scout: a scout lives to cross about 25 to 30 rooms */
+const ROOMS_PER_SCOUT = 20
+/** Bases from this controller level spawn scouts, when one can reach: younger ones need energy */
+const MIN_SCOUT_SPAWN_LEVEL = 3
+/** Ticks before another player's room is looked at again, for each level of its controller */
+export const REFRESH_TICKS_PER_LEVEL = 5000
+/** Ticks before a free room planned as a base is looked at again: another player may take it */
+export const FREE_BASE_REFRESH_TICKS = 10000
+/** Ticks before any other free room is looked at again: a player's base there is a neighbor */
+export const FREE_ROOM_REFRESH_TICKS = 30000
 /** Average seconds per tick on shard 0 */
 const TIME_PER_TICK = 4.7 // seconds on shard 0
 /** How long a path-blocked room stays blacklisted (24 hours in ticks) */
@@ -109,6 +120,8 @@ export interface ScoutMemory {
     sourcePositions?: Record<Id<Source>, Position>
     /** Position of the controller */
     controllerPosition?: Position
+    /** Controller level of another player's room */
+    controllerLevel?: number
     /** Position of the mineral */
     mineralPosition?: Position
     /** Remaining safe mode ticks */
@@ -119,8 +132,8 @@ export interface ScoutMemory {
     respawnBlocks?: string[]
     /**
      * Exit sides of a keeper room, as FIND_EXIT_* directions, that no way avoiding the keeper
-     * areas leads to from another side (see getKeeperCutSides). Worked out when first needed, so
-     * it is worked out again each time the scout data is recorded again.
+     * areas leads to from another side (see getKeeperCutSides). Worked out when first needed and
+     * kept: the terrain and the keeper spots it comes from never change.
      */
     keeperCutSides?: string[]
     /**
@@ -255,39 +268,18 @@ global.scout = {
             deniedRooms.forEach((room) => console.log(`  - ${room}`))
         }
     },
-    /** Show why each nearby room is being skipped (diagnose why scout.next returns null) */
+    /** Lists the rooms to scout, and whether each was never scouted or is due for a look */
     why: (): void => {
         const scoutManager = ScoutManager.create()
-        const world = new World()
-        const ownedRooms = Object.values(Game.rooms)
-            .filter((r) => r.controller?.my)
-            .map((r) => r.name)
-        const closestRooms = world.getClosestRooms(ownedRooms, MAX_SCOUT_DISTANCE)
-        const pathBlockedRooms = Memory.pathBlockedRooms ?? {}
-        console.log(`Checking ${closestRooms.length} rooms within distance ${MAX_SCOUT_DISTANCE}`)
-        let needsScouting = 0
-        for (const { roomName, distance } of closestRooms) {
-            const roomType = getRoomType(roomName)
-            if (roomType !== RoomType.ROOM) continue
-            const hasFeatures = !!(featureRoomCache ?? {})[roomName]
-            const hasValidScout = scoutManager.hasValidScoutData(roomName)
-            const isManuallyDenied = Memory.rooms[roomName]?.scout?.manuallyDenied ?? false
-            const blockedAt = pathBlockedRooms[roomName]
-            const isPathBlocked = blockedAt !== undefined && Game.time - blockedAt < PATH_BLOCK_TTL
-            if (hasFeatures && hasValidScout && !isManuallyDenied && !isPathBlocked) continue
-            needsScouting++
-            const reasons: string[] = []
-            if (!hasFeatures) reasons.push('no-features')
-            if (!hasValidScout) reasons.push('no-scout-data')
-            if (isManuallyDenied) reasons.push('manually-denied')
-            if (isPathBlocked)
-                reasons.push(`path-blocked(age:${Game.time - blockedAt}/${PATH_BLOCK_TTL})`)
-            const status = isManuallyDenied || isPathBlocked ? 'SKIP' : 'NEEDS-SCOUT'
-            console.log(`  [${status}] ${roomName} d=${distance}: ${reasons.join(', ')}`)
-        }
-        if (needsScouting === 0) {
-            console.log('All nearby rooms have features + valid scout data — nothing to do.')
-            console.log(`Path-blocked rooms: ${Object.keys(pathBlockedRooms).join(', ') || 'none'}`)
+        const rooms = scoutManager.findRoomsToScout(new Set())
+        console.log(`${rooms.length} rooms to scout, never scouted first, then due for a look`)
+        for (const roomName of rooms) {
+            const scout = Memory.rooms[roomName]?.scout
+            const age = scout?.updatedAt ? Game.time - scout.updatedAt : '-'
+            const status = scoutManager.scoutStatus(roomName)
+            console.log(
+                `  ${roomName}: ${status}, age ${age}, owner ${scout?.controllerOwner ?? '-'}`,
+            )
         }
     },
     /** Clear all path-blocked rooms so scouts can retry them */
@@ -316,6 +308,19 @@ global.scout = {
             }
         }
     },
+}
+
+/**
+ * Ticks after which a scouted room is looked at again. Another player's room is looked at sooner
+ * the lower its controller level, as a young base is the likeliest to be given up or destroyed.
+ * A free room planned as a base is looked at often, as another player could take it. Any other
+ * free room is looked at less often: a player's base there would still be a neighbor.
+ */
+export function refreshTicks(scout: ScoutMemory, plan?: ConstructionFeaturesV3): number {
+    if (scout.controllerOwner && scout.controllerOwner !== global.USERNAME) {
+        return REFRESH_TICKS_PER_LEVEL * (scout.controllerLevel ?? 1)
+    }
+    return plan?.type === 'base' ? FREE_BASE_REFRESH_TICKS : FREE_ROOM_REFRESH_TICKS
 }
 
 /**
@@ -374,6 +379,8 @@ class ScoutManager {
     private featureRoomData: Record<string, ConstructionFeaturesV3>
     /** Current game tick */
     private gameTime: number
+    /** The rooms to scout in, worked out once per manager */
+    private scoutArea?: RoomDistanceInfo[]
 
     /**
      * Creates a new ScoutManager.
@@ -397,11 +404,10 @@ class ScoutManager {
     /** Factory method to create a ScoutManager with current game state */
     static create(): ScoutManager {
         const world = new World()
+        // Every owned room, spawn or not: a new base's neighbors are scouted before its spawn is up
         const ownedRoomProgress = new Map<string, number>()
-        for (const room of findSpawnRooms()) {
-            if (room.controller?.my) {
-                ownedRoomProgress.set(room.name, room.controller.progressTotal)
-            }
+        for (const room of findMyRooms()) {
+            ownedRoomProgress.set(room.name, room.controller?.progressTotal ?? 0)
         }
 
         if (!featureRoomCache) {
@@ -462,7 +468,7 @@ class ScoutManager {
     /** Main scout manager loop - records data and dispatches scouts */
     @profile
     run(): void {
-        this.clearExpiredScoutData()
+        this.clearOldScoutData()
         for (const room of Object.values(Game.rooms)) {
             if (Memory.pathBlockedRooms?.[room.name]) {
                 delete Memory.pathBlockedRooms[room.name]
@@ -491,11 +497,15 @@ class ScoutManager {
         const idleScouts = scouts.filter(
             (s) => s.memory.tasks.length === 0 && !failedSearchRecently(s),
         )
-        // A scout with no room in reach waits without holding back a scout from a closer base
         let assigned = 0
         for (const idleScout of idleScouts) {
             const nextRoom = this.findNextRoomToScout(coveredDestinations, idleScout.room.name)
-            if (!nextRoom) continue
+            if (!nextRoom) {
+                // Nothing left to scout: a scout waiting for work only stands in the way
+                Logger.info('scout-manager:run:retire', idleScout.name)
+                idleScout.suicide()
+                continue
+            }
             idleScout.memory.tasks.push(createTravelTask(idleScout.name, nextRoom))
             coveredDestinations.add(nextRoom)
             assigned++
@@ -503,11 +513,14 @@ class ScoutManager {
 
         if (assigned > 0) return
 
-        // All scouts are busy. Only request another while under the cap: scout requests are
-        // spawned ahead of most other creeps, so an uncapped fleet starves the room.
+        // All scouts are busy. Only request another while the rooms to scout call for one: scout
+        // requests are spawned ahead of most other creeps, so a large fleet starves the room.
         const pendingScoutTasks = RoomManager.getAllScoutTasks()
-        const maxScouts = this.ownedRooms.length * SCOUTS_PER_OWNED_ROOM
-        if (scouts.length + pendingScoutTasks.length >= maxScouts) return
+        const wanted = Math.min(
+            MAX_SCOUTS,
+            Math.ceil(this.findRoomsToScout(new Set()).length / ROOMS_PER_SCOUT),
+        )
+        if (scouts.length + pendingScoutTasks.length >= wanted) return
 
         // Closest to the owned rooms first. A room no base with a spawn can reach is passed over,
         // so that it does not hold up scouting every room after it
@@ -555,7 +568,7 @@ class ScoutManager {
                 // Non-room types don't need scouting
                 return true
             }
-            return this.hasValidScoutData(roomName)
+            return this.scoutStatus(roomName) !== 'unseen'
         })
 
         if (allScouted) {
@@ -569,10 +582,9 @@ class ScoutManager {
     }
 
     /**
-     * Finds the next room that needs scouting: the closest to the owned rooms, or, for a scout
-     * already out, the one whose way there passes the most rooms that need scouting (see
-     * findMostRewardingRoom). Rooms are up to 11 apart, and a scout sent from one edge of that
-     * area to the other wastes its life walking and can exceed the path search limit.
+     * Finds the next room that needs scouting: the first in findRoomsToScout's order, or, for a
+     * scout already out, the one whose way there passes the most rooms that need scouting (see
+     * findMostRewardingRoom). With none within MAX_ROAM_DISTANCE, the nearest one, however far.
      * @param skipRooms - Rooms to exclude (e.g. already assigned to another scout this tick)
      * @param from - Room a scout is in, to pick the room for it
      */
@@ -582,61 +594,80 @@ class ScoutManager {
         if (!from || rooms.length === 0) {
             return rooms[0] ?? null
         }
-        return findMostRewardingRoom(from, rooms, (room) => this.world.describeExits(room))
+        return (
+            findMostRewardingRoom(from, rooms, (room) => this.world.describeExits(room)) ??
+            minBy(rooms, (room) => Game.map.getRoomLinearDistance(from, room)) ??
+            null
+        )
     }
 
     /**
-     * Rooms that need scouting, closest to the owned rooms first.
+     * Rooms within MAX_SCOUT_DISTANCE of the owned rooms, nearest first, reached through rooms
+     * creeps may enter. Other players' rooms next to those are included, though not passed
+     * through: scouts look in on them to see them change hands.
+     */
+    private findScoutArea(): RoomDistanceInfo[] {
+        if (this.scoutArea) {
+            return this.scoutArea
+        }
+        const reached = this.world.getClosestRooms(this.ownedRooms, MAX_SCOUT_DISTANCE)
+        const seen = new Set([...this.ownedRooms, ...reached.map(({ roomName }) => roomName)])
+        const others: RoomDistanceInfo[] = []
+        const from = [...this.ownedRooms.map((roomName) => ({ roomName, distance: 0 })), ...reached]
+        for (const { roomName, distance } of from) {
+            if (distance >= MAX_SCOUT_DISTANCE) continue
+            for (const exit of Object.values(Game.map.describeExits(roomName) ?? {})) {
+                if (seen.has(exit) || !isOtherPlayersRoom(exit)) continue
+                seen.add(exit)
+                others.push({ roomName: exit, distance: distance + 1 })
+            }
+        }
+        this.scoutArea = sortBy([...reached, ...others], ({ distance }) => distance)
+        return this.scoutArea
+    }
+
+    /**
+     * Rooms that need scouting: first those never scouted, then those due for another look (see
+     * refreshTicks), each nearest to the owned rooms first.
      * @param skipRooms - Rooms to exclude (e.g. already assigned to another scout this tick)
      */
-    private findRoomsToScout(skipRooms: Set<string>): string[] {
-        const rooms: string[] = []
-        const closestRooms = this.world.getClosestRooms(this.ownedRooms, MAX_SCOUT_DISTANCE)
-        Logger.debug(
-            'scout-manager:findNextRoomToScout:closestRooms',
-            closestRooms.length,
-            this.ownedRooms,
-        )
-
-        for (const { roomName, distance } of closestRooms) {
-            const roomType = getRoomType(roomName)
-            const hasFeatures = !!this.featureRoomData[roomName]
-            const hasValidScout = this.hasValidScoutData(roomName)
-            const isManuallyDenied = Memory.rooms[roomName]?.scout?.manuallyDenied ?? false
-            const pathBlockedRooms = Memory.pathBlockedRooms
-            const blockedAt = pathBlockedRooms?.[roomName]
-            const isPathBlocked =
-                blockedAt !== undefined && this.gameTime - blockedAt < PATH_BLOCK_TTL
-
-            Logger.debug('scout-manager:checking', roomName, {
-                distance,
-                roomType,
-                hasFeatures,
-                hasValidScout,
-                isManuallyDenied,
-                isPathBlocked,
-            })
-
-            if (roomType !== RoomType.ROOM) {
+    findRoomsToScout(skipRooms: Set<string>): string[] {
+        const unseen: string[] = []
+        const due: string[] = []
+        for (const { roomName } of this.findScoutArea()) {
+            if (getRoomType(roomName) !== RoomType.ROOM || skipRooms.has(roomName)) {
                 continue
             }
-            // Skip manually denied rooms
-            if (isManuallyDenied) {
+            const scout = Memory.rooms[roomName]?.scout
+            if (scout?.manuallyDenied) {
                 continue
             }
             // Skip rooms where pathfinding recently failed
-            if (isPathBlocked) {
+            const blockedAt = Memory.pathBlockedRooms?.[roomName]
+            if (blockedAt !== undefined && this.gameTime - blockedAt < PATH_BLOCK_TTL) {
                 continue
             }
-            // Skip rooms already assigned to another scout this tick
-            if (skipRooms.has(roomName)) {
-                continue
-            }
-            if (roomType === RoomType.ROOM && (!hasFeatures || !hasValidScout)) {
-                rooms.push(roomName)
+            const status = this.scoutStatus(roomName)
+            if (status === 'unseen') {
+                unseen.push(roomName)
+            } else if (status === 'due') {
+                due.push(roomName)
             }
         }
-        return rooms
+        return [...unseen, ...due]
+    }
+
+    /**
+     * Whether a room was never scouted (or not with the current scout data version, or not
+     * planned yet), is due for another look (see refreshTicks), or is fresh.
+     */
+    scoutStatus(roomName: string): 'unseen' | 'due' | 'fresh' {
+        const scout = Memory.rooms[roomName]?.scout
+        const plan = this.featureRoomData[roomName]
+        if (!scout?.updatedAt || !semverGte(scout.version, SCOUT_VERSION) || !plan) {
+            return 'unseen'
+        }
+        return this.gameTime - scout.updatedAt >= refreshTicks(scout, plan) ? 'due' : 'fresh'
     }
 
     /**
@@ -645,36 +676,30 @@ class ScoutManager {
      */
     @profile
     findBestRoomToCreateScout(roomName: string): string | null {
-        return this.world.findBestOwnedRoom(roomName, MAX_SCOUT_DISTANCE, this.ownedRoomProgress, {
-            filter: (name) => !hasNoSpawns(Game.rooms[name]),
-        })
+        const canSpawn = (name: string) => !hasNoSpawns(Game.rooms[name])
+        const grown = (name: string) =>
+            canSpawn(name) && (Game.rooms[name].controller?.level ?? 0) >= MIN_SCOUT_SPAWN_LEVEL
+        const find = (filter: (name: string) => boolean) =>
+            this.world.findBestOwnedRoom(roomName, MAX_SCOUT_DISTANCE, this.ownedRoomProgress, {
+                filter,
+            })
+        return find(grown) ?? find(canSpawn)
     }
 
     /**
-     * Checks if a room has valid, non-expired scout data.
-     * @param roomName - Room to check
+     * Clears old scout data of rooms outside the scouting area, so Memory does not keep every
+     * room a creep ever passed. Data inside the area is kept, however old: it only makes the
+     * room due for another look.
      */
-    hasValidScoutData(roomName: string): boolean {
-        const memory = Memory.rooms[roomName]
-        return Boolean(
-            memory &&
-                memory.scout &&
-                memory.scout.updatedAt &&
-                memory.scout.updatedAt + EXPIRATION_TTL >= this.gameTime &&
-                semverGte(memory.scout.version, SCOUT_VERSION),
-        )
-    }
-
-    /** Clears expired scout data from memory */
     @profile
-    clearExpiredScoutData(): void {
-        for (const name of Object.keys(Memory.rooms)) {
-            if (!this.hasValidScoutData(name)) {
-                // Only remove the scout key — deleting the whole entry would also wipe
-                // constructionFeaturesV3, roadGraph, and pending room tasks, and would leave
-                // featureRoomCache stale (the CONSTRUCTION_FEATURES_UPDATES event is never
-                // published here), causing findNextRoomToScout to incorrectly return null.
-                delete Memory.rooms[name].scout
+    clearOldScoutData(): void {
+        const area = new Set(this.findScoutArea().map(({ roomName }) => roomName))
+        for (const [name, memory] of Object.entries(Memory.rooms)) {
+            const scout = memory.scout
+            if (scout && !area.has(name) && this.gameTime - scout.updatedAt > EXPIRATION_TTL) {
+                // Only remove the scout key: the entry also holds constructionFeaturesV3,
+                // roadGraph and pending room tasks
+                delete memory.scout
             }
         }
         const pathBlockedRooms = Memory.pathBlockedRooms
@@ -768,11 +793,13 @@ class ScoutManager {
         if (controller && controller.owner) {
             scoutMemory.controllerOwner = controller.owner.username
             scoutMemory.controllerProgress = controller.progressTotal
+            scoutMemory.controllerLevel = controller.level
             scoutMemory.enemyThatsMining = undefined
         } else {
             // Clear the previous owner, or an abandoned room stays off limits while we can see it
             scoutMemory.controllerOwner = undefined
             scoutMemory.controllerProgress = undefined
+            scoutMemory.controllerLevel = undefined
             scoutMemory.hasInvaderCore = ScoutManager.hasInvaderCore(room)
             scoutMemory.enemyThatsMining = ScoutManager.enemyThatsMining(room)
         }
