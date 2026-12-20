@@ -1,11 +1,14 @@
 import { expect } from 'chai'
-import { constructionFeaturesV3NeedsUpdate } from '../../src/construction-features'
+import {
+    CONSTRUCTION_FEATURES_V3_VERSION,
+    constructionFeaturesV3NeedsUpdate,
+} from '../../src/construction-features'
 import { BUNKER_PLACEMENT_VERSION } from '../../src/stamps/placement'
 
 describe('replanning rooms the bunker did not fit', () => {
     const ROOM = 'W2N2'
     const mineStub = (extra: Record<string, unknown> = {}) => ({
-        version: '1.0.24',
+        version: CONSTRUCTION_FEATURES_V3_VERSION,
         type: 'mine',
         ...extra,
     })
@@ -45,7 +48,7 @@ describe('replanning rooms the bunker did not fit', () => {
     describe('base plans', () => {
         const base = (placement?: number) =>
             ({
-                version: '1.0.24',
+                version: CONSTRUCTION_FEATURES_V3_VERSION,
                 type: 'base',
                 features: {},
                 points: {},

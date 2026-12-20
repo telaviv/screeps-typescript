@@ -1,209 +1,89 @@
 import { assert } from 'chai'
 import { calculateMineInternal } from '../../../src/stamps/mine-internal'
 
-class MockRoomTerrain {
-    private terrain: number[][]
+const BASE = 'E53S30'
+const MINE = 'E53S29'
+const ENTRANCE = { x: 20, y: 49, roomName: MINE }
 
-    constructor(terrain: number[][]) {
-        this.terrain = terrain
-    }
-
-    get(x: number, y: number): number {
-        if (x < 0 || x >= 50 || y < 0 || y >= 50) {
-            return 1
-        }
-        return this.terrain[y][x]
-    }
+/** A route from base storage: two tiles in the base, then the given tiles in the mine */
+function route(...mineTiles: [number, number][]) {
+    return [
+        { x: 20, y: 2, roomName: BASE },
+        { x: 20, y: 1, roomName: BASE },
+        ...mineTiles.map(([x, y]) => ({ x, y, roomName: MINE })),
+    ]
 }
 
-function makePlainTerrain(): MockRoomTerrain {
-    const terrain: number[][] = []
-    for (let y = 0; y < 50; y++) {
-        terrain[y] = []
-        for (let x = 0; x < 50; x++) {
-            terrain[y][x] = 0
-        }
-    }
-    return new MockRoomTerrain(terrain)
-}
+const keys = (positions: { x: number; y: number }[]) => positions.map((p) => `${p.x},${p.y}`)
 
 describe('calculateMineInternal', () => {
-    beforeEach(() => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        ;(global as any).Game = {
-            map: {
-                getRoomTerrain: () => makePlainTerrain(),
-            },
-        }
+    it('puts the roads under the source route, and the container at its end', () => {
+        const result = calculateMineInternal(
+            MINE,
+            ENTRANCE,
+            { aaa: route([20, 49], [21, 48], [22, 47], [23, 46]) },
+            null,
+        )!
+
+        assert.deepEqual(keys(result.features[STRUCTURE_ROAD]!), ['20,49', '21,48', '22,47'])
+        assert.deepEqual(keys(result.features[STRUCTURE_CONTAINER]!), ['23,46'])
+        assert.deepEqual(result.stationary['aaa' as Id<Source>], { x: 23, y: 46 })
+        assert.deepEqual(result.pickup['aaa' as Id<Source>], { x: 22, y: 47 })
     })
 
-    afterEach(() => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        delete (global as any).Game
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        delete (global as any).Memory
+    it('runs the controller road to the end of its route, next to the controller', () => {
+        const result = calculateMineInternal(
+            MINE,
+            ENTRANCE,
+            { aaa: route([20, 49], [20, 48], [20, 47]) },
+            route([20, 49], [19, 48], [18, 47], [17, 46]),
+        )!
+
+        assert.includeMembers(keys(result.features[STRUCTURE_ROAD]!), ['19,48', '18,47', '17,46'])
     })
 
-    it('plans roads and containers around big walls', () => {
-        // A line of big walls down x = 10, with one gap at y = 40
-        const bigWalls: number[] = []
-        for (let y = 0; y < 50; y++) {
-            if (y !== 40) bigWalls.push(y * 50 + 10)
-        }
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        ;(global as any).Memory = {
-            rooms: {
-                E53S29: {
-                    scout: {
-                        sourcePositions: { aaa: { x: 20, y: 20 } },
-                        controllerPosition: { x: 30, y: 10 },
-                        bigWalls,
-                    },
-                },
+    it('plans each road tile once where routes share it', () => {
+        const result = calculateMineInternal(
+            MINE,
+            ENTRANCE,
+            {
+                aaa: route([20, 49], [20, 48], [19, 47], [18, 46]),
+                zzz: route([20, 49], [20, 48], [21, 47], [22, 46]),
             },
-        }
+            null,
+        )!
 
-        const result = calculateMineInternal('E53S29', { x: 0, y: 25, roomName: 'E53S29' })
-        assert.isNotNull(result)
-
-        const planned = [
-            ...result!.features[STRUCTURE_ROAD]!,
-            ...result!.features[STRUCTURE_CONTAINER]!,
-        ]
-        const onWalls = planned.filter((p) => bigWalls.includes(p.y * 50 + p.x))
-        assert.deepEqual(onWalls, [], 'Nothing should be planned on a big wall')
-        assert.isTrue(
-            planned.some((p) => p.x === 10 && p.y === 40),
-            'Roads should go through the gap',
-        )
+        const roads = keys(result.features[STRUCTURE_ROAD]!)
+        assert.deepEqual(roads, ['20,49', '20,48', '19,47', '21,47'])
+        assert.lengthOf(result.features[STRUCTURE_CONTAINER]!, 2)
     })
 
-    it('no road tile should coincide with a container (stationary point) for a 1-source mine', () => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        ;(global as any).Memory = {
-            rooms: {
-                E53S29: { scout: { sourcePositions: { aaa: { x: 20, y: 20 } } } },
-            },
-        }
+    it('never plans a road under a container, where the miner stands', () => {
+        const result = calculateMineInternal(
+            MINE,
+            ENTRANCE,
+            { aaa: route([20, 49], [20, 48], [20, 47]) },
+            route([20, 49], [20, 48], [20, 47], [20, 46]),
+        )!
 
-        const result = calculateMineInternal('E53S29', { x: 0, y: 25, roomName: 'E53S29' })
-        assert.isNotNull(result)
-
-        const containerKeys = new Set(
-            result!.features[STRUCTURE_CONTAINER]!.map((p) => `${p.x},${p.y}`),
-        )
-        for (const road of result!.features[STRUCTURE_ROAD]!) {
-            assert.isFalse(
-                containerKeys.has(`${road.x},${road.y}`),
-                `Road at (${road.x},${road.y}) overlaps with a container (stationary miner position)`,
-            )
-        }
+        assert.notInclude(keys(result.features[STRUCTURE_ROAD]!), '20,47')
     })
 
-    it('no road tile should coincide with a container (stationary point) for a 2-source mine', () => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        ;(global as any).Memory = {
-            rooms: {
-                E53S29: {
-                    scout: {
-                        sourcePositions: {
-                            aaa: { x: 10, y: 10 },
-                            zzz: { x: 40, y: 10 },
-                        },
-                    },
-                },
-            },
-        }
+    it('never plans a road on an edge other than the entrance', () => {
+        const result = calculateMineInternal(
+            MINE,
+            ENTRANCE,
+            { aaa: route([20, 49], [21, 49], [22, 48], [23, 47]) },
+            null,
+        )!
 
-        const result = calculateMineInternal('E53S29', { x: 0, y: 10, roomName: 'E53S29' })
-        assert.isNotNull(result)
-
-        const containerKeys = new Set(
-            result!.features[STRUCTURE_CONTAINER]!.map((p) => `${p.x},${p.y}`),
-        )
-        assert.equal(containerKeys.size, 2, 'Should have 2 containers for 2 sources')
-
-        for (const road of result!.features[STRUCTURE_ROAD]!) {
-            assert.isFalse(
-                containerKeys.has(`${road.x},${road.y}`),
-                `Road at (${road.x},${road.y}) overlaps with a container (stationary miner position)`,
-            )
-        }
+        assert.deepEqual(keys(result.features[STRUCTURE_ROAD]!), ['20,49', '22,48'])
     })
 
-    it("source2's road path should not pass through source1's container", () => {
-        // Place both sources along the same horizontal so the naive path to source2
-        // would pass directly through source1's container if not blocked.
+    it('fails when a source route never reaches the mine', () => {
+        // The error is logged, which reads Memory
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        ;(global as any).Memory = {
-            rooms: {
-                E53S29: {
-                    scout: {
-                        sourcePositions: {
-                            aaa: { x: 10, y: 10 },
-                            zzz: { x: 40, y: 10 },
-                        },
-                    },
-                },
-            },
-        }
-
-        // Entrance at (0, 10) puts both sources directly in line — source1 is at (10,10),
-        // source2 is at (40,10). Without obstacle blocking, source2's path would go
-        // through container1 (adjacent to source1 = ~(9,10)).
-        const result = calculateMineInternal('E53S29', { x: 0, y: 10, roomName: 'E53S29' })
-        assert.isNotNull(result)
-
-        // stationary1 is adjacent to aaa=(10,10), somewhere around (9,10)
-        const container1 = result!.stationary[`aaa` as Id<Source>]
-        assert.isDefined(container1, 'Should have a stationary point for source aaa')
-
-        // Source2's roads are the subset of total roads that lie beyond container1.
-        // Regardless, container1 must NOT appear anywhere in the road list.
-        const roadAtContainer1 = result!.features[STRUCTURE_ROAD]!.some(
-            (r) => r.x === container1.x && r.y === container1.y,
-        )
-        assert.isFalse(
-            roadAtContainer1,
-            `Road found at container1 (${container1.x},${container1.y}) — source2's path went through source1's stationary position`,
-        )
-    })
-
-    it('pickup points should be populated and differ from stationary points', () => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        ;(global as any).Memory = {
-            rooms: {
-                E53S29: {
-                    scout: {
-                        sourcePositions: {
-                            aaa: { x: 10, y: 10 },
-                            zzz: { x: 40, y: 10 },
-                        },
-                    },
-                },
-            },
-        }
-
-        const result = calculateMineInternal('E53S29', { x: 0, y: 10, roomName: 'E53S29' })
-        assert.isNotNull(result)
-
-        for (const sourceId of ['aaa', 'zzz'] as Id<Source>[]) {
-            const stat: { x: number; y: number } | undefined = result!.stationary[sourceId]
-            const pick: { x: number; y: number } | undefined = result!.pickup[sourceId]
-            assert.isDefined(stat, `Should have stationary point for ${sourceId}`)
-            assert.isDefined(pick, `Should have pickup point for ${sourceId}`)
-            // Pickup must be adjacent to stationary (Chebyshev distance = 1)
-            const dist = Math.max(Math.abs(pick.x - stat.x), Math.abs(pick.y - stat.y))
-            assert.equal(
-                dist,
-                1,
-                `Pickup (${pick.x},${pick.y}) should be adjacent to stationary (${stat.x},${stat.y})`,
-            )
-            // Pickup must be a road tile (the hauler stands there)
-            const pickupIsRoad = result!.features[STRUCTURE_ROAD]!.some(
-                (r) => r.x === pick.x && r.y === pick.y,
-            )
-            assert.isTrue(pickupIsRoad, `Pickup point (${pick.x},${pick.y}) should be a road tile`)
-        }
+        ;(global as any).Memory = {}
+        assert.isNull(calculateMineInternal(MINE, ENTRANCE, { aaa: route() }, null))
     })
 })

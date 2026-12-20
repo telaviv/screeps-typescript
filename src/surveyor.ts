@@ -508,7 +508,7 @@ function setMineConstructionFeaturesV3(
 ): void {
     const flatPos = { x: entrancePosition.x, y: entrancePosition.y, roomName: mineName }
 
-    const ret = calculateMineInternal(mineName, flatPos)
+    const ret = calculateMineInternal(mineName, flatPos, sourcePaths, controllerPath)
 
     if (!ret) {
         Logger.error('setMineConstructionFeaturesV3:failed', mineName)
