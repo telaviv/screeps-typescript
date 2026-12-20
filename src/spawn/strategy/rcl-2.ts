@@ -45,7 +45,9 @@ import {
     getConstructionSites,
     getEnergyCapacityForRCL,
     getMineral,
+    getTowers,
     hasHostileCreeps,
+    hasOwnFragileWall,
 } from 'utils/room'
 import { getStationaryPoints } from 'construction-features'
 import { getStorageStructures, getVirtualControllerLink } from 'utils/virtual-storage'
@@ -297,6 +299,19 @@ export function needsGeneralWorker(roomQuery: RoomQuery): boolean {
 }
 
 /**
+ * Whether a room has work that calls for a general worker: something to build, or a rampart below
+ * the fragile limit. Towers do the other repairs, so a room with one and no such work spares the
+ * spawn time. Latent workers still come when the room has energy to spare.
+ */
+export function hasGeneralWork(room: Room): boolean {
+    return (
+        getTowers(room).length === 0 ||
+        room.find(FIND_MY_CONSTRUCTION_SITES).length > 0 ||
+        hasOwnFragileWall(room)
+    )
+}
+
+/**
  * Checks if the room needs an upgrader that fetches its own energy. A static upgrader takes
  * energy from the controller link, which is the last link built (RCL 7). Until then upgrading
  * would be left to general workers, who only do it once every rampart is above the fragile
@@ -354,7 +369,7 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
         }
     }
 
-    if (needsGeneralWorker(roomQuery)) {
+    if (needsGeneralWorker(roomQuery) && hasGeneralWork(room)) {
         RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, { capacity, noSuicide: true })
         return
     } else if (roomQuery.getCreepCount('energy-hauler') < 1) {

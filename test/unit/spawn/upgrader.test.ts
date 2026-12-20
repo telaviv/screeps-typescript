@@ -2,6 +2,7 @@ import { expect } from 'chai'
 import { SinonStub, restore, stub } from 'sinon'
 import { PREFERENCE_WORKER, TASK_UPGRADING } from '../../../src/roles/logistics-constants'
 import runStrategy, {
+    hasGeneralWork,
     needsGeneralWorker,
     needsMobileUpgrader,
 } from '../../../src/spawn/strategy/rcl-2'
@@ -65,6 +66,40 @@ describe('upgraders in rooms with links', () => {
         expect(needsGeneralWorker(new RoomQuery(room))).to.equal(false)
     })
 
+    describe('hasGeneralWork', () => {
+        const roomWith = (found: { towers?: number; sites?: number; fragile?: boolean }) =>
+            ({
+                name: ROOM,
+                controller: { level: 6 },
+                find: (type: number, opts?: { filter: unknown }) => {
+                    if (type === FIND_MY_CONSTRUCTION_SITES) {
+                        return Array(found.sites ?? 0).fill({})
+                    }
+                    if (typeof opts?.filter === 'function') {
+                        // The fragile rampart check
+                        return found.fragile ? [{}] : []
+                    }
+                    return Array(found.towers ?? 0).fill({ structureType: STRUCTURE_TOWER })
+                },
+            } as unknown as Room)
+
+        it('has none in a room with a tower and nothing to build or shore up', () => {
+            expect(hasGeneralWork(roomWith({ towers: 1 }))).to.equal(false)
+        })
+
+        it('has some while there is something to build', () => {
+            expect(hasGeneralWork(roomWith({ towers: 1, sites: 1 }))).to.equal(true)
+        })
+
+        it('has some while a rampart is below the fragile limit', () => {
+            expect(hasGeneralWork(roomWith({ towers: 1, fragile: true }))).to.equal(true)
+        })
+
+        it('always has some without a tower to do the repairs', () => {
+            expect(hasGeneralWork(roomWith({}))).to.equal(true)
+        })
+    })
+
     describe('spawn strategy with three links', () => {
         let spawnCreep: SinonStub
         let canCreateStatic: SinonStub
@@ -119,6 +154,12 @@ describe('upgraders in rooms with links', () => {
 
         it('builds the general worker before the upgrader', () => {
             expect(firstSpawned()).to.equal(PREFERENCE_WORKER)
+        })
+
+        it('goes without the general worker in a room with a tower and no work for it', () => {
+            ;(room as any).find = (_type: number, opts?: { filter?: any }) =>
+                opts?.filter?.structureType === STRUCTURE_TOWER ? [{}] : []
+            expect(firstSpawned()).to.equal(TASK_UPGRADING)
         })
 
         it('replaces the general worker while an upgrader is alive', () => {
