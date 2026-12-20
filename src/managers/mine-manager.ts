@@ -715,13 +715,10 @@ export class MineManager {
     }
 
     /**
-     * CARRY capacity the mine is short of. Haulers need the roads, but not the container: they
-     * also pick up dropped energy. Until the roads are finished no haulers are asked for.
+     * CARRY capacity the mine is short of. Haulers need neither the roads nor the container: until
+     * the roads are built they get a MOVE part for each CARRY, and they pick up dropped energy.
      */
     getHaulerShortfall(): number {
-        if (!this.roadsFinished()) {
-            return 0
-        }
         const capacity = sum(this.lastingHaulers().map(haulerCapacity))
         return Math.max(0, this.requiredHaulerCapacity() - capacity)
     }
@@ -745,7 +742,7 @@ export class MineManager {
      * instead of being renewed, so the mine does not keep more haulers than it needs.
      */
     getSurplusHaulers(): Creep[] {
-        if (!this.room || !this.roadsFinished()) {
+        if (!this.room) {
             return []
         }
         const haulers = this.lastingHaulers()
@@ -784,13 +781,6 @@ export class MineManager {
 
     sourceCount(): number {
         return this.room.find(FIND_SOURCES).length
-    }
-
-    private roadsFinished(): boolean {
-        return (
-            !!this.room &&
-            getMyConstructionSites(this.room).every((site) => site.structureType !== STRUCTURE_ROAD)
-        )
     }
 
     public hasInvaderCore(): boolean {

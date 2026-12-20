@@ -320,9 +320,19 @@ describe('creeps for mines', () => {
             expect(firstSpawned()).to.equal('remote-hauler')
         })
 
-        it('holds haulers back while roads are missing', () => {
+        it('sends haulers built for unbuilt roads while roads are missing', () => {
             sites = [site(STRUCTURE_ROAD, 300)]
-            expect(manager().hasEnoughHaulers()).to.equal(true)
+            ;(RoomQuery.prototype.allRoadsBuilt as SinonStub).callsFake(function (this: any) {
+                return this.room.name !== MINE
+            })
+            addCreep('logistics', { preference: PREFERENCE_WORKER, home: MINE }, { [WORK]: 4 })
+            expect(manager().hasEnoughHaulers()).to.equal(false)
+            expect(firstSpawned()).to.equal('remote-hauler')
+            const body: string[] = spawnCreep.firstCall.args[0]
+            expect(body).to.not.include(WORK)
+            expect(body.filter((part) => part === MOVE).length).to.equal(
+                body.filter((part) => part === CARRY).length,
+            )
         })
 
         it('sends only one repairer at a time', () => {
