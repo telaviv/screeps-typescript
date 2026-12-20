@@ -24,7 +24,7 @@ import {
 } from 'claim'
 import { getConstructionFeaturesV3 } from 'construction-features'
 import { profile } from 'utils/profiling'
-import { getClaimBudget } from 'expansion-budget'
+import { GROWN_BASE_CPU, getClaimBudget } from 'expansion-budget'
 
 /**
  * Type guard to check if war memory indicates spawn phase.
@@ -86,15 +86,22 @@ function findClaimCandidates(): void {
  */
 function expansionStatus(): void {
     const budget = getClaimBudget()
+    const bases = Object.entries(budget.baseCpu)
+        .map(([name, cpu]) => `${name} ${cpu.toFixed(1)}`)
+        .join(', ')
+    const projected = budget.projectedCpu.toFixed(1)
+    const average = budget.averageCpu.toFixed(1)
     console.log(
         [
             `GCL ${Game.gcl.level}, owned rooms ${findMyRooms().length}, autoclaim ${
                 Memory.autoclaim
             }`,
             `Claim allowed: ${budget.allowed} (${budget.reason})`,
-            `Average CPU ${budget.averageCpu.toFixed(1)} over ${budget.ticks} ticks, ` +
+            `Average CPU ${average} over ${budget.ticks} ticks, ` +
                 `budget ${budget.budget.toFixed(0)} of limit ${Game.cpu.limit}`,
-            `Young bases: ${budget.youngBases.join(', ') || 'none'}`,
+            `Bases, CPU with mines: ${bases}`,
+            `Projected CPU ${projected} = average ${average} + ${budget.growthCpu.toFixed(1)} ` +
+                `for bases to grow to ${GROWN_BASE_CPU} + ${GROWN_BASE_CPU} for the new base`,
             `Claims in progress: ${budget.claimsInProgress.join(', ') || 'none'}`,
         ].join('\n'),
     )

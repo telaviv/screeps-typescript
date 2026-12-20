@@ -2,8 +2,7 @@ import { expect } from 'chai'
 import {
     CLAIM_CPU_SHARE,
     CLAIM_MIN_CPU_TICKS,
-    NEW_BASE_CPU,
-    YOUNG_BASE_LEVEL,
+    GROWN_BASE_CPU,
     getClaimBudget,
 } from '../../src/expansion-budget'
 
@@ -11,9 +10,13 @@ const LIMIT = 140
 
 describe('expansion budget', () => {
     /** Sets the recorded CPU history to `ticks` ticks averaging `cpu` a tick */
-    const history = (ticks: number, cpu: number) => {
+    const history = (ticks: number, cpu: number, roomCpu: Record<string, number> = {}) => {
+        const rooms: Record<string, { cpu: number }> = {}
+        for (const [name, perTick] of Object.entries(roomCpu)) {
+            rooms[name] = { cpu: ticks * perTick }
+        }
         ;(Memory as any).accounting = {
-            current: { start: 1000, ticks, cpu: ticks * cpu, rooms: {} },
+            current: { start: 1000, ticks, cpu: ticks * cpu, rooms },
             history: [],
         }
     }
@@ -42,7 +45,7 @@ describe('expansion budget', () => {
     })
 
     it('refuses a claim that would put the average over the budget', () => {
-        history(2000, LIMIT * CLAIM_CPU_SHARE - NEW_BASE_CPU + 1)
+        history(2000, LIMIT * CLAIM_CPU_SHARE - GROWN_BASE_CPU * 2 + 1)
         const budget = getClaimBudget()
         expect(budget.allowed).to.equal(false)
         expect(budget.reason).to.contain('over the budget')
@@ -55,22 +58,46 @@ describe('expansion budget', () => {
         expect(getClaimBudget().allowed).to.equal(true)
     })
 
-    it('claims again while a young base grows, if the CPU budget has room', () => {
+    it('projects a base that uses less than a grown one at the CPU of a grown one', () => {
+        // W1N1 uses nothing so far: 40 + 9 for it to grow + 9 for the new base
         history(2000, 40)
-        Game.rooms.W2N1 = base('W2N1', YOUNG_BASE_LEVEL - 1) as any
         const budget = getClaimBudget()
-        expect(budget.allowed).to.equal(true)
-        expect(budget.youngBases).to.deep.equal(['W2N1'])
+        expect(budget.growthCpu).to.equal(GROWN_BASE_CPU)
+        expect(budget.projectedCpu).to.equal(40 + GROWN_BASE_CPU * 2)
     })
 
-    it('charges each young base a new base worth of CPU', () => {
+    it('counts a base that uses more than a grown one at what it uses', () => {
+        history(2000, 40, { W1N1: 15 })
+        const budget = getClaimBudget()
+        expect(budget.growthCpu).to.equal(0)
+        expect(budget.projectedCpu).to.equal(40 + GROWN_BASE_CPU)
+    })
+
+    it('counts a base with its mines', () => {
+        Game.rooms.W1N1 = base('W1N1', 6, { mines: [{ name: 'W1N2' }] as any }) as any
+        history(2000, 40, { W1N1: 5, W1N2: 3, W5N5: 2 })
+        const budget = getClaimBudget()
+        expect(budget.baseCpu).to.deep.equal({ W1N1: 8 })
+        expect(budget.growthCpu).to.equal(GROWN_BASE_CPU - 8)
+    })
+
+    it('refuses a claim once bases still to grow would put CPU over the budget', () => {
         const budget = LIMIT * CLAIM_CPU_SHARE
-        history(2000, budget - NEW_BASE_CPU * 2 + 1)
+        history(2000, budget - GROWN_BASE_CPU * 2 + 1, { W1N1: GROWN_BASE_CPU })
         expect(getClaimBudget().allowed).to.equal(true)
-        Game.rooms.W2N1 = base('W2N1', YOUNG_BASE_LEVEL - 1) as any
-        const withYoungBase = getClaimBudget()
-        expect(withYoungBase.allowed).to.equal(false)
-        expect(withYoungBase.reason).to.contain('over the budget')
+        Game.rooms.W2N1 = base('W2N1', 1) as any
+        const withNewBase = getClaimBudget()
+        expect(withNewBase.allowed).to.equal(false)
+        expect(withNewBase.reason).to.contain('over the budget')
+    })
+
+    it('takes a base at its share of the whole average', () => {
+        // Founded half way through: 6 a tick for 1000 of 2000 ticks is 3 of the average
+        ;(Memory as any).accounting = {
+            current: { start: 4000, ticks: 1000, cpu: 1000 * 50, rooms: { W1N1: { cpu: 6000 } } },
+            history: [{ start: 3000, ticks: 1000, cpu: 1000 * 50, rooms: {} }],
+        }
+        expect(getClaimBudget().baseCpu.W1N1).to.equal(3)
     })
 
     it('waits while a claim task is queued', () => {

@@ -1,27 +1,29 @@
 /**
  * Whether the empire can afford another base, so that expanding does not push CPU over the limit.
  *
- * A new base is claimed only if the CPU used on average, plus what a new base is expected to cost,
- * stays within CLAIM_CPU_SHARE of the CPU limit. The rest of the limit is a buffer for spikes and
- * for bases growing. The bucket is no guide: it is spent on a pixel each time it fills up.
- * Only one base is claimed at a time: the next claim waits until the last new base has a spawn.
- * A young base is charged NEW_BASE_CPU however little it uses yet, because the average lags
- * behind a base that is still growing.
+ * A new base is claimed only if the CPU projected for when every base and the new one have grown
+ * stays within CLAIM_CPU_SHARE of the CPU limit. The projection counts each base, mines included,
+ * at what it uses now or GROWN_BASE_CPU, whichever is more, and the new base at GROWN_BASE_CPU.
+ * The rest of the limit is a buffer for spikes. The bucket is no guide: it is
+ * spent on a pixel each time it fills up. Only one base is claimed at a time: the next claim waits
+ * until the last new base has a spawn.
  */
-import { summarize } from 'accounting'
+import { AccountingWindow, summarize } from 'accounting'
+import { sum } from 'lodash'
 import { WarStatus } from 'war-department'
 import { isClaimRoomTask } from 'managers/room-manager'
 
 /** Share of the CPU limit that bases may use on average. The rest is a buffer. */
 export const CLAIM_CPU_SHARE = 0.8
-/** CPU a new base is expected to use while it grows, mines included */
-export const NEW_BASE_CPU = 12
+/**
+ * CPU a grown base uses with its mines: the high end of what the accounting shows. There are no
+ * figures for RCL 4 and 5 yet: check it against them when there are
+ */
+export const GROWN_BASE_CPU = 9
 /** Ticks of CPU history needed before claiming, so one quiet stretch is not mistaken for room */
 export const CLAIM_MIN_CPU_TICKS = 1000
 /** Accounting windows the average CPU is taken over, besides the current one */
 const CLAIM_CPU_WINDOWS = 2
-/** A base below this controller level is young: it is charged NEW_BASE_CPU in the budget */
-export const YOUNG_BASE_LEVEL = 3
 
 export interface ClaimBudget {
     allowed: boolean
@@ -30,10 +32,14 @@ export interface ClaimBudget {
     averageCpu: number
     /** Average CPU a tick bases may use: CLAIM_CPU_SHARE of the limit */
     budget: number
+    /** Average CPU a tick each base uses so far, mines included, by base */
+    baseCpu: Record<string, number>
+    /** CPU the bases still to grow will add: what each is short of GROWN_BASE_CPU */
+    growthCpu: number
+    /** Average CPU a tick once every base and a new one have grown */
+    projectedCpu: number
     /** Ticks the average is taken over */
     ticks: number
-    /** Owned rooms below YOUNG_BASE_LEVEL */
-    youngBases: string[]
     /** Rooms being claimed: queued claim tasks, and claims whose new base has no spawn yet */
     claimsInProgress: string[]
 }
@@ -54,17 +60,32 @@ function findClaimsInProgress(): string[] {
     return claims
 }
 
+/**
+ * Average CPU a tick each base uses so far, its current mines included: its share of the average,
+ * over all the ticks the average is taken over
+ */
+function findBaseCpu(summary: AccountingWindow): Record<string, number> {
+    const baseCpu: Record<string, number> = {}
+    for (const room of Object.values(Game.rooms)) {
+        if (!room.controller?.my) continue
+        const rooms = [room.name, ...(room.memory.mines ?? []).map((mine) => mine.name)]
+        const cpu = sum(rooms.map((name) => summary.rooms[name]?.cpu ?? 0))
+        baseCpu[room.name] = summary.ticks > 0 ? cpu / summary.ticks : 0
+    }
+    return baseCpu
+}
+
 /** Works out whether another base can be claimed now, and why not */
 export function getClaimBudget(): ClaimBudget {
     const summary = summarize(CLAIM_CPU_WINDOWS)
     const ticks = summary.ticks
     const averageCpu = ticks > 0 ? summary.cpu / ticks : 0
     const budget = Game.cpu.limit * CLAIM_CPU_SHARE
-    const youngBases = Object.values(Game.rooms)
-        .filter((room) => room.controller?.my && room.controller.level < YOUNG_BASE_LEVEL)
-        .map((room) => room.name)
+    const baseCpu = findBaseCpu(summary)
+    const growthCpu = sum(Object.values(baseCpu).map((cpu) => Math.max(0, GROWN_BASE_CPU - cpu)))
+    const projectedCpu = averageCpu + growthCpu + GROWN_BASE_CPU
     const claimsInProgress = findClaimsInProgress()
-    const result = { averageCpu, budget, ticks, youngBases, claimsInProgress }
+    const result = { averageCpu, budget, ticks, baseCpu, growthCpu, projectedCpu, claimsInProgress }
 
     if (ticks < CLAIM_MIN_CPU_TICKS) {
         return { ...result, allowed: false, reason: `only ${ticks} ticks of CPU history` }
@@ -72,14 +93,13 @@ export function getClaimBudget(): ClaimBudget {
     if (claimsInProgress.length > 0) {
         return { ...result, allowed: false, reason: `claiming ${claimsInProgress.join(', ')}` }
     }
-    const newBases = youngBases.length + 1
-    if (averageCpu + NEW_BASE_CPU * newBases > budget) {
+    if (projectedCpu > budget) {
         return {
             ...result,
             allowed: false,
-            reason:
-                `average CPU ${averageCpu.toFixed(1)} + ${NEW_BASE_CPU} for each of ` +
-                `${newBases} young or new bases is over the budget of ${budget.toFixed(0)}`,
+            reason: `projected CPU ${projectedCpu.toFixed(
+                1,
+            )} is over the budget of ${budget.toFixed(0)}`,
         }
     }
     return { ...result, allowed: true, reason: 'within budget' }
