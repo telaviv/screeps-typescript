@@ -12,7 +12,7 @@ import { getStationaryPoints } from 'construction-features'
 /** Assigns creep to mine at an available auxiliary harvest position */
 export const makeRequest = wrap((creep: ResourceCreep): boolean => {
     const capacity = creep.store.getFreeCapacity(RESOURCE_ENERGY)
-    if (capacity <= 0) {
+    if (capacity <= 0 || !canHarvest(creep)) {
         return false
     }
 
@@ -45,6 +45,11 @@ export const run = wrap((task: MiningTask, creep: ResourceCreep): boolean => {
         completeRequest(creep)
         return true
     }
+    if (!canHarvest(creep)) {
+        Logger.warning('task:mining:run:no-work-parts', creep.name)
+        completeRequest(creep)
+        return false
+    }
     const err = creep.harvest(source)
     if (err === ERR_NOT_IN_RANGE) {
         const moveToError = moveToStationaryPoint(
@@ -57,6 +62,11 @@ export const run = wrap((task: MiningTask, creep: ResourceCreep): boolean => {
     }
     return false
 }, 'task:mining:run')
+
+/** A creep whose WORK parts are all damaged can't harvest until it's healed */
+function canHarvest(creep: ResourceCreep): boolean {
+    return creep.getActiveBodyparts(WORK) > 0
+}
 
 function addMiningTask(
     creep: ResourceCreep,
