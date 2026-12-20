@@ -1,5 +1,7 @@
 import { expect } from 'chai'
-import { stub, SinonStub } from 'sinon'
+import { restore, stub, SinonStub } from 'sinon'
+import * as energyTask from '../../../src/tasks/usage-utils'
+import * as travel from '../../../src/utils/travel'
 import RoleLogistics, { calculateParts } from '../../../src/roles/logistics'
 import { LogisticsCreep, TASK_UPGRADING } from '../../../src/roles/logistics-constants'
 import { getBuildManager } from '../../../src/managers/build-manager'
@@ -92,6 +94,25 @@ describe('logistics', () => {
             it('waits until it reaches a home room far away', () => {
                 creep.room = { name: 'elsewhere' } as any
                 expect(canSign()).to.equal(false)
+            })
+        })
+
+        describe('collecting away from home', () => {
+            let moveToRoom: SinonStub
+
+            beforeEach(() => {
+                ;(global as any).Memory = { rooms: {}, creeps: {} }
+                creep.room = { name: 'W57S27' } as any
+                creep.memory.home = 'test'
+                stub(energyTask, 'addEnergyTask').returns(false)
+                moveToRoom = stub(travel, 'moveToRoom').returns(OK)
+            })
+
+            afterEach(() => restore())
+
+            it('keeps going home when there is nothing to collect on the way', () => {
+                ;(new RoleLogistics(creep) as any).getResources()
+                expect(moveToRoom.calledOnceWith(creep, 'test')).to.equal(true)
             })
         })
 

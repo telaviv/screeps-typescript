@@ -210,6 +210,12 @@ class RoleLogistics {
     @profile
     private getResources(): void {
         const energyTask = addEnergyTask(this.creep, { includeMining: true })
+        if (!energyTask && this.creep.room.name !== this.creep.memory.home) {
+            // Nothing to collect on the way: keep going home. Falling back to no task would not
+            // move it, as an empty creep is set back to collecting at the start of each tick
+            this.travel()
+            return
+        }
         if (!energyTask) {
             // No energy available - try dismantling as fallback (doesn't need energy)
             if (this.needsDismantling()) {
