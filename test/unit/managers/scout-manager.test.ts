@@ -4,7 +4,20 @@ global.Game = Game
 import { SinonStub, stub } from 'sinon'
 import { expect } from 'chai'
 
-import { DistanceTTL, ScoutManager } from '../../../src/managers/scout-manager'
+import {
+    DistanceTTL,
+    ScoutManager,
+    findMostRewardingRoom,
+} from '../../../src/managers/scout-manager'
+
+/** Exits of a grid of rooms WxNy: each room leads to the rooms one step along x or y */
+const gridExits = (roomName: string): ExitsInformation => {
+    const [x, y] = roomName.match(/\d+/g)!.map(Number)
+    const exits: Record<string, string> = { '1': `W${x}N${y + 1}`, '5': `W${x}N${y - 1}` }
+    exits['3'] = `W${x - 1}N${y}`
+    exits['7'] = `W${x + 1}N${y}`
+    return exits as ExitsInformation
+}
 
 describe.skip('ScoutManager', () => {
     describe('findNextRoomToScout', () => {
@@ -136,6 +149,7 @@ describe('ScoutManager.run spawn requests', () => {
         const world = {
             getClosestRooms: () =>
                 ['W1N1', 'W2N2', 'W4N4', 'W5N3'].map((roomName) => ({ roomName, distance: 1 })),
+            describeExits: gridExits,
         }
         new ScoutManager(world as any, new Map([[HOME, 0]]), {}, 100).run()
     }
@@ -199,9 +213,10 @@ describe('ScoutManager.run spawn requests', () => {
         const destinations = ['scout1', 'scout2'].map(
             (name) => globals.Game.creeps[name].memory.tasks[0].destination,
         )
-        // Both are at home: the nearest rooms to it, and on a tie the one first in home order.
-        // W4N4 is a source keeper room, so it is never scouted.
-        expect(destinations).to.deep.equal(['W2N2', 'W1N1'])
+        // Both are at home. The way to W1N1 passes W2N2, so the first goes there; the second
+        // gets the nearest room left, and on a tie the one first in home order. W4N4 is a source
+        // keeper room, so it is never scouted.
+        expect(destinations).to.deep.equal(['W1N1', 'W2N2'])
         expect(queuedRooms()).to.deep.equal([])
     })
 
@@ -233,5 +248,37 @@ describe('ScoutManager.run spawn requests', () => {
         globals.Game.creeps.scout1.memory.noPathAt = 40
         runManager()
         expect(globals.Game.creeps.scout1.memory.tasks).to.have.length(1)
+    })
+})
+
+describe('findMostRewardingRoom', () => {
+    it('picks the room whose way there passes the most rooms that need scouting', () => {
+        // From W5N5, W5N1 is 4 steps through W5N4, W5N3 and W5N2; W6N5 is next door
+        const rooms = ['W6N5', 'W5N4', 'W5N2', 'W5N1']
+        expect(findMostRewardingRoom('W5N5', rooms, gridExits)).to.equal('W5N1')
+    })
+
+    it('picks the nearer room when two ways pass as many rooms', () => {
+        expect(findMostRewardingRoom('W5N5', ['W5N3', 'W5N4', 'W8N5'], gridExits)).to.equal('W5N3')
+        expect(findMostRewardingRoom('W5N5', ['W6N5', 'W5N4'], gridExits)).to.equal('W6N5')
+    })
+
+    it('leaves out rooms more than MAX_ROAM_DISTANCE steps away', () => {
+        expect(findMostRewardingRoom('W5N5', ['W5N11'], gridExits)).to.equal(null)
+        expect(findMostRewardingRoom('W5N5', ['W5N10'], gridExits)).to.equal('W5N10')
+    })
+
+    it('does not count the way through rooms it cannot enter', () => {
+        // Through W5N4, the way to W5N3 would pass 2 rooms that need scouting. W5N4 cannot be
+        // entered, so it passes only W5N3, and W7N5 is as good and nearer
+        const rooms = ['W5N4', 'W5N3', 'W7N5']
+        expect(findMostRewardingRoom('W5N5', rooms, gridExits)).to.equal('W5N3')
+        const exits = (room: string) => {
+            const all = gridExits(room) as Record<string, string>
+            return Object.fromEntries(
+                Object.entries(all).filter(([, exit]) => exit !== 'W5N4'),
+            ) as ExitsInformation
+        }
+        expect(findMostRewardingRoom('W5N5', rooms, exits)).to.equal('W7N5')
     })
 })

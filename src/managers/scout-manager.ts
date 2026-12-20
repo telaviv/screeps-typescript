@@ -313,6 +313,49 @@ global.scout = {
 }
 
 /**
+ * The room to send a scout in `from` to, out of `rooms`: the one whose way there passes the most
+ * of `rooms`, itself included, within MAX_ROAM_DISTANCE room steps. A scout records every room it
+ * passes, so one trip through rooms that need scouting does the work of several. The way there is
+ * taken to be a shortest one in room steps. Ties go to the nearer room, then to the room earlier
+ * in `rooms`.
+ */
+export function findMostRewardingRoom(
+    from: string,
+    rooms: string[],
+    describeExits: (roomName: string) => ExitsInformation | null,
+): string | null {
+    const order = new Map(rooms.map((room, index) => [room, index]))
+    // Rooms that need scouting on the best way to each room found so far
+    const gain = new Map<string, number>([[from, 0]])
+    let frontier = [from]
+    let best: { room: string; gain: number; distance: number; index: number } | null = null
+    for (let distance = 1; distance <= MAX_ROAM_DISTANCE && frontier.length > 0; distance++) {
+        const next = new Map<string, number>()
+        for (const room of frontier) {
+            for (const exit of Object.values(describeExits(room) ?? {})) {
+                if (gain.has(exit)) continue
+                const value = (gain.get(room) ?? 0) + (order.has(exit) ? 1 : 0)
+                next.set(exit, Math.max(next.get(exit) ?? 0, value))
+            }
+        }
+        for (const [room, value] of next) {
+            gain.set(room, value)
+            const index = order.get(room)
+            if (index === undefined) continue
+            const better =
+                !best ||
+                value > best.gain ||
+                (value === best.gain && distance === best.distance && index < best.index)
+            if (better) {
+                best = { room, gain: value, distance, index }
+            }
+        }
+        frontier = [...next.keys()]
+    }
+    return best?.room ?? null
+}
+
+/**
  * Manages scouting operations to gather intel about nearby rooms.
  * Records room data and coordinates scout creep assignments.
  */
@@ -521,34 +564,19 @@ class ScoutManager {
 
     /**
      * Finds the next room that needs scouting: the closest to the owned rooms, or, for a scout
-     * already out, the closest to the scout. Rooms are up to 11 apart, and a scout sent from one
-     * edge of that area to the other wastes its life walking and can exceed the path search limit.
+     * already out, the one whose way there passes the most rooms that need scouting (see
+     * findMostRewardingRoom). Rooms are up to 11 apart, and a scout sent from one edge of that
+     * area to the other wastes its life walking and can exceed the path search limit.
      * @param skipRooms - Rooms to exclude (e.g. already assigned to another scout this tick)
-     * @param from - Room a scout is in, to pick the room nearest to it
+     * @param from - Room a scout is in, to pick the room for it
      */
     @profile
     findNextRoomToScout(skipRooms: Set<string> = new Set(), from?: string): string | null {
-        let rooms = this.findRoomsToScout(skipRooms)
+        const rooms = this.findRoomsToScout(skipRooms)
         if (!from || rooms.length === 0) {
             return rooms[0] ?? null
         }
-        rooms = rooms.filter(
-            (room) => Game.map.getRoomLinearDistance(from, room) <= MAX_ROAM_DISTANCE,
-        )
-        if (rooms.length === 0) {
-            return null
-        }
-        // Nearest to the scout; among equally near rooms, the one closest to the owned rooms
-        let best = rooms[0]
-        let bestDistance = Game.map.getRoomLinearDistance(from, best)
-        for (const room of rooms) {
-            const distance = Game.map.getRoomLinearDistance(from, room)
-            if (distance < bestDistance) {
-                best = room
-                bestDistance = distance
-            }
-        }
-        return best
+        return findMostRewardingRoom(from, rooms, (room) => this.world.describeExits(room))
     }
 
     /**
