@@ -166,6 +166,40 @@ export function output(): void {
     console.log(table(outputData))
 }
 
+/** Whether the first completed tick since the code was loaded has been reported */
+let reloadReported = false
+/** CPU already used when the loop started: compiling and loading the code, on a reload */
+let reloadStartCpu = 0
+
+/**
+ * Starts profiling the first tick after the code is loaded, when every cache is empty. If that
+ * tick runs out of CPU its Memory is not saved, so the next tick is profiled instead.
+ */
+export function startReloadProfile(): void {
+    if (reloadReported) return
+    reloadStartCpu = Game.cpu.getUsed()
+    init()
+    // Only recording is switched on: setting start would have trackProfiler report it too
+    Memory.profiler.data = {}
+    Memory.profiler.recording = true
+}
+
+/** Logs the costliest parts of the tick startReloadProfile profiled */
+export function reportReloadProfile(): void {
+    if (reloadReported) return
+    reloadReported = true
+    Memory.profiler.recording = false
+    const parts = Object.entries(Memory.profiler.data)
+        .sort(([, a], [, b]) => b.total - a.total)
+        .slice(0, 25)
+        .map(([key, data]) => `${key} ${data.total.toFixed(1)} (${data.calls} calls)`)
+    console.log(
+        `[reload-profile] tick ${Game.time}: ${Game.cpu.getUsed().toFixed(1)} CPU, ` +
+            `${reloadStartCpu.toFixed(1)} before the loop, bucket ${Game.cpu.bucket}\n` +
+            parts.join('\n'),
+    )
+}
+
 const calculateMemory = () => {
     console.log(`Memory used: ${sizeof(Memory) / 1024} KB`)
 }
