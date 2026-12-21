@@ -15,6 +15,7 @@ import * as CreepUtils from '../../../src/utils/creep'
 import * as RoomUtils from '../../../src/utils/room'
 import * as Travel from '../../../src/utils/travel'
 import { EnergyHaulerCreep } from '../../../src/roles/energy-hauler'
+import * as StrategyUtils from '../../../src/spawn/strategy/utils'
 
 describe('EnergyHaulerCreep.deliverEnergy', () => {
     const storage = { id: 'storage1', store: { getFreeCapacity: () => 100 } }
@@ -22,6 +23,7 @@ describe('EnergyHaulerCreep.deliverEnergy', () => {
     let makeRequest: SinonStub
     let drop: SinonStub
     let stubs: SinonStub[]
+    let restricted: boolean
 
     const deliver = () =>
         new EnergyHaulerCreep({
@@ -33,11 +35,13 @@ describe('EnergyHaulerCreep.deliverEnergy', () => {
         makeRequest.getCalls().filter((call) => call.args[1]?.structure === structure).length
 
     beforeEach(() => {
+        restricted = false
         makeRequest = stub(TransferTask, 'makeRequest').returns(null)
         drop = stub(StorageDrop, 'dropAtStorage')
         stubs = [
             makeRequest,
             drop,
+            stub(StrategyUtils, 'isEnergyRestricted').callsFake(() => restricted),
             stub(VirtualStorage, 'getStorageStructures').returns([storage] as any),
             stub(VirtualStorage, 'getVirtualControllerLink').returns(controllerContainer as any),
         ]
@@ -57,15 +61,23 @@ describe('EnergyHaulerCreep.deliverEnergy', () => {
         expect(requestsFor(controllerContainer)).to.equal(1)
     })
 
-    it('never brings energy to the storage, and keeps it for the next delivery', () => {
+    it('keeps its energy for the next delivery while energy is abundant', () => {
         deliver()
         expect(requestsFor(storage)).to.equal(0)
         expect(drop.called).to.equal(false)
+    })
+
+    it('brings its energy back to the storage while energy is restricted', () => {
+        restricted = true
+        deliver()
+        expect(requestsFor(storage)).to.equal(1)
     })
 })
 
 describe('EnergyHaulerCreep.collectEnergy', () => {
     let stored: number
+    let restricted: boolean
+    let demand: boolean
     let pickup: SinonStub
     let withdraw: SinonStub
     let stubs: SinonStub[]
@@ -79,11 +91,15 @@ describe('EnergyHaulerCreep.collectEnergy', () => {
 
     beforeEach(() => {
         stored = 1000
+        restricted = false
+        demand = false
         pickup = stub(PickupTask, 'makeRequest').returns(false)
         withdraw = stub(WithdrawTask, 'makeRequest').returns(true as any)
         stubs = [
             pickup,
             withdraw,
+            stub(StrategyUtils, 'isEnergyRestricted').callsFake(() => restricted),
+            stub(TransferTask, 'hasUnclaimedDemand').callsFake(() => demand),
             stub(VirtualStorage, 'getVirtualControllerLink').returns({ id: 'controller1' } as any),
             stub(VirtualStorage, 'getStorageStructures').callsFake(
                 () => [{ id: 'storage1', store: { getUsedCapacity: () => stored } }] as any,
@@ -101,6 +117,20 @@ describe('EnergyHaulerCreep.collectEnergy', () => {
         expect(exclude({ id: 'container1' })).to.equal(true)
     })
 
+    it('collects nothing while energy is restricted and nothing needs filling', () => {
+        restricted = true
+        collect()
+        expect(pickup.called).to.equal(false)
+        expect(withdraw.called).to.equal(false)
+    })
+
+    it('collects while energy is restricted when something needs filling', () => {
+        restricted = true
+        demand = true
+        collect()
+        expect(withdraw.calledOnce).to.equal(true)
+    })
+
     it('takes energy from anywhere but the controller container with under 50 stored', () => {
         stored = 49
         collect()
@@ -116,6 +146,7 @@ describe('EnergyHaulerCreep idling', () => {
     let wander: SinonStub
     let move: SinonStub
     let stubs: SinonStub[]
+    let restricted: boolean
     const spawn = { id: 'spawn1', spawning: null, pos: { getRangeTo: () => 5 } }
 
     const idle = (freeCapacity: number, autoRenew: boolean) => {
@@ -132,6 +163,7 @@ describe('EnergyHaulerCreep idling', () => {
     }
 
     beforeEach(() => {
+        restricted = false
         withdraw = stub(WithdrawTask, 'makeRequest').returns(true)
         wander = stub(CreepUtils, 'wander')
         move = stub(Travel, 'moveWithinRoom')
@@ -139,6 +171,7 @@ describe('EnergyHaulerCreep idling', () => {
             withdraw,
             wander,
             move,
+            stub(StrategyUtils, 'isEnergyRestricted').callsFake(() => restricted),
             stub(VirtualStorage, 'getStorageStructures').returns([{ id: 'storage1' }] as any),
             stub(RoomUtils, 'getSpawns').returns([spawn] as any),
         ]
@@ -153,6 +186,13 @@ describe('EnergyHaulerCreep idling', () => {
         expect(exclude({ id: 'storage1' })).to.equal(false)
         expect(exclude({ id: 'container1' })).to.equal(true)
         expect(wander.called).to.equal(false)
+    })
+
+    it('does not fill up while energy is restricted', () => {
+        restricted = true
+        idle(200, false)
+        expect(withdraw.called).to.equal(false)
+        expect(wander.calledOnce).to.equal(true)
     })
 
     it('wanders off once full', () => {

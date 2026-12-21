@@ -14,6 +14,7 @@ import RoleLogistics from '../../../src/roles/logistics'
 import roleEnergyHauler from '../../../src/roles/energy-hauler'
 import * as roomUtils from '../../../src/utils/room'
 import * as virtualStorage from '../../../src/utils/virtual-storage'
+import * as strategyUtils from '../../../src/spawn/strategy/utils'
 
 const HOME = 'W57S37'
 
@@ -138,6 +139,7 @@ describe('mineral delivery', () => {
         stub(virtualStorage, 'getVirtualStorage').returns(null)
         stub(virtualStorage, 'getVirtualControllerLink').returns(null)
         stub(TransferTask, 'hasUnclaimedDemand').callsFake(() => needsEnergy)
+        stub(strategyUtils, 'isEnergyRestricted').returns(false)
         stub(PickupTask, 'makeRequest').returns(null as any)
         stub(WithdrawTask, 'makeRequest').returns(null as any)
         stub(RoleLogistics.prototype as any, 'assignWorkerPreference')

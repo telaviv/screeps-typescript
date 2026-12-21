@@ -13,6 +13,7 @@ import { moveOffExitTile, wander } from 'utils/creep'
 import { getStorageStructures, getVirtualControllerLink } from '../utils/virtual-storage'
 import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
 import { moveWithinRoom } from 'utils/travel'
+import { isEnergyRestricted } from 'spawn/strategy/utils'
 import { profile } from 'utils/profiling'
 
 const ROLE = 'energy-hauler'
@@ -117,12 +118,16 @@ export class EnergyHaulerCreep {
 
     /**
      * With nothing to deliver and no minerals to haul, the hauler gets ready for the next delivery,
-     * the most likely job: it fills up from the storage, then wanders, so that it does not stand
-     * in the way on a road. It is not renewed: that costs as much energy as a new hauler, and
-     * would take energy the spawn is waiting for.
+     * the most likely job: while energy is abundant it fills up from the storage, then wanders, so
+     * that it does not stand in the way on a road. It is not renewed: that costs as much energy as
+     * a new hauler, and would take energy the spawn is waiting for.
      */
     private idle(): void {
-        if (this.creep.store.getFreeCapacity() > 0 && this.fillFromStorage()) {
+        if (
+            this.creep.store.getFreeCapacity() > 0 &&
+            this.isEnergyAbundant() &&
+            this.fillFromStorage()
+        ) {
             this.runTask(false)
             return
         }
@@ -244,12 +249,16 @@ export class EnergyHaulerCreep {
     /**
      * Fills up from the storage, or the container standing in for it. Only while that holds less
      * than 50 energy does it take energy from anywhere else: piles, containers, tombstones and
-     * ruins, though never the controller's container, which it delivers to.
+     * ruins, though never the controller's container, which it delivers to. Unless energy is
+     * abundant, it collects only while something needs filling.
      */
     @profile
     collectEnergy(): void {
         if ((this.creep.ticksToLive ?? Infinity) < 50) {
             this.creep.suicide()
+        }
+        if (!this.isEnergyAbundant() && !TransferTask.hasUnclaimedDemand(this.creep.room)) {
+            return
         }
         if (this.storedEnergy() >= MIN_LOAD) {
             this.fillFromStorage()
@@ -275,7 +284,8 @@ export class EnergyHaulerCreep {
 
     /**
      * Fills the towers, extensions and spawns, then the controller's container. With none of
-     * those to fill it keeps the energy for the next delivery, unless minerals need the space.
+     * those to fill it keeps the energy for the next delivery while energy is abundant, unless
+     * minerals need the space. Otherwise the energy goes back to the storage, for others to use.
      */
     @profile
     deliverEnergy(): void {
@@ -283,9 +293,27 @@ export class EnergyHaulerCreep {
             return
         }
         const virtualControllerLink = getVirtualControllerLink(this.creep.memory.home)
-        if (virtualControllerLink && virtualControllerLink.structureType === STRUCTURE_CONTAINER) {
+        if (
+            virtualControllerLink &&
+            virtualControllerLink.structureType === STRUCTURE_CONTAINER &&
             TransferTask.makeRequest(this.creep, { structure: virtualControllerLink })
+        ) {
+            return
         }
+        if (this.isEnergyAbundant()) {
+            return
+        }
+        const virtualStorage = getStorageStructures(this.creep.memory.home).find(
+            (s) => s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
+        )
+        if (virtualStorage) {
+            TransferTask.makeRequest(this.creep, { structure: virtualStorage })
+        }
+    }
+
+    /** Whether the base has energy to spare: only then does an idle hauler hold on to some */
+    private isEnergyAbundant(): boolean {
+        return !isEnergyRestricted(this.creep.room)
     }
 }
 
