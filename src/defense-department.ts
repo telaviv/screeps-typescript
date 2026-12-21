@@ -1,7 +1,10 @@
 import { getInjuredCreeps, getTowers } from 'utils/room'
 import { HostileRecorder } from 'hostiles'
 import { getCreeps, getLogisticsCreeps } from 'utils/creep'
-import roleAttacker, { calculateParts as calculateAttackerParts } from 'roles/attacker'
+import roleAttacker, {
+    calculateParts as calculateAttackerParts,
+    hasHealingAttacker,
+} from 'roles/attacker'
 import roleHealer from 'roles/healer'
 import {
     convertLogisticsToBaseRepairer,
@@ -55,11 +58,16 @@ export default class DefenseDepartment {
         return attackers.reduce((acc, creep) => acc + creep.getActiveBodyparts(ATTACK), 0)
     }
 
-    /** Checks if the room needs a healer (no healers present and injured creeps exist) */
+    /**
+     * Checks if the room needs a healer: injured creeps exist, and neither a healer nor an
+     * attacker with HEAL parts is there to heal them
+     */
     public needsHealer(): boolean {
         const healers = getCreeps('healer', this.room)
         const injuredCreeps = getInjuredCreeps(this.room)
-        return healers.length === 0 && injuredCreeps.length > 0
+        return (
+            healers.length === 0 && injuredCreeps.length > 0 && !hasHealingAttacker(this.room.name)
+        )
     }
 
     /** Checks if there are any hostile creeps in the room */

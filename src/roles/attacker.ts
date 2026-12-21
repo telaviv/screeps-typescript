@@ -1,6 +1,6 @@
 import * as Logger from 'utils/logger'
 import { followCreep, moveToRoom, moveWithinRoom } from 'utils/travel'
-import { goHome, recycle, wander } from 'utils/creep'
+import { getCreeps, goHome, recycle, wander } from 'utils/creep'
 import { fromBodyPlan } from 'utils/parts'
 import { getHostileConstructionSites, getInjuredCreeps } from 'utils/room'
 import { wrap } from 'utils/profiling'
@@ -79,6 +79,18 @@ function injuredToHeal(creep: Attacker, room: Room): Creep[] {
         return []
     }
     return getInjuredCreeps(room).filter((injured) => injured.name !== creep.name)
+}
+
+/**
+ * Whether an attacker with a working HEAL part is sent to a room. With nothing to fight it heals
+ * our injured creeps there, so the room needs no healer of its own.
+ */
+export function hasHealingAttacker(roomName: string): boolean {
+    return getCreeps(ROLE).some(
+        (creep) =>
+            (creep.memory as AttackerMemory).roomName === roomName &&
+            creep.getActiveBodyparts(HEAL) > 0,
+    )
 }
 
 /** Role module for attacker combat creeps */

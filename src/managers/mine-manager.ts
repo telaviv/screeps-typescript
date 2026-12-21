@@ -11,7 +11,7 @@ import {
     getStationaryPointsMine,
 } from 'construction-features'
 import { HostileRecorder, dangerOfCreeps } from 'hostiles'
-import roleAttacker from 'roles/attacker'
+import roleAttacker, { hasHealingAttacker } from 'roles/attacker'
 import { calculateBuildingDiff, setConstructionFeaturesV3 } from '../surveyor'
 import { ClaimerMemory } from 'roles/claim'
 import { HealerMemory } from 'roles/healer'
@@ -528,7 +528,7 @@ export class MineManager {
         const healers = getCreeps('healer').filter(
             (creep: Creep) => (creep.memory as HealerMemory).roomName === this.roomName,
         )
-        return healers.length === 0 && injured.length > 0
+        return healers.length === 0 && injured.length > 0 && !hasHealingAttacker(this.roomName)
     }
 
     getClaimPartCount(): number {
