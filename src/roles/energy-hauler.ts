@@ -12,10 +12,7 @@ import { fromBodyPlan } from 'utils/parts'
 import { moveOffExitTile, wander } from 'utils/creep'
 import { getStorageStructures, getVirtualControllerLink } from '../utils/virtual-storage'
 import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
-import { isWithdrawTask } from 'tasks/withdraw/utils'
 import { moveWithinRoom } from 'utils/travel'
-import { dropAtStorage, isNextToStorage } from 'utils/storage-drop'
-import { isLinkedSourceContainer } from 'managers/link-manager'
 import { profile } from 'utils/profiling'
 
 const ROLE = 'energy-hauler'
@@ -40,7 +37,6 @@ export interface EnergyHauler extends ResourceCreep {
 interface EnergyHaulerMemory extends ResourceCreepMemory {
     role: 'energy-hauler'
     home: string
-    lastWithdraw?: { id: string; time: number }
 }
 
 export function isEnergyHauler(creep: Creep): creep is EnergyHauler {
@@ -236,11 +232,6 @@ export class EnergyHaulerCreep {
             const task = this.creep.memory.tasks[0]
             if (task.type === 'pickup' || task.type === 'withdraw') {
                 if (say) this.creep.say('🚚⚡')
-                if (task.type === 'withdraw' && isWithdrawTask(task)) {
-                    this.creep.memory.lastWithdraw = { id: task.withdrawId, time: Game.time }
-                } else {
-                    this.creep.memory.lastWithdraw = undefined
-                }
             } else if (task.type === 'transfer') {
                 if (say) this.creep.say('🚚🚚')
             } else if (isMineralWithdrawTask(task)) {
@@ -250,89 +241,51 @@ export class EnergyHaulerCreep {
         }
     }
 
+    /**
+     * Fills up from the storage, or the container standing in for it. Only while that holds less
+     * than 50 energy does it take energy from anywhere else: piles, containers, tombstones and
+     * ruins, though never the controller's container, which it delivers to.
+     */
     @profile
     collectEnergy(): void {
         if ((this.creep.ticksToLive ?? Infinity) < 50) {
             this.creep.suicide()
         }
-        // With nothing to fill, the storage and the energy left by it stay put: the hauler brings
-        // energy to the storage from elsewhere instead. Containers at sources with a link are left
-        // alone too, as their energy gets to the storage through the link
-        const home = this.creep.memory.home
-        const demand = TransferTask.hasUnclaimedDemand(this.creep.room)
-        const success = PickupTask.makeRequest(
-            this.creep,
-            demand ? undefined : { exclude: (resource) => isNextToStorage(resource, home) },
-        )
-        if (success) {
+        if (this.storedEnergy() >= MIN_LOAD) {
+            this.fillFromStorage()
             return
         }
-
+        if (PickupTask.makeRequest(this.creep)) {
+            return
+        }
+        const controllerLink = getVirtualControllerLink(this.creep.memory.home)
         WithdrawTask.makeRequest(this.creep, {
             sortBy: 'amount',
-            excludeVirtualStorage: !demand,
-            exclude: !demand
-                ? (target) =>
-                      'structureType' in target &&
-                      target.structureType === STRUCTURE_CONTAINER &&
-                      isLinkedSourceContainer(target.room, target.pos)
-                : undefined,
+            exclude: (target) => target.id === controllerLink?.id,
         })
     }
 
-    /**
-     * Whether the energy being carried came from this structure. This must not expire: an
-     * empty hauler withdraws from storage again, so returning it there just loops forever.
-     */
-    private lastWithdrewFrom(id: string): boolean {
-        return this.creep.memory.lastWithdraw?.id === id
+    /** Energy in the room's storage structures */
+    private storedEnergy(): number {
+        return getStorageStructures(this.creep.memory.home).reduce(
+            (total, structure) => total + structure.store.getUsedCapacity(RESOURCE_ENERGY),
+            0,
+        )
     }
 
+    /**
+     * Fills the towers, extensions and spawns, then the controller's container. With none of
+     * those to fill it keeps the energy for the next delivery, unless minerals need the space.
+     */
     @profile
     deliverEnergy(): void {
-        const success = TransferTask.makeRequest(this.creep, { excludeVirtualStorage: true })
-        if (success) {
+        if (TransferTask.makeRequest(this.creep)) {
             return
         }
-        const virtualStorage = getStorageStructures(this.creep.memory.home).find(
-            (s) => s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
-        )
-        if (virtualStorage) {
-            // Energy from the storage stays with the hauler, ready for the next delivery
-            if (this.lastWithdrewFrom(virtualStorage.id)) {
-                return
-            }
-            const transferred = TransferTask.makeRequest(this.creep, { structure: virtualStorage })
-            if (transferred) {
-                return
-            }
-        }
-
-        // Try virtual controller link container
         const virtualControllerLink = getVirtualControllerLink(this.creep.memory.home)
         if (virtualControllerLink && virtualControllerLink.structureType === STRUCTURE_CONTAINER) {
-            if (this.lastWithdrewFrom(virtualControllerLink.id)) {
-                return
-            }
-            if (TransferTask.makeRequest(this.creep, { structure: virtualControllerLink })) {
-                return
-            }
+            TransferTask.makeRequest(this.creep, { structure: virtualControllerLink })
         }
-
-        // Energy taken from the storage waits for something to need it
-        if (this.tookFromStorage()) {
-            return
-        }
-        dropAtStorage(this.creep)
-    }
-
-    /** Whether the energy being carried came from one of the room's storage structures */
-    private tookFromStorage(): boolean {
-        const id = this.creep.memory.lastWithdraw?.id
-        return (
-            id !== undefined &&
-            getStorageStructures(this.creep.memory.home).some((s) => s.id === id)
-        )
     }
 }
 

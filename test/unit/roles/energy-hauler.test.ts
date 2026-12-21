@@ -17,80 +17,55 @@ import * as Travel from '../../../src/utils/travel'
 import { EnergyHaulerCreep } from '../../../src/roles/energy-hauler'
 
 describe('EnergyHaulerCreep.deliverEnergy', () => {
-    const withRoom = { getFreeCapacity: () => 100 }
-    const storage = { id: 'storage1', store: withRoom }
-    const oldStorage = { id: 'oldStorage1', store: withRoom }
-    let storages: any[]
+    const storage = { id: 'storage1', store: { getFreeCapacity: () => 100 } }
+    const controllerContainer = { id: 'controller1', structureType: STRUCTURE_CONTAINER }
     let makeRequest: SinonStub
     let drop: SinonStub
     let stubs: SinonStub[]
 
-    let demand: boolean
-
-    const deliver = (lastWithdraw?: { id: string; time: number }) =>
+    const deliver = () =>
         new EnergyHaulerCreep({
             room: { name: 'W1N1' },
-            memory: { home: 'W1N1', tasks: [], lastWithdraw },
+            memory: { home: 'W1N1', tasks: [] },
         } as any).deliverEnergy()
 
-    const storageRequests = () =>
-        makeRequest.getCalls().filter((call) => call.args[1].structure === storage).length
+    const requestsFor = (structure: unknown) =>
+        makeRequest.getCalls().filter((call) => call.args[1]?.structure === structure).length
 
     beforeEach(() => {
-        storages = [storage]
-        demand = false
-        // Nothing else in the room can take energy right now
         makeRequest = stub(TransferTask, 'makeRequest').returns(null)
         drop = stub(StorageDrop, 'dropAtStorage')
         stubs = [
             makeRequest,
             drop,
-            stub(VirtualStorage, 'getStorageStructures').callsFake(() => storages),
-            stub(VirtualStorage, 'getVirtualControllerLink').returns(null),
-            stub(TransferTask, 'hasUnclaimedDemand').callsFake(() => demand),
+            stub(VirtualStorage, 'getStorageStructures').returns([storage] as any),
+            stub(VirtualStorage, 'getVirtualControllerLink').returns(controllerContainer as any),
         ]
     })
 
     afterEach(() => stubs.forEach((s) => s.restore()))
 
-    it('keeps energy from the storage while something still needs energy', () => {
-        demand = true
-        deliver({ id: storage.id, time: Game.time - 500 })
-        expect(storageRequests()).to.equal(0)
+    it('fills the towers, extensions and spawns first', () => {
+        makeRequest.returns({ id: 'extension1' })
+        deliver()
+        expect(makeRequest.calledOnce).to.equal(true)
+        expect(makeRequest.firstCall.args[1]).to.equal(undefined)
     })
 
-    it('keeps energy from the storage once nothing needs it, ready for the next delivery', () => {
-        deliver({ id: storage.id, time: Game.time - 1 })
-        expect(storageRequests()).to.equal(0)
+    it('fills the controller container once those are full', () => {
+        deliver()
+        expect(requestsFor(controllerContainer)).to.equal(1)
     })
 
-    it('stores energy that was collected elsewhere', () => {
-        deliver({ id: 'container1', time: Game.time - 1 })
-        expect(storageRequests()).to.equal(1)
-    })
-
-    it("moves energy from a moved base's old storage container into the new one", () => {
-        storages = [storage, oldStorage]
-        deliver({ id: oldStorage.id, time: Game.time - 1 })
-        expect(storageRequests()).to.equal(1)
-    })
-
-    it('drops energy by a full storage when it came from elsewhere', () => {
-        storages = [{ id: storage.id, store: { getFreeCapacity: () => 0 } }]
-        deliver({ id: 'container1', time: Game.time - 1 })
-        expect(drop.calledOnce).to.equal(true)
-    })
-
-    it('keeps energy it took from a full storage', () => {
-        storages = [{ id: storage.id, store: { getFreeCapacity: () => 0 } }]
-        deliver({ id: storage.id, time: Game.time - 1 })
+    it('never brings energy to the storage, and keeps it for the next delivery', () => {
+        deliver()
+        expect(requestsFor(storage)).to.equal(0)
         expect(drop.called).to.equal(false)
     })
 })
 
 describe('EnergyHaulerCreep.collectEnergy', () => {
-    let storageFree: number
-    let demand: boolean
+    let stored: number
     let pickup: SinonStub
     let withdraw: SinonStub
     let stubs: SinonStub[]
@@ -103,42 +78,36 @@ describe('EnergyHaulerCreep.collectEnergy', () => {
         } as any).collectEnergy()
 
     beforeEach(() => {
-        storageFree = 0
-        demand = false
+        stored = 1000
         pickup = stub(PickupTask, 'makeRequest').returns(false)
         withdraw = stub(WithdrawTask, 'makeRequest').returns(true as any)
         stubs = [
             pickup,
             withdraw,
-            stub(TransferTask, 'hasUnclaimedDemand').callsFake(() => demand),
+            stub(VirtualStorage, 'getVirtualControllerLink').returns({ id: 'controller1' } as any),
             stub(VirtualStorage, 'getStorageStructures').callsFake(
-                () => [{ id: 'storage1', store: { getFreeCapacity: () => storageFree } }] as any,
+                () => [{ id: 'storage1', store: { getUsedCapacity: () => stored } }] as any,
             ),
         ]
     })
 
     afterEach(() => stubs.forEach((s) => s.restore()))
 
-    it('leaves a full storage and the energy by it alone when nothing needs energy', () => {
+    it('fills up from the storage only', () => {
         collect()
-        expect(pickup.firstCall.args[1]?.exclude).to.be.a('function')
-        expect(withdraw.firstCall.args[1].excludeVirtualStorage).to.equal(true)
-        expect(withdraw.firstCall.args[1].exclude).to.be.a('function')
+        expect(pickup.called).to.equal(false)
+        const exclude = withdraw.firstCall.args[1].exclude
+        expect(exclude({ id: 'storage1' })).to.equal(false)
+        expect(exclude({ id: 'container1' })).to.equal(true)
     })
 
-    it('takes from anywhere when something needs energy', () => {
-        demand = true
+    it('takes energy from anywhere but the controller container with under 50 stored', () => {
+        stored = 49
         collect()
-        expect(pickup.firstCall.args[1]).to.equal(undefined)
-        expect(withdraw.firstCall.args[1].excludeVirtualStorage).to.equal(false)
-        expect(withdraw.firstCall.args[1].exclude).to.equal(undefined)
-    })
-
-    it('leaves a storage with room alone too when nothing needs energy', () => {
-        storageFree = 100
-        collect()
-        expect(withdraw.firstCall.args[1].excludeVirtualStorage).to.equal(true)
-        expect(withdraw.firstCall.args[1].exclude).to.be.a('function')
+        expect(pickup.calledOnce).to.equal(true)
+        const exclude = withdraw.firstCall.args[1].exclude
+        expect(exclude({ id: 'container1' })).to.equal(false)
+        expect(exclude({ id: 'controller1' })).to.equal(true)
     })
 })
 

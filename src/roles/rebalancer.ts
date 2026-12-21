@@ -28,7 +28,6 @@ export interface Rebalancer extends ResourceCreep {
 interface RebalancerMemory extends ResourceCreepMemory {
     role: 'rebalancer'
     home: string
-    tookFromStorage?: boolean
 }
 
 export function isRebalancer(creep: Creep): creep is Rebalancer {
@@ -83,47 +82,30 @@ export class RebalancerCreep {
         }
     }
 
+    /**
+     * Collects energy from the sources: piles and containers, never the storage, the container
+     * standing in for it, the controller's container, or energy already next to the storage.
+     */
     @profile
     collectEnergy(): void {
         if ((this.creep.ticksToLive ?? Infinity) < 50) {
             this.creep.suicide()
         }
         this.creep.say('🟰⚡')
-
-        // Phase 1: Try to collect from non-storage sources (pickup or containers). Energy left next
-        // to the storage is already where it belongs.
-        let success = PickupTask.makeRequest(this.creep, {
-            exclude: (resource) => isNextToStorage(resource, this.creep.memory.home),
-        })
-        if (success) {
-            this.creep.memory.tookFromStorage = false
+        const home = this.creep.memory.home
+        if (
+            PickupTask.makeRequest(this.creep, {
+                exclude: (resource) => isNextToStorage(resource, home),
+            })
+        ) {
             return
         }
-
-        success = WithdrawTask.makeRequest(this.creep, {
+        const controllerLink = getVirtualControllerLink(home)
+        WithdrawTask.makeRequest(this.creep, {
             excludeVirtualStorage: true,
             sortBy: 'amount',
+            exclude: (target) => target.id === controllerLink?.id,
         })
-        if (success) {
-            this.creep.memory.tookFromStorage = false
-            return
-        }
-
-        // Phase 2: No non-storage sources available, check if there are transfer tasks that need filling
-        // If so, withdraw from storage to service those tasks
-        const hasTransferTasks = this.hasAvailableTransferTasks()
-        if (hasTransferTasks) {
-            success = WithdrawTask.makeRequest(this.creep, {
-                sortBy: 'amount',
-            })
-            if (success) {
-                this.creep.memory.tookFromStorage = true
-                return
-            }
-        }
-
-        // Nothing to do
-        this.rebalance()
     }
 
     /**
@@ -164,77 +146,18 @@ export class RebalancerCreep {
         return false
     }
 
-    @profile
-    hasAvailableTransferTasks(): boolean {
-        // Check if there are structures that need energy (excluding virtual storage)
-        const extensions = this.creep.room
-            .find(FIND_MY_STRUCTURES)
-            .filter(
-                (s) =>
-                    (s.structureType === STRUCTURE_EXTENSION ||
-                        s.structureType === STRUCTURE_SPAWN ||
-                        s.structureType === STRUCTURE_TOWER) &&
-                    s.store &&
-                    s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
-            )
-
-        if (extensions.length > 0) {
-            return true
-        }
-
-        // Check virtual controller link container
-        const virtualControllerLink = getVirtualControllerLink(this.creep.memory.home)
-        if (
-            virtualControllerLink &&
-            virtualControllerLink.structureType === STRUCTURE_CONTAINER &&
-            virtualControllerLink.store.getFreeCapacity(RESOURCE_ENERGY) > 0
-        ) {
-            return true
-        }
-
-        return false
-    }
-
+    /**
+     * Brings its energy to the storage, or the container standing in for it. Once that is full, it
+     * fills the towers, extensions and spawns instead, and failing those leaves it by the storage.
+     */
     @profile
     rebalance(): void {
         this.creep.say('🟰🟰')
-
-        // Phase 2 behavior: deposit to other structures that need energy
-        const virtualControllerLink = getVirtualControllerLink(this.creep.memory.home)
-        if (virtualControllerLink && virtualControllerLink.structureType === STRUCTURE_CONTAINER) {
-            const structure = TransferTask.makeRequest(this.creep, {
-                structure: virtualControllerLink,
-            })
-            if (structure) {
-                this.creep.memory.tookFromStorage = false
-                return
-            }
-        }
-
-        if (this.hasAvailableTransferTasks()) {
-            const structure = TransferTask.makeRequest(this.creep)
-            if (structure) {
-                this.creep.memory.tookFromStorage = false
-                return
-            }
-        }
-
-        // If we withdrew from storage but have nowhere to deliver, wander rather than
-        // depositing back to storage and creating a pickup/deposit loop
-        if (this.creep.memory.tookFromStorage) {
-            this.moveToIdlePosition()
-            return
-        }
-
-        // Phase 1 behavior: deposit to storage
         const virtualStorage = getStorageStructures(this.creep.memory.home).find(
             (s) => s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
         )
-        if (virtualStorage) {
-            const structure = TransferTask.makeRequest(this.creep, { structure: virtualStorage })
-            if (structure) {
-                return
-            }
+        if (virtualStorage && TransferTask.makeRequest(this.creep, { structure: virtualStorage })) {
+            return
         }
         if (TransferTask.makeRequest(this.creep)) {
             return

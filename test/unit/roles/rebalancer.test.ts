@@ -31,10 +31,10 @@ describe('RebalancerCreep with a full storage', () => {
         }
     }
 
-    const makeCreep = (x: number, y: number, tookFromStorage = false) => {
+    const makeCreep = (x: number, y: number) => {
         const creep: any = {
             name: 'rebalancer:W1N1:1',
-            memory: { role: 'rebalancer', home: 'W1N1', tasks: [], tookFromStorage },
+            memory: { role: 'rebalancer', home: 'W1N1', tasks: [] },
             room: { name: 'W1N1', find: () => [] },
             pos: {
                 isNearTo: (pos: { x: number; y: number }) =>
@@ -80,12 +80,6 @@ describe('RebalancerCreep with a full storage', () => {
         expect(move.calledOnce).to.equal(true)
     })
 
-    it('keeps energy it took from the storage', () => {
-        const creep = makeCreep(16, 18, true)
-        new RebalancerCreep(creep).rebalance()
-        expect(creep.drop.called).to.equal(false)
-    })
-
     it('does not pick its own pile back up', () => {
         const pickup = stub(PickupTask, 'makeRequest').returns(true)
         stubs.push(pickup)
@@ -94,6 +88,57 @@ describe('RebalancerCreep with a full storage', () => {
         const exclude = pickup.firstCall.args[1]?.exclude as (resource: any) => boolean
         expect(exclude({ pos: new TestRoomPosition(16, 17, 'W1N1') })).to.equal(true)
         expect(exclude({ pos: new TestRoomPosition(20, 39, 'W1N1') })).to.equal(false)
+    })
+})
+
+describe('rebalancer deliveries', () => {
+    const storage = { id: 'storage1', store: { getFreeCapacity: () => 500 } }
+    let stubs: SinonStub[]
+    let transfer: SinonStub
+    let storageStructures: unknown[]
+
+    const creep = () => ({
+        name: 'rebalancer:W1N1:1',
+        memory: { role: 'rebalancer', home: 'W1N1', tasks: [] },
+        room: { name: 'W1N1' },
+        say: () => OK,
+    })
+
+    beforeEach(() => {
+        storageStructures = [storage]
+        transfer = stub(TransferTask, 'makeRequest').returns({ id: 'target' } as any)
+        stubs = [
+            transfer,
+            stub(VirtualStorage, 'getStorageStructures').callsFake(() => storageStructures as any),
+            stub(VirtualStorage, 'getVirtualControllerLink').returns({ id: 'controller1' } as any),
+        ]
+    })
+
+    afterEach(() => stubs.forEach((s) => s.restore()))
+
+    it('brings its energy to the storage while it has room', () => {
+        new RebalancerCreep(creep() as any).rebalance()
+        expect(transfer.calledOnce).to.equal(true)
+        expect(transfer.firstCall.args[1].structure).to.equal(storage)
+    })
+
+    it('fills the extensions and spawns once the storage is full', () => {
+        storageStructures = [{ id: 'storage1', store: { getFreeCapacity: () => 0 } }]
+        new RebalancerCreep(creep() as any).rebalance()
+        expect(transfer.calledOnce).to.equal(true)
+        expect(transfer.firstCall.args[1]).to.equal(undefined)
+    })
+
+    it('never collects from the storage or the controller container', () => {
+        const pickup = stub(PickupTask, 'makeRequest').returns(false)
+        const withdraw = stub(WithdrawTask, 'makeRequest').returns(true)
+        stubs.push(pickup, withdraw)
+        new RebalancerCreep({ ...creep(), ticksToLive: 1000 } as any).collectEnergy()
+        expect(withdraw.calledOnce).to.equal(true)
+        const opts = withdraw.firstCall.args[1] as any
+        expect(opts.excludeVirtualStorage).to.equal(true)
+        expect(opts.exclude({ id: 'controller1' })).to.equal(true)
+        expect(opts.exclude({ id: 'container1' })).to.equal(false)
     })
 })
 
