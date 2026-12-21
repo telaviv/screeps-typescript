@@ -198,6 +198,19 @@ describe('ScoutManager.run spawn requests', () => {
         globals.Memory = savedMemory
     })
 
+    it('clears expired scout data only every SCOUT_CLEANUP_INTERVAL ticks', () => {
+        const clear = stub(ScoutManager.prototype, 'clearOldScoutData')
+        stubs.push(clear)
+        const world = {
+            getClosestRooms: () => areaRooms.map((roomName) => ({ roomName, distance: 1 })),
+            describeExits: gridExits,
+        }
+        for (const time of [199, 200, 201]) {
+            new ScoutManager(world as any, new Map([[HOME, 0]]), {}, time).run()
+        }
+        expect(clear.callCount).to.equal(1)
+    })
+
     it('requests a scout when there are none, and does not queue a second', () => {
         runManager()
         runManager()

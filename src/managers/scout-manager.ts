@@ -86,6 +86,12 @@ export const EXPIRATION_TTL = !Game.cpu.generatePixel
  */
 export const SCOUT_RECORD_INTERVAL = 50
 
+/**
+ * Ticks between clearing expired scout data. It expires after many thousands of ticks, so this
+ * need not run every tick, and looking over every room's memory is not cheap.
+ */
+export const SCOUT_CLEANUP_INTERVAL = 100
+
 /** Subscriber ID for the construction feature cache */
 const FEATURE_CACHE_SUBSCRIPTION_ID = 'scout-manager-feature-cache'
 
@@ -468,7 +474,9 @@ class ScoutManager {
     /** Main scout manager loop - records data and dispatches scouts */
     @profile
     run(): void {
-        this.clearOldScoutData()
+        if (this.gameTime % SCOUT_CLEANUP_INTERVAL === 0) {
+            this.clearOldScoutData()
+        }
         for (const room of Object.values(Game.rooms)) {
             if (Memory.pathBlockedRooms?.[room.name]) {
                 delete Memory.pathBlockedRooms[room.name]
