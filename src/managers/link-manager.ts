@@ -2,6 +2,7 @@ import * as Logger from 'utils/logger'
 import { Position } from 'types'
 import { getCalculatedLinks } from 'construction-features'
 import { isAboveStorageTarget } from 'storage-pacing'
+import { getLinks } from 'utils/room'
 import sortBy from 'lodash/sortBy'
 
 /** The storage tops up the controller link when it holds less than this */
@@ -84,6 +85,26 @@ export function getLinkBuildOrder(room: Room): Position[] {
         ],
     )
     return [storage, first, controller, ...others]
+}
+
+/**
+ * With every link the controller level allows built, but one that comes first still missing: the
+ * built link whose turn has not come yet, and the missing one's position. Null if there is none.
+ */
+export function findLinkAheadOfTurn(
+    room: Room,
+    allowed: number,
+): { link: StructureLink; missing: Position } | null {
+    if (getLinks(room).length < allowed) {
+        return null
+    }
+    const order = getLinkBuildOrder(room)
+    const missing = order.slice(0, allowed).find((pos) => !getLinkFromPosition(room, pos))
+    const link = order
+        .slice(allowed)
+        .map((pos) => getLinkFromPosition(room, pos))
+        .find((built) => built !== null)
+    return missing && link ? { link, missing } : null
 }
 
 /**

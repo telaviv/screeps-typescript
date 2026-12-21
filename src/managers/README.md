@@ -77,6 +77,7 @@ Key features:
 -   Coordinates source links, storage link, and controller link
 -   `run()`: Executes link transfers each tick
 -   `getLinkBuildOrder(room)`: storage, one source, controller, then the other source
+-   `findLinkAheadOfTurn(room, allowed)`: a link to take down for one that comes first
 -   `areSourcesLinked(room)`: whether a rebalancer is no longer needed
 -   Balances energy flow from harvesters to storage/controller
 

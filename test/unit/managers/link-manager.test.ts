@@ -4,6 +4,7 @@ import { SinonStub, stub } from 'sinon'
 import * as ConstructionFeatures from '../../../src/construction-features'
 import LinkManager, {
     areSourcesLinked,
+    findLinkAheadOfTurn,
     getLinkBuildOrder,
 } from '../../../src/managers/link-manager'
 
@@ -61,6 +62,36 @@ describe('link planning', () => {
     it('counts a source link already built as the first, so none has to move', () => {
         built = [storage, near]
         expect(getLinkBuildOrder(room)).to.deep.equal([storage, near, controller, far])
+    })
+
+    describe('a link ahead of its turn', () => {
+        const ahead = (allowed: number) => {
+            const found = findLinkAheadOfTurn(room, allowed)
+            return found && { link: { x: found.link.pos.x, y: found.link.pos.y }, ...found.missing }
+        }
+
+        it('is the nearer source link while the controller link is missing', () => {
+            built = [storage, near, far]
+            expect(ahead(3)).to.deep.equal({ link: near, ...controller })
+        })
+
+        it('is none while the room may build another link', () => {
+            built = [storage, near, far]
+            expect(ahead(4)).to.equal(null)
+        })
+
+        it('is none once the links are the first in the order', () => {
+            built = [storage, far, controller]
+            expect(ahead(3)).to.equal(null)
+            built = [storage, near]
+            expect(ahead(2)).to.equal(null)
+        })
+
+        it('is none without a plan', () => {
+            built = [storage, near, far]
+            links.returns(null)
+            expect(ahead(3)).to.equal(null)
+        })
     })
 
     it('wants a rebalancer until every source has its link', () => {

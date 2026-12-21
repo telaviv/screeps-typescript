@@ -37,7 +37,7 @@ import {
     makeConstructionSite,
     makeSpawnConstructionSite,
 } from 'utils/room'
-import { getLinkBuildOrder } from 'managers/link-manager'
+import { findLinkAheadOfTurn, getLinkBuildOrder } from 'managers/link-manager'
 import { profile, wrap } from 'utils/profiling'
 import { isUnbuildableNextToExit } from 'stamps/exits'
 import { Position } from 'types'
@@ -240,6 +240,11 @@ export default class BuildManager {
 
         if (this.canBuildSwampRoad()) {
             return this.buildNextStructure(STRUCTURE_ROAD)
+        }
+
+        if (this.removeLinkAheadOfTurn()) {
+            // The missing link's site can go up once the game has removed this one
+            return false
         }
 
         if (this.canBuildLinks()) {
@@ -547,6 +552,17 @@ export default class BuildManager {
                 STRUCTURE_CONTAINER,
             ) === OK
         )
+    }
+
+    /** Takes down a link that uses up the room's last one while an earlier one is missing */
+    private removeLinkAheadOfTurn(): boolean {
+        const found = findLinkAheadOfTurn(this.room, LINK_COUNTS[this.controllerLevel] || 0)
+        if (!found || !this.isBuildable(found.missing, STRUCTURE_LINK)) {
+            return false
+        }
+        const { x, y } = found.link.pos
+        Logger.warning('removeLinkAheadOfTurn:destroy', this.room.name, x, y)
+        return found.link.destroy() === OK
     }
 
     /** Checks if more links can be built at current RCL */
