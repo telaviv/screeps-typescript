@@ -28,6 +28,8 @@ import {
 import {
     followMinePath,
     getSourcePathKey,
+    DEFAULT_HAULER_ROUND_TRIP_TIME,
+    haulerRoundTripTicks,
     getSourceToSourceKey,
     isSourceToSourceReversed,
     reverseMinePath,
@@ -150,6 +152,30 @@ export class RemoteHaulerCreep {
         }
     }
 
+    /** Ticks a whole trip takes: to the farthest of the hauler's sources and back */
+    tripTicks(): number {
+        const sources = Object.keys(this.memory.pickupTracker) as Id<Source>[]
+        if (sources.length === 0) {
+            return DEFAULT_HAULER_ROUND_TRIP_TIME
+        }
+        return Math.max(...sources.map((id) => haulerRoundTripTicks(this.memory.remote, id)))
+    }
+
+    /** Normal at the end of every hauler's life: too few ticks for another trip */
+    private recycle(): void {
+        const spawns = getSpawns(this.creep.room)
+        if (spawns.length === 0) {
+            this.creep.suicide()
+            return
+        }
+        const closestSpawn = sortBy(spawns, (spawn) => spawn.pos.getRangeTo(this.creep))[0]
+        if (this.creep.pos.isNearTo(closestSpawn)) {
+            closestSpawn.recycleCreep(this.creep)
+        } else {
+            moveWithinRoom(this.creep, { pos: closestSpawn.pos, range: 1 }, { reusePath: 20 })
+        }
+    }
+
     /** Whether the spawn is still spawning when this creep dies, so it can't renew it in time */
     private isSpawnBusyPastDeath(spawn: StructureSpawn): boolean {
         return (
@@ -207,18 +233,12 @@ export class RemoteHaulerCreep {
         }
 
         if (isHome && this.allPickupsFree()) {
-            if (this.creep.ticksToLive && this.creep.ticksToLive < 75) {
+            // A trip it can't finish would end with the hauler dying in the mine
+            if (this.creep.ticksToLive && this.creep.ticksToLive < this.tripTicks()) {
                 if (this.autoRenew && this.isStillMine()) {
                     this.tryAutoRenew()
                 } else {
-                    // Normal at the end of every hauler's life: too few ticks for another trip
-                    Logger.info(
-                        'remote-hauler:run:ttl-low:suicide',
-                        this.creep.name,
-                        this.creep.pos,
-                        `ttl=${this.creep.ticksToLive}`,
-                    )
-                    this.creep.suicide()
+                    this.recycle()
                 }
                 return
             }

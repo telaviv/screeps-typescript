@@ -7,7 +7,6 @@ import {
     getConstructionFeatures,
     getConstructionFeaturesV3,
     getConstructionFeaturesV3Type,
-    getMinePaths,
     getStationaryPointsMine,
 } from 'construction-features'
 import { HostileRecorder, dangerOfCreeps } from 'hostiles'
@@ -17,6 +16,7 @@ import { ClaimerMemory } from 'roles/claim'
 import { HealerMemory } from 'roles/healer'
 import { LogisticsCreep, PREFERENCE_WORKER, TASK_REPAIRING } from 'roles/logistics-constants'
 import { RemoteHaulerMemory } from 'roles/remote-hauler'
+import { DEFAULT_HAULER_ROUND_TRIP_TIME, haulerRoundTripTicks } from 'utils/mine-travel'
 import { getAllHarvesters, getCreeps, getLogisticsCreeps } from 'utils/creep'
 import { getNonObstacleNeighbors } from 'utils/room-position'
 import { findMyRooms, getHostileCreeps, getInjuredCreeps, getMyConstructionSites } from 'utils/room'
@@ -32,10 +32,6 @@ const MAX_BUILD_PARTS = 15
 /** Construction progress left per WORK part that should be building */
 const PROGRESS_PER_BUILD_PART = 1000
 const MAX_BUILDER_COUNT = 4
-/** Round trip for a hauler while the mine paths are not calculated yet */
-const DEFAULT_HAULER_ROUND_TRIP_TIME = 100
-/** Ticks a hauler loses on each round trip picking up, dropping off and waiting in traffic */
-const HAULER_STOP_TICKS = 10
 /** Extra CARRY capacity to cover delays on the road */
 const HAULER_CAPACITY_BUFFER = 1.2
 /** Smallest hauler worth spawning, in CARRY capacity: a smaller one costs more CPU than it hauls */
@@ -711,11 +707,7 @@ export class MineManager {
 
     /** Ticks for a hauler to go from the base's storage to the source and back */
     haulerRoundTripTicks(sourceId: Id<Source>): number {
-        const path = getMinePaths(this.roomName)?.[`storage:source-${this.roomName}-${sourceId}`]
-        if (!path || path.length === 0) {
-            return DEFAULT_HAULER_ROUND_TRIP_TIME
-        }
-        return 2 * path.length + HAULER_STOP_TICKS
+        return haulerRoundTripTicks(this.roomName, sourceId)
     }
 
     /**

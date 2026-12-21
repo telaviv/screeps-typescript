@@ -1,4 +1,18 @@
-import { MinePathEntry } from 'construction-features'
+import { MinePathEntry, getMinePaths } from 'construction-features'
+
+/** Round trip for a hauler while the mine paths are not calculated yet */
+export const DEFAULT_HAULER_ROUND_TRIP_TIME = 100
+/** Ticks a hauler loses on each round trip picking up, dropping off and waiting in traffic */
+const HAULER_STOP_TICKS = 10
+
+/** Ticks a hauler takes from its base's storage to a mine's source and back */
+export function haulerRoundTripTicks(mineName: string, sourceId: Id<Source>): number {
+    const path = getMinePaths(mineName)?.[`storage:source-${mineName}-${sourceId}`]
+    if (!path || path.length === 0) {
+        return DEFAULT_HAULER_ROUND_TRIP_TIME
+    }
+    return 2 * path.length + HAULER_STOP_TICKS
+}
 
 declare global {
     interface Memory {
