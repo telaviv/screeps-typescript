@@ -7,6 +7,7 @@ import { SinonStub, stub } from 'sinon'
 // Loaded first: it declares the RoomMemory.scout type that the modules below rely on
 import '../../../src/managers/scout-manager'
 import * as ConstructionFeatures from '../../../src/construction-features'
+import * as StorageDrop from '../../../src/utils/storage-drop'
 import * as PickupTask from '../../../src/tasks/pickup'
 import * as TransferTask from '../../../src/tasks/transfer'
 import * as Travel from '../../../src/utils/travel'
@@ -51,6 +52,7 @@ describe('RebalancerCreep with a full storage', () => {
         ;(global as any).RoomPosition = TestRoomPosition
         move = stub(Travel, 'moveWithinRoom').returns(OK)
         stubs = [
+            stub(LinkManagerModule, 'isAtLinkedSource').returns(false),
             move,
             stub(TransferTask, 'makeRequest').returns(null),
             stub(VirtualStorage, 'getStorageStructures').returns([fullStorage] as any),
@@ -108,6 +110,9 @@ describe('rebalancer deliveries', () => {
         storageStructures = [storage]
         transfer = stub(TransferTask, 'makeRequest').returns({ id: 'target' } as any)
         stubs = [
+            stub(LinkManagerModule, 'isAtLinkedSource').callsFake(
+                (target: any) => target.id === 'linked',
+            ),
             transfer,
             stub(VirtualStorage, 'getStorageStructures').callsFake(() => storageStructures as any),
             stub(VirtualStorage, 'getVirtualControllerLink').returns({ id: 'controller1' } as any),
@@ -139,6 +144,18 @@ describe('rebalancer deliveries', () => {
         expect(opts.excludeVirtualStorage).to.equal(true)
         expect(opts.exclude({ id: 'controller1' })).to.equal(true)
         expect(opts.exclude({ id: 'container1' })).to.equal(false)
+    })
+
+    it('leaves the container and pile at a source with a link to its harvester', () => {
+        const pickup = stub(PickupTask, 'makeRequest').returns(false)
+        const withdraw = stub(WithdrawTask, 'makeRequest').returns(true)
+        stubs.push(pickup, withdraw, stub(StorageDrop, 'isNextToStorage').returns(false))
+        new RebalancerCreep({ ...creep(), ticksToLive: 1000 } as any).collectEnergy()
+        for (const request of [pickup, withdraw]) {
+            const { exclude } = request.firstCall.args[1] as any
+            expect(exclude({ id: 'linked' })).to.equal(true)
+            expect(exclude({ id: 'other' })).to.equal(false)
+        }
     })
 })
 
@@ -207,6 +224,7 @@ describe('rebalancer topping up before it delivers', () => {
             return task as any
         })
         stubs = [
+            stub(LinkManagerModule, 'isAtLinkedSource').returns(false),
             withdraw,
             stub(VirtualStorage, 'getStorageStructures').returns([storageContainer] as any),
             stub(VirtualStorage, 'getVirtualControllerLink').returns(controllerContainer as any),

@@ -2,6 +2,7 @@ import * as PickupTask from 'tasks/pickup'
 import * as WithdrawTask from 'tasks/withdraw'
 import { ResourceCreep } from 'tasks/types'
 import { WithdrawObject } from 'tasks/withdraw/object'
+import { isAtLinkedSource } from 'managers/link-manager'
 import { isNextToStorage } from 'utils/storage-drop'
 import { getVirtualControllerLink, isStorageStructure } from 'utils/virtual-storage'
 
@@ -17,8 +18,8 @@ function hasEnergyToSpare(target: Tombstone | Ruin | StructureContainer): boolea
  * Before delivering, takes energy within 1 tile while there is room for at least 50 more: one more
  * tick and no more walking. Takes piles, tombstones and ruins, and with `containers` also
  * containers, only energy no one else has claimed. Never energy left by the storage, nor from the
- * storage, the container standing in for it, or the controller's container. Returns true if a
- * task was added.
+ * storage, the container standing in for it, the controller's container, or the container at a
+ * source with a link. Returns true if a task was added.
  */
 export function topUpNearby(
     creep: ResourceCreep & { memory: { home: string } },
@@ -54,7 +55,8 @@ export function topUpNearby(
         filter: (structure) =>
             structure.structureType === STRUCTURE_CONTAINER &&
             structure.id !== controllerLink?.id &&
-            !isStorageStructure(structure),
+            !isStorageStructure(structure) &&
+            !isAtLinkedSource(structure, home),
     })
     for (const container of containers) {
         if (hasEnergyToSpare(container) && WithdrawTask.addWithdrawTask(creep, container)) {

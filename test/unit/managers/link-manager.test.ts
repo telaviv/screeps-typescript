@@ -6,6 +6,7 @@ import LinkManager, {
     areSourcesLinked,
     findLinkAheadOfTurn,
     getLinkBuildOrder,
+    isAtLinkedSource,
 } from '../../../src/managers/link-manager'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -92,6 +93,16 @@ describe('link planning', () => {
             links.returns(null)
             expect(ahead(3)).to.equal(null)
         })
+    })
+
+    it('knows what lies at a linked source, in the base only', () => {
+        built = [far]
+        g.Game = { ...g.Game, rooms: { W1N1: room } }
+        const at = (x: number, y: number, name = 'W1N1') =>
+            isAtLinkedSource({ pos: new TestRoomPosition(x, y, name) as any }, 'W1N1')
+        expect(at(46, 25)).to.equal(true)
+        expect(at(31, 25)).to.equal(false)
+        expect(at(46, 25, 'W2N1')).to.equal(false)
     })
 
     it('wants a rebalancer until every source has its link', () => {

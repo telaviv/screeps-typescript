@@ -57,6 +57,17 @@ export function isLinkedSourceContainer(room: Room, pos: Position): boolean {
     )
 }
 
+/**
+ * Whether a container or pile is where the harvester of a linked source stands. The harvester puts
+ * that energy in the link itself, so it is not for others to carry.
+ * @param target - The container or pile
+ * @param roomName - The base
+ */
+export function isAtLinkedSource(target: { pos: RoomPosition }, roomName: string): boolean {
+    const room = Game.rooms[roomName]
+    return !!room && target.pos.roomName === roomName && isLinkedSourceContainer(room, target.pos)
+}
+
 /** Whether every source of a room has its link built, so no creep needs to carry their energy */
 export function areSourcesLinked(room: Room): boolean {
     const links = getCalculatedLinks(room)

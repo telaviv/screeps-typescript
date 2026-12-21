@@ -1,6 +1,7 @@
 import { expect } from 'chai'
 import { SinonStub, restore, stub } from 'sinon'
 
+import * as LinkManagerModule from '../../../src/managers/link-manager'
 import * as PickupTask from '../../../src/tasks/pickup'
 import * as WithdrawTask from '../../../src/tasks/withdraw'
 import * as VirtualStorage from '../../../src/utils/virtual-storage'
@@ -9,6 +10,7 @@ import { topUpNearby } from '../../../src/utils/top-up'
 
 describe('topUpNearby', () => {
     let withdraw: SinonStub
+    let linkedSource: SinonStub
     let available: Record<string, number>
     const container = { id: 'container1', structureType: STRUCTURE_CONTAINER }
 
@@ -27,6 +29,7 @@ describe('topUpNearby', () => {
     beforeEach(() => {
         available = { tombstone1: 0, tombstone2: 118, container1: 400 }
         withdraw = stub(WithdrawTask, 'addWithdrawTask').returns({ type: 'withdraw' } as any)
+        linkedSource = stub(LinkManagerModule, 'isAtLinkedSource').returns(false)
         stub(PickupTask, 'addPickupTask').returns(false as any)
         stub(VirtualStorage, 'getVirtualControllerLink').returns(null)
         stub(VirtualStorage, 'isStorageStructure').returns(false)
@@ -58,5 +61,11 @@ describe('topUpNearby', () => {
         expect(topUpNearby(creep as any, { containers: false })).to.equal(false)
         expect(topUpNearby(creep as any, { containers: true })).to.equal(true)
         expect(withdraw.firstCall.args[1]).to.equal(container)
+    })
+
+    it('leaves the container at a source with a link to its harvester', () => {
+        linkedSource.returns(true)
+        const creep = makeCreep(500, { [FIND_STRUCTURES]: [container] })
+        expect(topUpNearby(creep as any, { containers: true })).to.equal(false)
     })
 })

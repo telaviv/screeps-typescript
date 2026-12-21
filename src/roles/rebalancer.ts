@@ -11,7 +11,7 @@ import {
 } from '../utils/virtual-storage'
 import { profile, wrap } from 'utils/profiling'
 import { LogisticsCreep } from './logistics-constants'
-import { areSourcesLinked } from 'managers/link-manager'
+import { areSourcesLinked, isAtLinkedSource } from 'managers/link-manager'
 import { fromBodyPlan } from 'utils/parts'
 import { moveOffExitTile } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
@@ -91,7 +91,8 @@ export class RebalancerCreep {
 
     /**
      * Collects energy from the sources: piles and containers, never the storage, the container
-     * standing in for it, the controller's container, or energy already next to the storage.
+     * standing in for it, the controller's container, or energy already next to the storage. A
+     * source with a link is left out too: its harvester puts all its energy in the link.
      */
     @profile
     collectEnergy(): void {
@@ -102,7 +103,8 @@ export class RebalancerCreep {
         const home = this.creep.memory.home
         if (
             PickupTask.makeRequest(this.creep, {
-                exclude: (resource) => isNextToStorage(resource, home),
+                exclude: (resource) =>
+                    isNextToStorage(resource, home) || isAtLinkedSource(resource, home),
             })
         ) {
             return
@@ -111,7 +113,7 @@ export class RebalancerCreep {
         WithdrawTask.makeRequest(this.creep, {
             excludeVirtualStorage: true,
             sortBy: 'amount',
-            exclude: (target) => target.id === controllerLink?.id,
+            exclude: (target) => target.id === controllerLink?.id || isAtLinkedSource(target, home),
         })
     }
 
@@ -142,7 +144,9 @@ export class RebalancerCreep {
 
     @profile
     moveToIdlePosition(): void {
-        const containers = getNonVirtualContainers(this.creep.room)
+        const containers = getNonVirtualContainers(this.creep.room).filter(
+            (c) => !isAtLinkedSource(c, this.creep.memory.home),
+        )
         if (containers.length === 0) {
             return
         }
