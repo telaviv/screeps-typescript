@@ -34,7 +34,6 @@ import {
     isSourceToSourceReversed,
     reverseMinePath,
 } from 'utils/mine-travel'
-import { getRenewInformation } from 'utils/creep'
 import { profile, wrap } from 'utils/profiling'
 import sortBy from 'lodash/sortBy'
 import { GIVE_UP_STUCK_TICKS, avoidTarget, isAvoided } from 'utils/deadlock'
@@ -58,8 +57,6 @@ export interface RemoteHaulerMemory extends ResourceCreepMemory {
     remote: string
     target: Id<Source> | null
     pickupTracker: Record<Id<Source>, boolean>
-    autoRenew: boolean
-    creationCapacity: number
     /** Where the hauler stood last tick on its way to its target, to tell when it is stuck */
     stuckPos?: string
     /** Ticks in a row the hauler has stood at stuckPos on its way to its target */
@@ -87,10 +84,6 @@ export class RemoteHaulerCreep {
         return this.creep.memory as RemoteHaulerMemory
     }
 
-    get autoRenew(): boolean {
-        return this.memory.autoRenew ?? false
-    }
-
     get target(): Id<Source> | null {
         return this.memory.target
     }
@@ -109,47 +102,6 @@ export class RemoteHaulerCreep {
             return null
         }
         return this.getPositionFromSourceId(this.target)
-    }
-
-    canAutoRenew(): boolean {
-        const { cost, ticks } = getRenewInformation(this.creep)
-        const spawns = getSpawns(this.creep.room)
-        return (
-            spawns.length > 0 &&
-            spawns[0].spawning === null &&
-            this.creep.room.energyAvailable >= cost &&
-            CREEP_LIFE_TIME - (this.creep.ticksToLive ?? 0) > ticks
-        )
-    }
-
-    /** Whether the hauler's mine is still one of its base's mines; if not, it is not renewed */
-    isStillMine(): boolean {
-        return (Memory.rooms[this.memory.home]?.mines ?? []).some(
-            (mine) => mine.name === this.memory.remote,
-        )
-    }
-
-    autoRenewCreep(spawn: StructureSpawn): void {
-        spawn.renewCreep(this.creep)
-        this.creep.say('🚚⏳')
-    }
-
-    tryAutoRenew(): void {
-        const spawns = getSpawns(this.creep.room)
-        if (spawns.length === 0) {
-            this.creep.suicide()
-            return
-        }
-        const closestSpawn = sortBy(spawns, (spawn) => spawn.pos.getRangeTo(this.creep))[0]
-        if (!this.creep.pos.isNearTo(closestSpawn)) {
-            moveWithinRoom(this.creep, { pos: closestSpawn.pos, range: 1 }, { reusePath: 20 })
-        } else if (this.canAutoRenew()) {
-            this.autoRenewCreep(closestSpawn)
-        } else if (this.isSpawnBusyPastDeath(closestSpawn)) {
-            // Renewing has to wait for the spawn; recycling doesn't, and frees the tile
-            Logger.info('remote-hauler:renew:spawn-busy:recycle', this.creep.name)
-            closestSpawn.recycleCreep(this.creep)
-        }
     }
 
     /** Ticks a whole trip takes: to the farthest of the hauler's sources and back */
@@ -174,13 +126,6 @@ export class RemoteHaulerCreep {
         } else {
             moveWithinRoom(this.creep, { pos: closestSpawn.pos, range: 1 }, { reusePath: 20 })
         }
-    }
-
-    /** Whether the spawn is still spawning when this creep dies, so it can't renew it in time */
-    private isSpawnBusyPastDeath(spawn: StructureSpawn): boolean {
-        return (
-            spawn.spawning !== null && spawn.spawning.remainingTime >= (this.creep.ticksToLive ?? 0)
-        )
     }
 
     @profile
@@ -235,11 +180,7 @@ export class RemoteHaulerCreep {
         if (isHome && this.allPickupsFree()) {
             // A trip it can't finish would end with the hauler dying in the mine
             if (this.creep.ticksToLive && this.creep.ticksToLive < this.tripTicks()) {
-                if (this.autoRenew && this.isStillMine()) {
-                    this.tryAutoRenew()
-                } else {
-                    this.recycle()
-                }
+                this.recycle()
                 return
             }
             this.goToRemote()
@@ -648,20 +589,9 @@ const roleRemoteHauler = {
                 remote: opts.remote,
                 target: null,
                 pickupTracker,
-                autoRenew: true,
-                creationCapacity: opts.capacity,
             } as RemoteHaulerMemory,
         })
         return err
-    },
-
-    shouldCancelAutoRenew(creep: RemoteHauler, capacity: number): boolean {
-        const mem = creep.memory as RemoteHaulerMemory
-        return mem.autoRenew && mem.creationCapacity < capacity
-    },
-
-    cancelAutoRenew(creep: RemoteHauler): void {
-        ;(creep.memory as RemoteHaulerMemory).autoRenew = false
     },
 }
 

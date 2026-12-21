@@ -1,4 +1,3 @@
-import sortBy from 'lodash/sortBy'
 import sum from 'lodash/sum'
 
 import * as Logger from 'utils/logger'
@@ -731,10 +730,7 @@ export class MineManager {
         return Math.ceil(energyPerRoundTrip * HAULER_CAPACITY_BUFFER)
     }
 
-    /**
-     * Haulers that will still be working by the time a replacement could arrive.
-     * Haulers that renew themselves always count.
-     */
+    /** Haulers that will still be working by the time a replacement could arrive */
     private lastingHaulers(): Creep[] {
         const roundTrips = this.room
             ? this.room.find(FIND_SOURCES).map((source) => this.haulerRoundTripTicks(source.id))
@@ -743,10 +739,7 @@ export class MineManager {
             roundTrips.length > 0 ? Math.max(...roundTrips) : DEFAULT_HAULER_ROUND_TRIP_TIME
         const travelTicks = roundTrip / 2
         return this.getHaulers().filter((hauler) => {
-            if (
-                (hauler.memory as RemoteHaulerMemory).autoRenew ||
-                hauler.ticksToLive === undefined
-            ) {
+            if (hauler.ticksToLive === undefined) {
                 return true
             }
             const replacementTicks = hauler.body.length * CREEP_SPAWN_TIME + travelTicks
@@ -775,28 +768,6 @@ export class MineManager {
     /** Checks if hauler capacity matches energy production */
     public hasEnoughHaulers(): boolean {
         return this.getHaulerShortfall() === 0
-    }
-
-    /**
-     * Renewing haulers the mine can do without, smallest first. They should be left to die
-     * instead of being renewed, so the mine does not keep more haulers than it needs.
-     */
-    getSurplusHaulers(): Creep[] {
-        if (!this.room) {
-            return []
-        }
-        const haulers = this.lastingHaulers()
-        let spare = sum(haulers.map(haulerCapacity)) - this.requiredHaulerCapacity()
-        const surplus: Creep[] = []
-        const renewing = haulers.filter((h) => (h.memory as RemoteHaulerMemory).autoRenew)
-        for (const hauler of sortBy(renewing, haulerCapacity)) {
-            if (haulerCapacity(hauler) > spare) {
-                break
-            }
-            spare -= haulerCapacity(hauler)
-            surplus.push(hauler)
-        }
-        return surplus
     }
 
     hasClaimSpotAvailable(): boolean {

@@ -451,11 +451,7 @@ describe('creeps for mines', () => {
     describe('haulers', () => {
         const PATH_KEY = `storage:source-${MINE}-source`
         const hauler = (carry: number, memory = {}) => {
-            addCreep(
-                'remote-hauler',
-                { remote: MINE, autoRenew: true, ...memory },
-                { [CARRY]: carry },
-            )
+            addCreep('remote-hauler', { remote: MINE, ...memory }, { [CARRY]: carry })
             return Object.values(creeps).pop() as any
         }
         const spawnedCarry = () =>
@@ -497,26 +493,23 @@ describe('creeps for mines', () => {
             expect(spawnedCarry()).to.equal(18)
         })
 
-        it('keeps renewing a deliberately small hauler', () => {
-            hauler(6)
+        it('does not create haulers that renew themselves', () => {
             firstSpawned()
-            expect(spawnCreep.firstCall.args[2].memory.creationCapacity).to.equal(2300)
-        })
-
-        it('lets haulers the mine can do without stop renewing, smallest first', () => {
-            const big = hauler(20)
-            const small = [hauler(4), hauler(4)]
-            expect(manager().getSurplusHaulers()).to.deep.equal(small)
-            firstSpawned()
-            expect(small.map((creep) => creep.memory.autoRenew)).to.deep.equal([false, false])
-            expect(big.memory.autoRenew).to.equal(true)
+            expect(spawnCreep.firstCall.args[2].memory).to.not.have.property('autoRenew')
         })
 
         it('replaces a hauler that dies before a new one could arrive', () => {
-            const old = hauler(20, { autoRenew: false })
+            const old = hauler(20)
             old.body = Array(30)
             old.ticksToLive = 500
             expect(manager().hasEnoughHaulers()).to.equal(true)
+            old.ticksToLive = 100
+            expect(manager().getHaulerShortfall()).to.equal(816)
+        })
+
+        it('replaces a hauler made to renew itself before this change, like any other', () => {
+            const old = hauler(20, { autoRenew: true })
+            old.body = Array(30)
             old.ticksToLive = 100
             expect(manager().getHaulerShortfall()).to.equal(816)
         })

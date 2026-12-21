@@ -60,7 +60,7 @@ import roleClaimer from 'roles/claim'
 import roleHarvester from 'roles/harvester'
 import roleHealer from 'roles/healer'
 import roleRebalancer from 'roles/rebalancer'
-import roleRemoteHauler, { RemoteHauler } from 'roles/remote-hauler'
+import roleRemoteHauler from 'roles/remote-hauler'
 import roleScout from 'roles/scout'
 import roleStaticLinkHauler from 'roles/static-link-hauler'
 import roleStaticUpgrader from 'roles/static-upgrader'
@@ -537,18 +537,7 @@ function createWorkersForMines(
         (mm) => mm.hasEnoughHarvesters(),
         (mm) => -mm.haulerShortfallRatio(),
     ])
-    for (const mineManager of mines) {
-        retireSurplusHaulers(mineManager)
-    }
     return mines.some((mm) => mm.needsAttention() && createMineWorkers(spawn, capacity, mm))
-}
-
-/** Stops renewing haulers the mine can do without, so they die instead of piling up */
-function retireSurplusHaulers(mineManager: MineManager): void {
-    for (const hauler of mineManager.getSurplusHaulers() as RemoteHauler[]) {
-        Logger.info('createWorkersForMines:surplus-hauler', mineManager.name, hauler.name)
-        roleRemoteHauler.cancelAutoRenew(hauler)
-    }
 }
 
 /**
@@ -741,11 +730,6 @@ const createMineWorkers = wrap(
             return true
         }
 
-        for (const hauler of getCreeps('remote-hauler', spawn.room) as RemoteHauler[]) {
-            if (roleRemoteHauler.shouldCancelAutoRenew(hauler, effectiveCapacity)) {
-                roleRemoteHauler.cancelAutoRenew(hauler)
-            }
-        }
         const haulerShortfall = mineManager.getHaulerShortfall()
         if (haulerShortfall > 0) {
             roleRemoteHauler.create(spawn, {
