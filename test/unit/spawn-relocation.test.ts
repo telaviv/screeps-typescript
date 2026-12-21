@@ -2,6 +2,7 @@ import { expect } from 'chai'
 
 import { PREFERENCE_WORKER } from '../../src/roles/logistics-constants'
 import { canRelocateSpawn } from '../../src/surveyor'
+import * as TimeCache from '../../src/utils/time-cache'
 
 const ROOM = 'W57S37'
 
@@ -24,6 +25,8 @@ describe('spawn relocation', () => {
         stored = 300000
         room = { name: ROOM, storage: { store: { getUsedCapacity: () => stored } } }
         ;(global as any).Game = { time: 1, creeps: {}, rooms: { [ROOM]: room } }
+        // Every test runs at tick 1, so clear what an earlier test cached for it
+        TimeCache.clearAll()
     })
 
     it('waits when there are no workers', () => {

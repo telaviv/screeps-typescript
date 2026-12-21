@@ -15,7 +15,8 @@ type HostileRecorderMemory = {
 
 declare global {
     interface RoomMemory {
-        hostiles: HostileRecorderMemory
+        /** Absent when no hostile with fighting parts was seen in the last HOSTILE_WINDOW ticks */
+        hostiles?: HostileRecorderMemory
     }
 }
 
@@ -23,6 +24,23 @@ declare global {
 const HOSTILE_WINDOW = 1000
 /** Owners of NPC creeps: an attack by them ends when they are gone */
 const NPC_USERNAMES = ['Invader', 'Source Keeper']
+
+/** The parts that make a creep dangerous: the only ones the record keeps */
+function isFightingPart(part: BodyPartConstant): boolean {
+    return part === ATTACK || part === RANGED_ATTACK || part === HEAL
+}
+
+/** Whether a room's hostile record is older than HOSTILE_WINDOW, and so no longer counts */
+function isExpired(record: HostileRecorderMemory): boolean {
+    return !record[HOSTILE_WINDOW] || record[HOSTILE_WINDOW].time + HOSTILE_WINDOW < Game.time
+}
+
+/** Deletes a room's hostile record once it has expired: it keeps Memory, and its parsing, small */
+export function pruneHostileRecord(memory: RoomMemory): void {
+    if (memory.hostiles && isExpired(memory.hostiles)) {
+        delete memory.hostiles
+    }
+}
 
 /** The fighting parts of hostile creeps: their ATTACK, RANGED_ATTACK and HEAL parts */
 export function dangerOfCreeps(creeps: Creep[]): number {
@@ -52,14 +70,10 @@ export class HostileRecorder {
      * @param roomName - Name of the room to track hostiles for
      */
     constructor(roomName: string) {
-        const memory = Memory.rooms[roomName]
-        if (!memory.hostiles) {
-            memory.hostiles = { [HOSTILE_WINDOW]: { time: Game.time, parts: [] } }
-        }
         this.roomName = roomName
     }
 
-    get memory(): RoomMemory {
+    get memory(): RoomMemory | undefined {
         return Memory.rooms[this.roomName]
     }
 
@@ -67,12 +81,13 @@ export class HostileRecorder {
         return Game.rooms[this.roomName] ?? null
     }
 
-    get hostiles(): HostileRecorderMemory {
-        return this.memory.hostiles
-    }
-
-    set hostiles(value: HostileRecorderMemory) {
-        this.memory.hostiles = value
+    /** This window's record, or null when nothing dangerous was seen in it */
+    get window(): HostileRecorderMemory[typeof HOSTILE_WINDOW] | null {
+        const hostiles = this.memory?.hostiles
+        if (!hostiles || isExpired(hostiles)) {
+            return null
+        }
+        return hostiles[HOSTILE_WINDOW]
     }
 
     /** Records current hostile creeps, keeping the most dangerous configuration seen */
@@ -81,21 +96,26 @@ export class HostileRecorder {
             Logger.warning(`HostileRecorder.record: no vision for ${this.roomName}`)
             return
         }
-        if (
-            !this.hostiles[HOSTILE_WINDOW] ||
-            this.hostiles[HOSTILE_WINDOW].time + HOSTILE_WINDOW < Game.time
-        ) {
-            this.hostiles = { [HOSTILE_WINDOW]: { time: Game.time, parts: [] } }
-        }
+        const memory = this.memory as RoomMemory
         const hostiles = getEnemyCreeps(this.room)
-        const parts = hostiles.map((creep) => creep.body.map((part) => part.type))
-        const current = this.dangerFromParts(parts)
-        const past = this.dangerFromParts(this.hostiles[HOSTILE_WINDOW].parts)
-        const player = this.hostiles[HOSTILE_WINDOW].player === true || hostiles.some(isPlayerCreep)
-        if (current >= past) {
-            this.hostiles[HOSTILE_WINDOW] = { time: Game.time, parts, player }
+        const parts = hostiles
+            .map((creep) => creep.body.map((part) => part.type).filter(isFightingPart))
+            .filter((fighting) => fighting.length > 0)
+        const window = this.window
+        const playerSeen = hostiles.some(isPlayerCreep)
+        if (!window) {
+            if (parts.length === 0 && !playerSeen) {
+                delete memory.hostiles
+                return
+            }
+            memory.hostiles = { [HOSTILE_WINDOW]: { time: Game.time, parts, player: playerSeen } }
+            return
+        }
+        const player = window.player === true || playerSeen
+        if (this.dangerFromParts(parts) >= this.dangerFromParts(window.parts)) {
+            memory.hostiles = { [HOSTILE_WINDOW]: { time: Game.time, parts, player } }
         } else {
-            this.hostiles[HOSTILE_WINDOW].player = player
+            window.player = player
         }
     }
 
@@ -112,10 +132,11 @@ export class HostileRecorder {
 
     /** Returns current danger level including ATTACK, RANGED_ATTACK, and HEAL parts */
     public dangerLevel(): number {
-        if (this.hostiles[HOSTILE_WINDOW].time + HOSTILE_WINDOW < Game.time) {
+        const window = this.window
+        if (!window) {
             return 0
         }
-        return this.hostiles[HOSTILE_WINDOW].parts.reduce(
+        return window.parts.reduce(
             (acc, parts) =>
                 acc +
                 parts.filter((part) => part === ATTACK || part === RANGED_ATTACK || part === HEAL)
@@ -129,7 +150,7 @@ export class HostileRecorder {
      * danger they brought is still defended against after they leave; an NPC attack is not.
      */
     public playerThreat(): boolean {
-        return this.hostiles[HOSTILE_WINDOW].player === true && this.dangerLevel() > 0
+        return this.window?.player === true && this.dangerLevel() > 0
     }
 
     /**

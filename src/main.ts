@@ -33,7 +33,7 @@ import updateStrategy, { StrategyPhase } from './strategy'
 import DefenseDepartment from 'defense-department'
 import Empire from 'empire'
 import ErrorMapper from 'utils/ErrorMapper'
-import { HostileRecorder } from 'hostiles'
+import { HostileRecorder, pruneHostileRecord } from 'hostiles'
 import LinkManager from 'managers/link-manager'
 import { LogisticsCreep } from 'roles/logistics-constants'
 import { MatrixCacheManager } from 'matrix-cache'
@@ -184,6 +184,7 @@ export const clearStaleRoomMemory = wrap(() => {
         return
     }
     for (const [name, memory] of Object.entries(Memory.rooms)) {
+        pruneHostileRecord(memory)
         if (Game.rooms[name] || Game.time - (memory.updated ?? 0) <= ROOM_MEMORY_EXPIRATION) {
             continue
         }

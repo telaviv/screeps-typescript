@@ -187,23 +187,41 @@ export function recycle(creep: Creep): void {
     }
 }
 
+/**
+ * This tick's creeps grouped by role, in Game.creeps order. Built once a tick, so a lookup by
+ * role only goes through the creeps of that role.
+ */
+function getCreepsByRole(): Map<string, Creep[]> {
+    return TimeCache.get('creep:byRole', () => {
+        const byRole = new Map<string, Creep[]>()
+        for (const creep of Object.values(Game.creeps)) {
+            const role = creep.memory.role
+            if (!role) {
+                continue
+            }
+            const creeps = byRole.get(role)
+            if (creeps) {
+                creeps.push(creep)
+            } else {
+                byRole.set(role, [creep])
+            }
+        }
+        return byRole
+    })
+}
+
 export function getCreeps(role: string, room?: Room): Creep[] {
     return TimeCache.get(`creep:getCreeps:${role}:${room ? room.name : 'all'}`, () => {
-        return Object.values(Game.creeps).filter((creep: Creep) => {
-            if (!creep.memory.role) {
-                return false
-            }
-            if (room) {
-                if (
-                    creep.room.name !== room.name &&
-                    creep.memory.home &&
-                    creep.memory.home !== room.name
-                ) {
-                    return false
-                }
-            }
-            return creep.memory.role === role
-        })
+        const creeps = getCreepsByRole().get(role) ?? []
+        if (!room) {
+            return creeps.slice()
+        }
+        return creeps.filter(
+            (creep) =>
+                creep.room.name === room.name ||
+                !creep.memory.home ||
+                creep.memory.home === room.name,
+        )
     })
 }
 
@@ -253,7 +271,8 @@ export function getLogisticsCreeps(options: {
         }
         return creep.memory.home === options.room.name
     }
-    return Object.values(Game.creeps).filter(isLogisticsCreep).filter(check)
+    const creeps = (getCreepsByRole().get('logistics') ?? []) as LogisticsCreep[]
+    return creeps.filter(isLogisticsCreep).filter(check)
 }
 
 export function getRenewInformation(creep: Creep): RenewInformation {

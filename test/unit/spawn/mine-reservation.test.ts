@@ -293,6 +293,8 @@ describe('creeps for mines', () => {
             expect(body.filter((part) => part === WORK)).to.have.length(4)
             expect(builder().home).to.equal(MINE)
             addCreep('logistics', builder(), { [WORK]: 4 })
+            // The builder is among the creeps from the tick after it was spawned
+            nextTick()
             expect(manager().hasEnoughConstructionParts()).to.equal(true)
         })
 
