@@ -12,7 +12,6 @@ import {
 import {
     SPAWN_CHECK_MOD,
     MAX_USEFUL_ENERGY,
-    MAX_DROPPED_RESOURCES,
     MAX_LIMITED_HARVESTER_CAPACITY,
     MIN_USEFUL_LINK_ENERGY,
     BUILDERS_COUNT,
@@ -53,6 +52,7 @@ import {
 } from 'utils/room'
 import { getStationaryPoints } from 'construction-features'
 import { energyHaulerTarget, MIN_ENERGY_HAULERS } from 'energy-hauler-control'
+import { rebalancerTarget } from 'rebalancer-control'
 import { getStorageStructures, getVirtualControllerLink } from 'utils/virtual-storage'
 import hash from 'utils/hash'
 import { minAttackerCost } from 'roles/attacker'
@@ -223,11 +223,8 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    if (
-        lastingRebalancers < 2 &&
-        roomQuery.getDroppedResourceCount() > MAX_DROPPED_RESOURCES &&
-        hasStorage
-    ) {
+    // A 2nd one when energy keeps waiting at the sources for a rebalancer
+    if (lastingRebalancers < rebalancerTarget(room) && hasStorage) {
         roleRebalancer.create(spawn, capacity, roomQuery.allRoadsBuilt())
         return
     }

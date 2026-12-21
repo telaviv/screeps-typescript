@@ -17,6 +17,7 @@ import { fromBodyPlan } from 'utils/parts'
 import { getLinks } from 'utils/room'
 import { moveOffExitTile } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
+import { recordRebalancerIdle } from 'rebalancer-control'
 
 const ROLE = 'rebalancer'
 
@@ -78,6 +79,11 @@ export class RebalancerCreep {
         } else if (this.creep.store.getUsedCapacity() >= 50) {
             this.collectEnergy()
         } else {
+            // Nothing to collect: counted for the rebalancer count, as a base whose rebalancers
+            // are often idle keeps fewer
+            if (this.creep.room.name === this.creep.memory.home) {
+                recordRebalancerIdle(this.creep.room)
+            }
             this.moveToIdlePosition()
         }
     }

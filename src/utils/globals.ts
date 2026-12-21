@@ -29,6 +29,7 @@ import type { Links } from 'construction-features'
 import ErrorMapper from './ErrorMapper'
 import Empire from 'empire'
 import roleWrecker from 'roles/wrecker'
+import { rebalancerTarget } from 'rebalancer-control'
 
 function killAllCreeps(roomName: string) {
     Object.values(Game.creeps).forEach((creep) => {
@@ -573,9 +574,14 @@ function debugSpawn(roomName: string) {
     console.log(`\n--- Dropped Resources ---`)
     console.log(`Total dropped energy: ${droppedResources}`)
     const MAX_DROPPED_RESOURCES = 1000
-    if (droppedResources > MAX_DROPPED_RESOURCES) {
-        console.log(`⚠️  Above threshold (${MAX_DROPPED_RESOURCES}) - may spawn 2nd rebalancer`)
-    }
+    const rebalancerControl = room.memory.rebalancerControl
+    console.log(
+        `Rebalancers kept: ${rebalancerTarget(room)}` +
+            (rebalancerControl
+                ? ` (window: ${rebalancerControl.ticks} ticks, energy waiting at sources ` +
+                  `${rebalancerControl.sourceWait}, rebalancers idle ${rebalancerControl.rebalancerIdle})`
+                : ''),
+    )
 
     // Check war status
     const warDepartment = new WarDepartment(room)

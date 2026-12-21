@@ -10,6 +10,8 @@ import { linkStrategy, swarmStrategy } from '../../../src/spawn/strategy/rcl-2'
 import { RoomManager } from '../../../src/managers/room-manager'
 import roleStaticLinkHauler from '../../../src/roles/static-link-hauler'
 import roleStaticUpgrader from '../../../src/roles/static-upgrader'
+import roleRebalancer from '../../../src/roles/rebalancer'
+import * as virtualStorage from '../../../src/utils/virtual-storage'
 import * as strategyUtils from '../../../src/spawn/strategy/utils'
 import * as TimeCache from '../../../src/utils/time-cache'
 
@@ -110,5 +112,35 @@ describe('swarm strategy: the 2nd energy hauler', () => {
             runLinkStrategy(10)
             expect(createHauler.calledOnce).to.equal(true)
         })
+    })
+
+    it('spawns a 2nd rebalancer once the rebalancer control asks for 2', () => {
+        const game = (global as any).Game
+        const creep = (name: string, memory: object) => ({
+            ...game.creeps.h,
+            name,
+            memory: { home: 'W1N1', tasks: [], ...memory },
+        })
+        game.creeps.h2 = creep('h2', { role: 'energy-hauler' })
+        game.creeps.w = creep('w', { role: 'logistics', preference: 'worker' })
+        game.creeps.u = creep('u', { role: 'logistics', preference: 'upgrading' })
+        game.creeps.r = creep('r', { role: 'rebalancer' })
+        TimeCache.clearAll()
+        stub(virtualStorage, 'getStorageStructures').returns([{ id: 'storage1' }] as any)
+        const createRebalancer = stub(roleRebalancer, 'create').returns(OK)
+        const room = {
+            name: 'W1N1',
+            energyAvailable: 800,
+            energyCapacityAvailable: 800,
+            memory: {
+                rebalancerControl: { target: 2, ticks: 0, sourceWait: 0, rebalancerIdle: 0 },
+            },
+            find: () => [],
+        }
+        ;(global as any).Memory.rooms.W1N1 = room.memory
+        swarmStrategy({ room } as unknown as StructureSpawn)
+        expect(createHauler.called).to.equal(false)
+        expect(createWorker.called).to.equal(false)
+        expect(createRebalancer.calledOnce).to.equal(true)
     })
 })
