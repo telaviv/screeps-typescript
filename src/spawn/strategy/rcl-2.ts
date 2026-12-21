@@ -47,8 +47,10 @@ import {
     getEnergyCapacityForRCL,
     getMineral,
     getTowers,
+    hasFragileWall,
     hasHostileCreeps,
     hasOwnFragileWall,
+    hasWallSite,
 } from 'utils/room'
 import { getStationaryPoints } from 'construction-features'
 import { getStorageStructures, getVirtualControllerLink } from 'utils/virtual-storage'
@@ -313,6 +315,14 @@ export function hasGeneralWork(room: Room): boolean {
 }
 
 /**
+ * Whether the walls need a mason ahead of the mines and the mineral harvester: a wall or rampart
+ * is below the fragile limit, or one is waiting to be built. Otherwise the mason waits for them.
+ */
+export function isMasonUrgent(room: Room): boolean {
+    return hasFragileWall(room) || hasWallSite(room)
+}
+
+/**
  * Checks if the room needs an upgrader that fetches its own energy. A static upgrader takes
  * energy from the controller link, which is the last link built (RCL 7). Until then upgrading
  * would be left to general workers, who only do it once every rampart is above the fragile
@@ -448,7 +458,9 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    if (roomQuery.getCreepCount('mason') < MASON_COUNT && MasonCreep.shouldCreate(room)) {
+    const needsMason =
+        roomQuery.getCreepCount('mason') < MASON_COUNT && MasonCreep.shouldCreate(room)
+    if (needsMason && isMasonUrgent(room)) {
         roleMason.create(spawn, capacity)
         return
     }
@@ -469,6 +481,12 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
             })
             return
         }
+    }
+
+    // Walls in good condition: the mason only tops them up, so it comes after the mines
+    if (needsMason) {
+        roleMason.create(spawn, capacity)
+        return
     }
 
     if (createLatentSpawnWorkers(spawn, warDepartment) === OK) {
