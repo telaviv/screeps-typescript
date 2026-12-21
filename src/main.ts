@@ -207,8 +207,39 @@ const runMyRoom = wrap(
     'main:runMyRoom',
 )
 
+// Profiled wrappers for the per-room work below, so the profiler shows where it goes
+const profiledRecordRoomStats = wrap(recordRoomStats, 'main:recordRoomStats')
+const profiledRemoveEnemySites = wrap(
+    (buildManager: NonNullable<ReturnType<typeof getBuildManager>>) =>
+        buildManager.removeEnemyConstructionSites(),
+    'main:removeEnemyConstructionSites',
+)
+const profiledUpdateBaseDefense = wrap(
+    (room: Room) => new DefenseDepartment(room).updateBaseDefenseState(),
+    'main:updateBaseDefenseState',
+)
+const profiledMovementEventLog = wrap(handleMovementEventLog, 'main:handleMovementEventLog')
+const profiledRunLinks = wrap((room: Room) => {
+    const linkManager = LinkManager.createFromRoom(room)
+    if (linkManager) {
+        linkManager.run()
+    }
+}, 'main:runLinks')
+const profiledRunTower = wrap(runTower, 'main:runTower')
+const profiledRunSpawn = wrap(runSpawn, 'main:runSpawn')
+const profiledRecordStorage = wrap(recordStorage, 'main:recordStorage')
+const profiledUpdateStrategy = wrap(updateStrategy, 'main:updateStrategy')
+const profiledRecordHostiles = wrap(
+    (room: Room) => new HostileRecorder(room.name).record(),
+    'main:recordHostiles',
+)
+const profiledScoutSubscriptions = wrap(
+    () => ScoutManager.addSubscriptions(),
+    'main:scoutSubscriptions',
+)
+
 function runMyRoomUnmeasured(room: Room): void {
-    recordRoomStats(room)
+    profiledRecordRoomStats(room)
     if (Game.time % 11 === 0) {
         ensureSlidingWindow(room)
     }
@@ -216,22 +247,18 @@ function runMyRoomUnmeasured(room: Room): void {
     if (!buildManager) {
         return
     }
-    buildManager.removeEnemyConstructionSites()
+    profiledRemoveEnemySites(buildManager)
 
     // Update base defense state
-    const defenseDepartment = new DefenseDepartment(room)
-    defenseDepartment.updateBaseDefenseState()
+    profiledUpdateBaseDefense(room)
     if (shouldRunEnsureConstructionSites(room)) {
         buildManager.ensureConstructionSites()
         clearDirtyBuild(room.name)
     }
-    handleMovementEventLog(room)
+    profiledMovementEventLog(room)
     ensureSafeMode(room)
 
-    const linkManager = LinkManager.createFromRoom(room)
-    if (linkManager) {
-        linkManager.run()
-    }
+    profiledRunLinks(room)
     const structures: Structure[] = room.find(FIND_MY_STRUCTURES, {
         filter: (s) => {
             return s.structureType === STRUCTURE_TOWER || s.structureType === STRUCTURE_SPAWN
@@ -240,9 +267,9 @@ function runMyRoomUnmeasured(room: Room): void {
 
     for (const structure of structures) {
         if (structure.structureType === STRUCTURE_TOWER) {
-            runTower(structure as StructureTower)
+            profiledRunTower(structure as StructureTower)
         } else if (structure.structureType === STRUCTURE_SPAWN) {
-            runSpawn(structure as StructureSpawn)
+            profiledRunSpawn(structure as StructureSpawn)
         }
     }
     if (Memory.miningEnabled) {
@@ -389,7 +416,7 @@ const initialize = wrap(() => {
     clearStaleRoomMemory()
     runScoutManager()
     // ScoutManager subscriptions run every tick to pick up rooms that newly gained features.
-    ScoutManager.addSubscriptions()
+    profiledScoutSubscriptions()
     runEmpire()
     runMarket()
     if (Game.time % 11 === 0) {
@@ -405,11 +432,10 @@ const initialize = wrap(() => {
 const runAllRooms = wrap(() => {
     Object.values(Game.rooms).forEach((room) => {
         room.memory.updated = Game.time
-        recordStorage(room)
+        profiledRecordStorage(room)
         recordRoomEvents(room)
-        updateStrategy(room)
-        const hostileRecorder = new HostileRecorder(room.name)
-        hostileRecorder.record()
+        profiledUpdateStrategy(room)
+        profiledRecordHostiles(room)
         if (room.controller && room.controller.my && isSurveyComplete(room)) {
             runMyRoom(room)
         }

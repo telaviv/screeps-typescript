@@ -846,7 +846,7 @@ function createRescueCreeps(spawn: StructureSpawn) {
  * Updates room.memory.collapsed based on creep population.
  * Room is "self-sufficient" if it has either hauler+harvester or standalone logistics creeps.
  */
-function updateRescueStatus(room: Room) {
+const updateRescueStatus = wrap((room: Room): void => {
     const stationaryPoints = getStationaryPoints(room)
     if (!stationaryPoints) {
         Logger.error('updateRescueStatus:missing-stationary-points', room.name)
@@ -868,4 +868,4 @@ function updateRescueStatus(room: Room) {
     } else if (!selfSufficient) {
         room.memory.collapsed = true
     }
-}
+}, 'rcl-2:updateRescueStatus')
