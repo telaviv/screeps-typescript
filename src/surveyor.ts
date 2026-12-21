@@ -293,6 +293,8 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
         sourcesArray.map((s) => ({ x: s.x, y: s.y })),
         controllerPosition,
         stationaryPoints.mineral,
+        // The mineral's road ends on its stationary point, so that one is not in the way
+        [...Object.values(stationaryPoints.sources), stationaryPoints.controllerLink],
     )
 
     // Combine stamp roads with additional calculated roads

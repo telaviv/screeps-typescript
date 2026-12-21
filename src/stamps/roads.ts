@@ -19,6 +19,8 @@ import { Position } from '../types'
  * @param sources Array of source positions
  * @param controller Controller position
  * @param mineralStationaryPoint Mineral stationary point (container position where harvester/hauler stands)
+ * @param standingPoints Where creeps stand for good, like the harvesters by the sources: roads go
+ * around them, as a road through one is blocked
  * @returns Array of NEW road positions to add (does not include existing stamp roads)
  */
 export function calculateBunkerRoads(
@@ -28,6 +30,7 @@ export function calculateBunkerRoads(
     sources: Position[],
     controller: Position,
     mineralStationaryPoint: Position,
+    standingPoints: Position[] = [],
 ): Position[] {
     console.log(
         `[calculateBunkerRoads] Starting from storage link position (${startPos.x}, ${startPos.y})`,
@@ -59,6 +62,9 @@ export function calculateBunkerRoads(
             const key = `${pos.x},${pos.y}`
             obstacles.add(key)
         }
+    }
+    for (const pos of standingPoints) {
+        obstacles.add(`${pos.x},${pos.y}`)
     }
 
     // Get existing bunker roads from stamp
@@ -122,6 +128,10 @@ export function calculateBunkerRoads(
                 structurePositions.add(`${pos.x},${pos.y}`)
             }
         }
+    }
+
+    for (const pos of standingPoints) {
+        structurePositions.add(`${pos.x},${pos.y}`)
     }
 
     // Get existing road keys for duplicate filtering
