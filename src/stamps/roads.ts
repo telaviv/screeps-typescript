@@ -98,16 +98,23 @@ export function calculateBunkerRoads(
     // Create initial cost callback with obstacles and existing roads
     let costCallback = withPreferred(withObstacles(baseCost, obstacles), preferredCosts)
 
+    // A road goes to the tile a creep stands on next to the target, when there is one, and ends
+    // beside it. Aimed at the target itself, it finds no way in when that tile is the only open one
+    const endPoint = (target: Position): Position =>
+        standingPoints.find(
+            (p) => Math.max(Math.abs(p.x - target.x), Math.abs(p.y - target.y)) <= 1,
+        ) ?? target
+
     // Path to each source from accessible start (range: 1 for adjacent)
     for (const source of sources) {
-        const path = findPath(startPos, source, costCallback, { range: 1 })
+        const path = findPath(startPos, endPoint(source), costCallback, { range: 1 })
         addPath(path)
         // Update cost callback to prefer newly added roads
         costCallback = withPreferred(withObstacles(baseCost, obstacles), preferredCosts)
     }
 
     // Path to controller from accessible start (range: 1 for adjacent)
-    const controllerPath = findPath(startPos, controller, costCallback, { range: 1 })
+    const controllerPath = findPath(startPos, endPoint(controller), costCallback, { range: 1 })
     addPath(controllerPath)
     costCallback = withPreferred(withObstacles(baseCost, obstacles), preferredCosts)
 
