@@ -9,7 +9,7 @@ import { getTowers } from 'utils/room'
 import { recordHaulerIdle } from 'energy-hauler-control'
 import { LogisticsCreep } from './logistics-constants'
 import { fromBodyPlan } from 'utils/parts'
-import { moveOffExitTile, wander } from 'utils/creep'
+import { getCreeps, moveOffExitTile, wander } from 'utils/creep'
 import { getStorageStructures, getVirtualControllerLink } from '../utils/virtual-storage'
 import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
 import { moveWithinRoom } from 'utils/travel'
@@ -127,7 +127,7 @@ export class EnergyHaulerCreep {
         if (
             this.creep.store.getFreeCapacity() > 0 &&
             this.isEnergyAbundant() &&
-            this.fillFromStorage()
+            this.requestEnergy()
         ) {
             this.runTask(false)
             return
@@ -249,12 +249,7 @@ export class EnergyHaulerCreep {
         }
     }
 
-    /**
-     * Fills up from the storage, or the container standing in for it. Only while that holds less
-     * than 50 energy does it take energy from anywhere else: piles, containers, tombstones and
-     * ruins, though never the controller's container, which it delivers to. Unless energy is
-     * abundant, it collects only while something needs filling.
-     */
+    /** Unless energy is abundant, it collects only while something needs filling */
     @profile
     collectEnergy(): void {
         if ((this.creep.ticksToLive ?? Infinity) < 50) {
@@ -263,18 +258,32 @@ export class EnergyHaulerCreep {
         if (!this.isEnergyAbundant() && !TransferTask.hasUnclaimedDemand(this.creep.room)) {
             return
         }
-        if (this.storedEnergy() >= MIN_LOAD) {
-            this.fillFromStorage()
-            return
+        this.requestEnergy()
+    }
+
+    /**
+     * Asks for energy. While a rebalancer brings energy to the storage, or the container standing
+     * in for it, the hauler fills up there only, unless it holds less than 50. Otherwise it takes
+     * energy in the usual order: piles, then tombstones and ruins, then the storage and the
+     * containers, though never the controller's container, which it delivers to.
+     */
+    private requestEnergy(): boolean {
+        if (this.hasRebalancer() && this.storedEnergy() >= MIN_LOAD) {
+            return this.fillFromStorage()
         }
         if (PickupTask.makeRequest(this.creep)) {
-            return
+            return true
         }
         const controllerLink = getVirtualControllerLink(this.creep.memory.home)
-        WithdrawTask.makeRequest(this.creep, {
+        return WithdrawTask.makeRequest(this.creep, {
             sortBy: 'amount',
             exclude: (target) => target.id === controllerLink?.id,
         })
+    }
+
+    private hasRebalancer(): boolean {
+        const home = Game.rooms[this.creep.memory.home]
+        return !!home && getCreeps('rebalancer', home).length > 0
     }
 
     /** Energy in the room's storage structures */

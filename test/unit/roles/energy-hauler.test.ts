@@ -79,6 +79,7 @@ describe('EnergyHaulerCreep.collectEnergy', () => {
     let stored: number
     let restricted: boolean
     let demand: boolean
+    let rebalancers: unknown[]
     let pickup: SinonStub
     let withdraw: SinonStub
     let stubs: SinonStub[]
@@ -94,11 +95,14 @@ describe('EnergyHaulerCreep.collectEnergy', () => {
         stored = 1000
         restricted = false
         demand = false
+        rebalancers = [{ name: 'rebalancer' }]
+        ;(global as any).Game.rooms = { W1N1: { name: 'W1N1' } }
         pickup = stub(PickupTask, 'makeRequest').returns(false)
         withdraw = stub(WithdrawTask, 'makeRequest').returns(true as any)
         stubs = [
             pickup,
             withdraw,
+            stub(CreepUtils, 'getCreeps').callsFake(() => rebalancers as any),
             stub(StrategyUtils, 'isEnergyRestricted').callsFake(() => restricted),
             stub(TransferTask, 'hasUnclaimedDemand').callsFake(() => demand),
             stub(VirtualStorage, 'getVirtualControllerLink').returns({ id: 'controller1' } as any),
@@ -130,6 +134,17 @@ describe('EnergyHaulerCreep.collectEnergy', () => {
         demand = true
         collect()
         expect(withdraw.calledOnce).to.equal(true)
+    })
+
+    it('takes piles first, then anything but the controller container, without a rebalancer', () => {
+        rebalancers = []
+        collect()
+        expect(pickup.calledOnce).to.equal(true)
+        expect(pickup.calledBefore(withdraw)).to.equal(true)
+        const exclude = withdraw.firstCall.args[1].exclude
+        expect(exclude({ id: 'storage1' })).to.equal(false)
+        expect(exclude({ id: 'tombstone1' })).to.equal(false)
+        expect(exclude({ id: 'controller1' })).to.equal(true)
     })
 
     it('takes energy from anywhere but the controller container with under 50 stored', () => {
@@ -166,6 +181,7 @@ describe('EnergyHaulerCreep idling', () => {
 
     beforeEach(() => {
         restricted = false
+        ;(global as any).Game.rooms = { W1N1: { name: 'W1N1' } }
         withdraw = stub(WithdrawTask, 'makeRequest').returns(true)
         wander = stub(CreepUtils, 'wander')
         move = stub(Travel, 'moveWithinRoom')
@@ -175,8 +191,11 @@ describe('EnergyHaulerCreep idling', () => {
             wander,
             move,
             park,
+            stub(CreepUtils, 'getCreeps').returns([{ name: 'rebalancer' }] as any),
             stub(StrategyUtils, 'isEnergyRestricted').callsFake(() => restricted),
-            stub(VirtualStorage, 'getStorageStructures').returns([{ id: 'storage1' }] as any),
+            stub(VirtualStorage, 'getStorageStructures').returns([
+                { id: 'storage1', store: { getUsedCapacity: () => 1000 } },
+            ] as any),
             stub(RoomUtils, 'getSpawns').returns([spawn] as any),
         ]
     })
