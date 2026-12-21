@@ -1,3 +1,4 @@
+import sortBy from 'lodash/sortBy'
 import * as Logger from 'utils/logger'
 import { getExtensions, getSpawns, getTowers } from 'utils/room'
 import { moveToRoom, moveWithinRoom } from 'utils/travel'
@@ -65,10 +66,52 @@ export const makeRequest = wrap(
             return getStructure(request)
         }
 
-        return null
+        return takeOverDelivery(creep)
     },
     'transfer:makeRequest',
 )
+
+/**
+ * With nothing unclaimed to fill, takes over the closest delivery to a spawn, extension or tower
+ * from a creep farther from it, which then looks for something else. Without this a creep next to
+ * the spawn waits while one from across the room walks over. A delivery to the storage, or to the
+ * container standing in for it, is never taken over.
+ */
+function takeOverDelivery(creep: ResourceCreep): AnyStoreStructure | null {
+    const room = creep.room
+    const storageIds = new Set(getStorageStructures(room.name).map((s) => s.id as string))
+    const claims = TransferStructure.getAllStructures()
+    const targets = sortBy(
+        [...getSpawns(room), ...getExtensions(room), ...getTowers(room)],
+        (structure) => creep.pos.getRangeTo(structure),
+    )
+    for (const structure of targets) {
+        const transfer = claims[structure.id]
+        if (!transfer || storageIds.has(structure.id)) {
+            continue
+        }
+        const range = creep.pos.getRangeTo(structure)
+        const task = transfer.tasks.find((claim) => {
+            if (claim.creep === creep.name || claim.complete) {
+                return false
+            }
+            const other = Game.creeps[claim.creep]
+            return !other || other.pos.getRangeTo(structure) > range
+        })
+        if (!task) {
+            continue
+        }
+        const claimer = Game.creeps[task.creep] as ResourceCreep | undefined
+        if (claimer) {
+            claimer.memory.tasks = claimer.memory.tasks.filter((t) => t.id !== task.id)
+        }
+        TransferStructure.forgetClaims(structure.id)
+        Logger.info('transfer:take-over', creep.name, task.creep, structure.structureType)
+        const request = addTransferTask(creep, structure)
+        return getStructure(request)
+    }
+    return null
+}
 
 /** Checks if anything in the room needs energy that no creep is bringing yet */
 export const hasUnclaimedDemand = wrap(

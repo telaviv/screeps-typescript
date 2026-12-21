@@ -71,6 +71,12 @@ export class TransferStructure {
         })
     }
 
+    /** Forgets this tick's claims on a structure, after a claim was taken from a creep */
+    public static forgetClaims(id: Id<AnyStoreStructure>): void {
+        TimeCache.clearRecord(`${CACHE_KEY}:${id}`)
+        TimeCache.clearRecord(ALL_STRUCTURES_CACHE_KEY)
+    }
+
     @profile
     public remainingCapacity(resource: ResourceConstant = RESOURCE_ENERGY): number {
         return TimeCache.get(`${CACHE_KEY}:${this.structure.id}`, () => {
