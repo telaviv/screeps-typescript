@@ -11,7 +11,7 @@ import { getSpawns, getTowers } from 'utils/room'
 import { recordHaulerIdle } from 'energy-hauler-control'
 import { LogisticsCreep } from './logistics-constants'
 import { fromBodyPlan } from 'utils/parts'
-import { getRenewInformation, moveOffExitTile } from 'utils/creep'
+import { getRenewInformation, moveOffExitTile, wander } from 'utils/creep'
 import { getStorageStructures, getVirtualControllerLink } from '../utils/virtual-storage'
 import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
 import { isWithdrawTask } from 'tasks/withdraw/utils'
@@ -97,12 +97,6 @@ export class EnergyHaulerCreep {
         if (this.haulMinerals()) {
             return
         }
-        // Finish a task before idling, or it would keep the hauler from doing anything else
-        if (this.creep.memory.tasks.length === 0 && this.nothingToDo()) {
-            this.idleNearSpawn()
-            return
-        }
-
         if (this.creep.memory.tasks.length > 0) {
             this.runTask()
             return
@@ -131,17 +125,40 @@ export class EnergyHaulerCreep {
             return
         }
 
-        const spawns = getSpawns(this.creep.room)
-        if (spawns.length === 0 || this.autoRenew === false) {
+        this.idle()
+    }
+
+    /**
+     * With nothing to deliver and no minerals to haul, the hauler gets ready for the next delivery,
+     * the most likely job: it fills up from the storage, then renews if it can, or else wanders,
+     * so that it does not stand in the way on a road.
+     */
+    private idle(): void {
+        if (this.creep.store.getFreeCapacity() > 0 && this.fillFromStorage()) {
+            this.runTask(false)
             return
         }
-        const sortedSpawns = sortBy(spawns, (spawn) => spawn.pos.getRangeTo(this.creep))
-        const closestSpawn = sortedSpawns[0]
-        if (!this.creep.pos.isNearTo(closestSpawn)) {
-            moveWithinRoom(this.creep, { pos: closestSpawn.pos, range: 1 }, { reusePath: 20 })
-        } else if (this.canAutoRenew()) {
-            this.autoRenewCreep(closestSpawn)
+        const spawns = getSpawns(this.creep.room)
+        if (spawns.length > 0 && this.autoRenew && this.canAutoRenew()) {
+            const closestSpawn = sortBy(spawns, (spawn) => spawn.pos.getRangeTo(this.creep))[0]
+            if (this.creep.pos.isNearTo(closestSpawn)) {
+                this.autoRenewCreep(closestSpawn)
+            } else {
+                moveWithinRoom(this.creep, { pos: closestSpawn.pos, range: 1 }, { reusePath: 20 })
+            }
+            return
         }
+        wander(this.creep)
+    }
+
+    /** Asks to withdraw energy from one of the room's storage structures */
+    private fillFromStorage(): boolean {
+        const storageIds = new Set<string>(
+            getStorageStructures(this.creep.memory.home).map((s) => s.id),
+        )
+        return WithdrawTask.makeRequest(this.creep, {
+            exclude: (target) => !storageIds.has(target.id),
+        })
     }
 
     /**
@@ -232,26 +249,6 @@ export class EnergyHaulerCreep {
         )
     }
 
-    @profile
-    nothingToDo(): boolean {
-        return this.isRoomFilled() && (this.creep.ticksToLive ?? 0) > 1400
-    }
-
-    /** Moves to the closest spawn and waits there when genuinely idle. */
-    private idleNearSpawn(): void {
-        const spawns = getSpawns(this.creep.room)
-        if (spawns.length === 0) {
-            return
-        }
-        const sortedSpawns = sortBy(spawns, (spawn) => spawn.pos.getRangeTo(this.creep))
-        const closestSpawn = sortedSpawns[0]
-        if (!this.creep.pos.isNearTo(closestSpawn)) {
-            moveWithinRoom(this.creep, { pos: closestSpawn.pos, range: 1 }, { reusePath: 20 })
-        } else if (this.canAutoRenew()) {
-            this.autoRenewCreep(closestSpawn)
-        }
-    }
-
     canAutoRenew(): boolean {
         const { cost, ticks } = getRenewInformation(this.creep)
         const spawns = getSpawns(this.creep.room)
@@ -330,13 +327,8 @@ export class EnergyHaulerCreep {
             (s) => s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
         )
         if (virtualStorage) {
-            // Energy from the storage goes back once nothing needs it, so the hauler can go fetch
-            // energy from elsewhere. It cannot loop: collectEnergy only takes from the storage
-            // when something needs energy.
-            if (
-                this.lastWithdrewFrom(virtualStorage.id) &&
-                TransferTask.hasUnclaimedDemand(this.creep.room)
-            ) {
+            // Energy from the storage stays with the hauler, ready for the next delivery
+            if (this.lastWithdrewFrom(virtualStorage.id)) {
                 return
             }
             const transferred = TransferTask.makeRequest(this.creep, { structure: virtualStorage })
