@@ -17,6 +17,7 @@ import * as Travel from '../../../src/utils/travel'
 import { EnergyHaulerCreep } from '../../../src/roles/energy-hauler'
 import * as StrategyUtils from '../../../src/spawn/strategy/utils'
 import * as Parking from '../../../src/utils/parking'
+import { WithdrawObject } from '../../../src/tasks/withdraw/object'
 
 describe('EnergyHaulerCreep.deliverEnergy', () => {
     const storage = { id: 'storage1', store: { getFreeCapacity: () => 100 } }
@@ -234,6 +235,76 @@ describe('EnergyHaulerCreep idling', () => {
     it('does not renew, even a hauler made to renew itself before', () => {
         idle(0, true)
         expect(move.called).to.equal(false)
+        expect(park.calledOnce).to.equal(true)
+    })
+})
+
+describe('EnergyHaulerCreep idling without a rebalancer', () => {
+    let tombstoneEnergy: number
+    let transfer: SinonStub
+    let withdraw: SinonStub
+    let park: SinonStub
+    let stubs: SinonStub[]
+    const storage = { id: 'storage1', store: { getFreeCapacity: () => 100000 } }
+
+    const idle = (energy: number, capacity = 1000) => {
+        const creep = {
+            name: 'hauler',
+            room: {
+                name: 'W1N1',
+                find: (type: number) => (type === FIND_TOMBSTONES ? [{ id: 'tombstone1' }] : []),
+            },
+            pos: { isNearTo: () => false },
+            ticksToLive: 1000,
+            store: {
+                getFreeCapacity: () => capacity - energy,
+                getUsedCapacity: () => energy,
+            },
+            memory: { home: 'W1N1', tasks: [] },
+        }
+        ;(new EnergyHaulerCreep(creep as any) as any).idle()
+    }
+
+    beforeEach(() => {
+        tombstoneEnergy = 800
+        ;(global as any).Game.rooms = { W1N1: { name: 'W1N1' } }
+        transfer = stub(TransferTask, 'makeRequest').returns({ id: 'storage1' } as any)
+        withdraw = stub(WithdrawTask, 'makeRequest').returns(true)
+        park = stub(Parking, 'parkOffRoad').returns(true)
+        stubs = [
+            transfer,
+            withdraw,
+            park,
+            stub(PickupTask, 'makeRequest').returns(false),
+            stub(CreepUtils, 'getCreeps').returns([]),
+            stub(StrategyUtils, 'isEnergyRestricted').returns(false),
+            stub(VirtualStorage, 'getStorageStructures').returns([storage] as any),
+            stub(VirtualStorage, 'getVirtualControllerLink').returns(null),
+            stub(WithdrawObject, 'get').callsFake(
+                () => ({ resourcesAvailable: () => tombstoneEnergy } as any),
+            ),
+        ]
+    })
+
+    afterEach(() => stubs.forEach((s) => s.restore()))
+
+    it('puts a full load in the storage to go for a tombstone', () => {
+        idle(1000)
+        expect(transfer.calledOnce).to.equal(true)
+        expect(transfer.firstCall.args[1]!.structure).to.equal(storage)
+        expect(park.called).to.equal(false)
+    })
+
+    it('goes for the tombstone when it has room', () => {
+        idle(0)
+        expect(withdraw.calledOnce).to.equal(true)
+        expect(transfer.called).to.equal(false)
+    })
+
+    it('keeps its load when what is left is under 50', () => {
+        tombstoneEnergy = 49
+        idle(1000)
+        expect(transfer.called).to.equal(false)
         expect(park.calledOnce).to.equal(true)
     })
 })

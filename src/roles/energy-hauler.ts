@@ -14,6 +14,9 @@ import { getStorageStructures, getVirtualControllerLink } from '../utils/virtual
 import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
 import { moveWithinRoom } from 'utils/travel'
 import { parkOffRoad } from 'utils/parking'
+import { topUpNearby } from 'utils/top-up'
+import { PickupTarget } from 'tasks/pickup/target'
+import { WithdrawObject } from 'tasks/withdraw/object'
 import { isEnergyRestricted } from 'spawn/strategy/utils'
 import { profile } from 'utils/profiling'
 
@@ -94,7 +97,8 @@ export class EnergyHaulerCreep {
         const startedEmpty = this.creep.store.getUsedCapacity() < MIN_LOAD
         if (startedEmpty) {
             this.collectEnergy()
-        } else {
+        } else if (!topUpNearby(this.creep, { containers: false })) {
+            // Energy that would decay right next to it is worth a tick before delivering
             this.deliverEnergy()
         }
 
@@ -124,6 +128,9 @@ export class EnergyHaulerCreep {
      * as a new hauler, and would take energy the spawn is waiting for.
      */
     private idle(): void {
+        if (this.collectDecayingEnergy()) {
+            return
+        }
         if (
             this.creep.store.getFreeCapacity() > 0 &&
             this.isEnergyAbundant() &&
@@ -135,6 +142,51 @@ export class EnergyHaulerCreep {
         if (!parkOffRoad(this.creep)) {
             wander(this.creep)
         }
+    }
+
+    /**
+     * With no rebalancer to collect it, energy left in piles, tombstones and ruins decays unless a
+     * hauler takes it. An idle hauler with room takes it, and a full one first puts its energy in
+     * the storage, where it is safe. Returns true if the hauler is busy with that.
+     */
+    private collectDecayingEnergy(): boolean {
+        if (this.hasRebalancer() || !this.hasDecayingEnergy()) {
+            return false
+        }
+        if (this.creep.store.getFreeCapacity() >= MIN_LOAD && this.requestEnergy()) {
+            this.runTask(false)
+            return true
+        }
+        const virtualStorage = getStorageStructures(this.creep.memory.home).find(
+            (s) => s.store.getFreeCapacity(RESOURCE_ENERGY) >= this.energy,
+        )
+        if (
+            this.energy > 0 &&
+            virtualStorage &&
+            TransferTask.makeRequest(this.creep, { structure: virtualStorage })
+        ) {
+            this.runTask(false)
+            return true
+        }
+        return false
+    }
+
+    /** Whether the base has unclaimed energy, 50 or more, in a pile, a tombstone or a ruin */
+    private hasDecayingEnergy(): boolean {
+        const room = this.creep.room
+        if (room.name !== this.creep.memory.home) {
+            return false
+        }
+        const piles = room.find(FIND_DROPPED_RESOURCES, {
+            filter: (resource) => resource.resourceType === RESOURCE_ENERGY,
+        })
+        if (piles.some((pile) => PickupTarget.get(pile.id).resourcesAvailable() > MIN_LOAD)) {
+            return true
+        }
+        return [...room.find(FIND_TOMBSTONES), ...room.find(FIND_RUINS)].some(
+            (remains) =>
+                WithdrawObject.get(remains.id).resourcesAvailable(RESOURCE_ENERGY) >= MIN_LOAD,
+        )
     }
 
     /** Asks to withdraw energy from one of the room's storage structures */

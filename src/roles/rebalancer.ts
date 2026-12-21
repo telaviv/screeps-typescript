@@ -8,9 +8,7 @@ import {
     getNonVirtualContainers,
     getVirtualControllerLink,
     getStorageStructures,
-    isStorageStructure,
 } from '../utils/virtual-storage'
-import { WithdrawObject } from 'tasks/withdraw/object'
 import { profile, wrap } from 'utils/profiling'
 import { LogisticsCreep } from './logistics-constants'
 import { fromBodyPlan } from 'utils/parts'
@@ -18,6 +16,7 @@ import { getLinks } from 'utils/room'
 import { moveOffExitTile } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
 import { recordRebalancerIdle } from 'rebalancer-control'
+import { topUpNearby } from 'utils/top-up'
 
 const ROLE = 'rebalancer'
 
@@ -114,42 +113,10 @@ export class RebalancerCreep {
         })
     }
 
-    /**
-     * Before delivering, takes energy within 1 tile while there is room for at least 50 more: one
-     * more tick and no more walking. Never from the storage, the container standing in for it, or
-     * the controller's container, which it delivers to.
-     */
+    /** Before delivering, takes energy within 1 tile, containers included */
     @profile
     topUp(): boolean {
-        if (this.creep.store.getFreeCapacity() < 50) {
-            return false
-        }
-        const home = this.creep.memory.home
-        const piles = this.creep.pos.findInRange(FIND_DROPPED_RESOURCES, 1, {
-            filter: (resource) =>
-                resource.resourceType === RESOURCE_ENERGY && !isNextToStorage(resource, home),
-        })
-        for (const pile of piles) {
-            if (PickupTask.addPickupTask(this.creep, pile)) {
-                return true
-            }
-        }
-        const controllerLink = getVirtualControllerLink(home)
-        const containers = this.creep.pos.findInRange<StructureContainer>(FIND_STRUCTURES, 1, {
-            filter: (structure) =>
-                structure.structureType === STRUCTURE_CONTAINER &&
-                structure.id !== controllerLink?.id &&
-                !isStorageStructure(structure),
-        })
-        for (const container of containers) {
-            if (WithdrawObject.get(container.id).resourcesAvailable(RESOURCE_ENERGY) < 50) {
-                continue
-            }
-            if (WithdrawTask.addWithdrawTask(this.creep, container)) {
-                return true
-            }
-        }
-        return false
+        return topUpNearby(this.creep, { containers: true })
     }
 
     /**
