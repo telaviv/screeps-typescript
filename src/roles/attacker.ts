@@ -361,7 +361,8 @@ export function calculateParts(
     const parts = fromBodyPlan(capacity, [ATTACK, MOVE], {
         maxCopies,
         fixed,
-        padding: { plan: [TOUGH, MOVE], cap: 3 },
+        // At most one TOUGH per ATTACK: armor and the MOVE to carry it cost spawn time
+        padding: { plan: [TOUGH, MOVE], cap: 1 },
     })
     parts.sort(
         (a, b) =>

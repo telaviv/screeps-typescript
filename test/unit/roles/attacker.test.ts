@@ -137,6 +137,16 @@ describe('attacker', () => {
             )
         })
 
+        it('has no more TOUGH parts than ATTACK parts', () => {
+            // The attacker seen live: 4 ATTACK wanted, energy for far more
+            const parts = calculateParts(2300, 4)
+            const count = (type: BodyPartConstant) => filter(parts, (p) => p === type).length
+            expect(count(ATTACK)).to.equal(4)
+            expect(count(TOUGH)).to.equal(4)
+            expect(count(HEAL)).to.equal(1)
+            expect(count(MOVE)).to.equal(9)
+        })
+
         it('never produces a body with only TOUGH and MOVE parts', () => {
             // Test various low capacities to ensure we never get TOUGH+MOVE without ATTACK
             const checks = [60, 80, 100, 120, 130, 150, 200]
