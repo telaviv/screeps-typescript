@@ -267,18 +267,25 @@ function calculateSourceToSourcePath(
         mineRoadPreferred.set(`${pos.x},${pos.y}`, 1)
     }
 
-    const mineBaseCost: CostCallback = withObstacles(
-        createTerrainCostCallback(Game.map.getRoomTerrain(mineName)),
-        getBigWallKeys(mineName),
+    // The harvesters stand on the stationary points, so haulers can't pass through them.
+    // Obstacles go on last: the stationary points are on the mine roads, which are preferred.
+    const obstacles = getBigWallKeys(mineName)
+    for (const segment of [mineSegment1, mineSegment2]) {
+        const stationary = segment[segment.length - 1]
+        obstacles.add(`${stationary.x},${stationary.y}`)
+    }
+    const cost: CostCallback = withObstacles(
+        withPreferred(
+            createTerrainCostCallback(Game.map.getRoomTerrain(mineName)),
+            mineRoadPreferred,
+        ),
+        obstacles,
     )
     // findPath excludes the start node, so start from pickup1 and prepend it manually.
     // This guarantees s2sPath[0] === pickup1 and s2sPath[-1] === pickup2 exactly.
-    const s2sRest = findPath(
-        { x: pickup1.x, y: pickup1.y },
-        { x: pickup2.x, y: pickup2.y },
-        withPreferred(mineBaseCost, mineRoadPreferred),
-        { range: 0 },
-    )
+    const s2sRest = findPath({ x: pickup1.x, y: pickup1.y }, { x: pickup2.x, y: pickup2.y }, cost, {
+        range: 0,
+    })
 
     if (!s2sRest) {
         Logger.warning('calculateSourceToSourcePath:no-path', mineName)

@@ -234,4 +234,30 @@ describe('calculateMineRoads', () => {
         assert.isNotNull(result.controllerPath)
         assert.isFalse(result.controllerPath!.some(onSpot), 'no controller path through it')
     })
+
+    for (const [label, sources] of [
+        ['one source behind the other', { aaa: { x: 45, y: 25 }, zzz: { x: 25, y: 25 } }],
+        ['sources side by side', { aaa: { x: 10, y: 10 }, zzz: { x: 40, y: 10 } }],
+        ['sources on a diagonal', { aaa: { x: 40, y: 40 }, zzz: { x: 20, y: 15 } }],
+    ] as const) {
+        it(`keeps the s2s path off both harvester tiles: ${label}`, () => {
+            ;(global as any).Memory.rooms.E53S29.scout.sourcePositions = sources
+
+            const [result] = calculateMineRoads(
+                'E52S29',
+                { x: 25, y: 25 },
+                [{ name: 'E53S29' }],
+                new Map(),
+            )
+
+            const s2sPath = result.sourceToSourcePath!
+            for (const path of Object.values(result.sourcePaths)) {
+                const stationary = path[path.length - 1]
+                assert.isFalse(
+                    s2sPath.some((p) => p.x === stationary.x && p.y === stationary.y),
+                    `s2s path steps on the harvester tile ${stationary.x},${stationary.y}`,
+                )
+            }
+        })
+    }
 })
