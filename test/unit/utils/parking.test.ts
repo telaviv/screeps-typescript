@@ -1,0 +1,127 @@
+import { expect } from 'chai'
+import { restore, stub } from 'sinon'
+
+import * as constructionFeatures from '../../../src/construction-features'
+import * as travel from '../../../src/utils/travel'
+import { findParkingSpot, parkOffRoad } from '../../../src/utils/parking'
+
+describe('parking idle creeps off the road', () => {
+    let items: any[]
+    let savedRoomPosition: unknown
+
+    class TestRoomPosition {
+        constructor(public x: number, public y: number, public roomName: string) {}
+        lookFor() {
+            return items
+                .filter((i) => i.type === LOOK_STRUCTURES && i.x === this.x && i.y === this.y)
+                .map((i) => i.structure)
+        }
+    }
+
+    const road = (x: number, y: number) => ({
+        type: LOOK_STRUCTURES,
+        x,
+        y,
+        structure: { structureType: STRUCTURE_ROAD },
+    })
+    /** Roads on every tile within 1 of 25,25, where the creep stands */
+    const roadsAround = () => {
+        const roads = []
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+                roads.push(road(25 + dx, 25 + dy))
+            }
+        }
+        return roads
+    }
+    const creep = () =>
+        ({
+            pos: new TestRoomPosition(25, 25, 'W1N1'),
+            room: {
+                name: 'W1N1',
+                // Only what is listed: every other tile is open plain
+                lookAtArea: () => items,
+            },
+        } as any)
+
+    beforeEach(() => {
+        savedRoomPosition = (global as any).RoomPosition
+        ;(global as any).RoomPosition = TestRoomPosition
+        items = roadsAround()
+        stub(constructionFeatures, 'getStationaryPointsBase').returns(null)
+    })
+
+    afterEach(() => {
+        restore()
+        ;(global as any).RoomPosition = savedRoomPosition
+    })
+
+    it('picks the closest tile without a road', () => {
+        const spot = findParkingSpot(creep())
+        expect(Math.max(Math.abs(spot!.x - 25), Math.abs(spot!.y - 25))).to.equal(2)
+    })
+
+    it('skips walls, structures, creeps and construction sites, but not a lone rampart', () => {
+        // Close every tile 2 away but one, which has only a rampart
+        for (let dx = -2; dx <= 2; dx++) {
+            for (let dy = -2; dy <= 2; dy++) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) !== 2) continue
+                const x = 25 + dx
+                const y = 25 + dy
+                if (x === 27 && y === 27) {
+                    items.push({
+                        type: LOOK_STRUCTURES,
+                        x,
+                        y,
+                        structure: { structureType: STRUCTURE_RAMPART },
+                    })
+                    continue
+                }
+                const kinds = [
+                    { type: LOOK_TERRAIN, terrain: 'wall' },
+                    { type: LOOK_STRUCTURES, structure: { structureType: STRUCTURE_EXTENSION } },
+                    { type: LOOK_CREEPS },
+                    { type: LOOK_CONSTRUCTION_SITES },
+                ]
+                items.push({ ...kinds[(dx + dy + 8) % kinds.length], x, y })
+            }
+        }
+        const spot = findParkingSpot(creep())
+        expect([spot!.x, spot!.y]).to.deep.equal([27, 27])
+    })
+
+    it('never parks on a point where a creep stands to work', () => {
+        for (let dx = -2; dx <= 2; dx++) {
+            for (let dy = -2; dy <= 2; dy++) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) !== 2) continue
+                if (dx === 2 && dy === 2) continue
+                items.push(road(25 + dx, 25 + dy))
+            }
+        }
+        restore()
+        stub(constructionFeatures, 'getStationaryPointsBase').returns({
+            type: 'base',
+            version: '1',
+            sources: { s: { x: 27, y: 27 } },
+            mineral: { x: 1, y: 1 },
+            controllerLink: { x: 1, y: 2 },
+            storageLink: { x: 1, y: 3 },
+        })
+        const spot = findParkingSpot(creep())
+        expect(Math.max(Math.abs(spot!.x - 25), Math.abs(spot!.y - 25))).to.equal(3)
+    })
+
+    it('moves a creep on a road to the spot', () => {
+        const move = stub(travel, 'moveWithinRoom').returns(OK)
+        expect(parkOffRoad(creep())).to.equal(true)
+        expect(move.calledOnce).to.equal(true)
+        expect(move.firstCall.args[1].range).to.equal(0)
+    })
+
+    it('leaves a creep that is already off the road where it is', () => {
+        items = []
+        const move = stub(travel, 'moveWithinRoom').returns(OK)
+        expect(parkOffRoad(creep())).to.equal(true)
+        expect(move.called).to.equal(false)
+    })
+})

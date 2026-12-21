@@ -13,6 +13,7 @@ import { moveOffExitTile, wander } from 'utils/creep'
 import { getStorageStructures, getVirtualControllerLink } from '../utils/virtual-storage'
 import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
 import { moveWithinRoom } from 'utils/travel'
+import { parkOffRoad } from 'utils/parking'
 import { isEnergyRestricted } from 'spawn/strategy/utils'
 import { profile } from 'utils/profiling'
 
@@ -118,9 +119,9 @@ export class EnergyHaulerCreep {
 
     /**
      * With nothing to deliver and no minerals to haul, the hauler gets ready for the next delivery,
-     * the most likely job: while energy is abundant it fills up from the storage, then wanders, so
-     * that it does not stand in the way on a road. It is not renewed: that costs as much energy as
-     * a new hauler, and would take energy the spawn is waiting for.
+     * the most likely job: while energy is abundant it fills up from the storage, then parks off
+     * the road, so that it does not stand in the way. It is not renewed: that costs as much energy
+     * as a new hauler, and would take energy the spawn is waiting for.
      */
     private idle(): void {
         if (
@@ -131,7 +132,9 @@ export class EnergyHaulerCreep {
             this.runTask(false)
             return
         }
-        wander(this.creep)
+        if (!parkOffRoad(this.creep)) {
+            wander(this.creep)
+        }
     }
 
     /** Asks to withdraw energy from one of the room's storage structures */

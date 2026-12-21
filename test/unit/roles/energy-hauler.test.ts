@@ -16,6 +16,7 @@ import * as RoomUtils from '../../../src/utils/room'
 import * as Travel from '../../../src/utils/travel'
 import { EnergyHaulerCreep } from '../../../src/roles/energy-hauler'
 import * as StrategyUtils from '../../../src/spawn/strategy/utils'
+import * as Parking from '../../../src/utils/parking'
 
 describe('EnergyHaulerCreep.deliverEnergy', () => {
     const storage = { id: 'storage1', store: { getFreeCapacity: () => 100 } }
@@ -145,6 +146,7 @@ describe('EnergyHaulerCreep idling', () => {
     let withdraw: SinonStub
     let wander: SinonStub
     let move: SinonStub
+    let park: SinonStub
     let stubs: SinonStub[]
     let restricted: boolean
     const spawn = { id: 'spawn1', spawning: null, pos: { getRangeTo: () => 5 } }
@@ -167,10 +169,12 @@ describe('EnergyHaulerCreep idling', () => {
         withdraw = stub(WithdrawTask, 'makeRequest').returns(true)
         wander = stub(CreepUtils, 'wander')
         move = stub(Travel, 'moveWithinRoom')
+        park = stub(Parking, 'parkOffRoad').returns(true)
         stubs = [
             withdraw,
             wander,
             move,
+            park,
             stub(StrategyUtils, 'isEnergyRestricted').callsFake(() => restricted),
             stub(VirtualStorage, 'getStorageStructures').returns([{ id: 'storage1' }] as any),
             stub(RoomUtils, 'getSpawns').returns([spawn] as any),
@@ -192,18 +196,25 @@ describe('EnergyHaulerCreep idling', () => {
         restricted = true
         idle(200, false)
         expect(withdraw.called).to.equal(false)
-        expect(wander.calledOnce).to.equal(true)
+        expect(park.calledOnce).to.equal(true)
     })
 
-    it('wanders off once full', () => {
+    it('parks off the road once full', () => {
         idle(0, false)
         expect(withdraw.called).to.equal(false)
+        expect(park.calledOnce).to.equal(true)
+        expect(wander.called).to.equal(false)
+    })
+
+    it('wanders when there is nowhere to park', () => {
+        park.returns(false)
+        idle(0, false)
         expect(wander.calledOnce).to.equal(true)
     })
 
     it('does not renew, even a hauler made to renew itself before', () => {
         idle(0, true)
         expect(move.called).to.equal(false)
-        expect(wander.calledOnce).to.equal(true)
+        expect(park.calledOnce).to.equal(true)
     })
 })
