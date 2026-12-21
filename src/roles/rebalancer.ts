@@ -226,12 +226,19 @@ const roleRebalancer = {
         rebalancer.run()
     }, 'roleRebalancer:run'),
 
-    create(spawn: StructureSpawn, capacity?: number): number {
+    /**
+     * Creates a rebalancer of up to 12 CARRY parts. Once the room's roads are built it needs only
+     * one MOVE for every two CARRY, as energy haulers do.
+     */
+    create(spawn: StructureSpawn, capacity?: number, roadsBuilt = false): number {
         if (!capacity) {
             capacity = spawn.room.energyAvailable
         }
         const name = `${ROLE}:${spawn.room.name}:${Game.time}`
-        return spawn.spawnCreep(fromBodyPlan(capacity, [CARRY, MOVE], { maxCopies: 12 }), name, {
+        const body = roadsBuilt
+            ? fromBodyPlan(capacity, [CARRY, CARRY, MOVE], { maxCopies: 6 })
+            : fromBodyPlan(capacity, [CARRY, MOVE], { maxCopies: 12 })
+        return spawn.spawnCreep(body, name, {
             memory: {
                 role: ROLE,
                 home: spawn.room.name,

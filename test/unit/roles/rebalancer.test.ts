@@ -11,7 +11,7 @@ import * as PickupTask from '../../../src/tasks/pickup'
 import * as TransferTask from '../../../src/tasks/transfer'
 import * as Travel from '../../../src/utils/travel'
 import * as VirtualStorage from '../../../src/utils/virtual-storage'
-import { RebalancerCreep } from '../../../src/roles/rebalancer'
+import roleRebalancer, { RebalancerCreep } from '../../../src/roles/rebalancer'
 
 describe('RebalancerCreep with a full storage', () => {
     const fullStorage = { id: 'storage1', store: { getFreeCapacity: () => 0 } }
@@ -89,5 +89,34 @@ describe('RebalancerCreep with a full storage', () => {
         const exclude = pickup.firstCall.args[1]?.exclude as (resource: any) => boolean
         expect(exclude({ pos: new TestRoomPosition(16, 17, 'W1N1') })).to.equal(true)
         expect(exclude({ pos: new TestRoomPosition(20, 39, 'W1N1') })).to.equal(false)
+    })
+})
+
+describe('rebalancer body', () => {
+    const bodyFor = (roadsBuilt: boolean): BodyPartConstant[] => {
+        let body: BodyPartConstant[] = []
+        const spawn = {
+            room: { name: 'W1N1', energyAvailable: 1300 },
+            spawnCreep: (parts: BodyPartConstant[]) => {
+                body = parts
+                return OK
+            },
+        }
+        roleRebalancer.create(spawn as unknown as StructureSpawn, 1300, roadsBuilt)
+        return body
+    }
+    const count = (body: BodyPartConstant[], type: BodyPartConstant) =>
+        body.filter((part) => part === type).length
+
+    it('has one MOVE for every two CARRY once the roads are built', () => {
+        const body = bodyFor(true)
+        expect(count(body, CARRY)).to.equal(12)
+        expect(count(body, MOVE)).to.equal(6)
+    })
+
+    it('has a MOVE for each CARRY before the roads are built', () => {
+        const body = bodyFor(false)
+        expect(count(body, CARRY)).to.equal(12)
+        expect(count(body, MOVE)).to.equal(12)
     })
 })

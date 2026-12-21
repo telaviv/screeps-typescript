@@ -219,7 +219,7 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
 
     const lastingRebalancers = countLasting(getCreeps('rebalancer', room))
     if (lastingRebalancers < 1 && hasStorage) {
-        roleRebalancer.create(spawn, capacity)
+        roleRebalancer.create(spawn, capacity, roomQuery.allRoadsBuilt())
         return
     }
 
@@ -228,7 +228,7 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         roomQuery.getDroppedResourceCount() > MAX_DROPPED_RESOURCES &&
         hasStorage
     ) {
-        roleRebalancer.create(spawn, capacity)
+        roleRebalancer.create(spawn, capacity, roomQuery.allRoadsBuilt())
         return
     }
 
@@ -396,7 +396,7 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
         hasStorage &&
         roomQuery.linkCount() < 3
     ) {
-        roleRebalancer.create(spawn, capacity)
+        roleRebalancer.create(spawn, capacity, roomQuery.allRoadsBuilt())
         return
     }
 
