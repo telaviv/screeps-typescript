@@ -143,7 +143,18 @@ export class RemoteHaulerCreep {
             moveWithinRoom(this.creep, { pos: closestSpawn.pos, range: 1 }, { reusePath: 20 })
         } else if (this.canAutoRenew()) {
             this.autoRenewCreep(closestSpawn)
+        } else if (this.isSpawnBusyPastDeath(closestSpawn)) {
+            // Renewing has to wait for the spawn; recycling doesn't, and frees the tile
+            Logger.info('remote-hauler:renew:spawn-busy:recycle', this.creep.name)
+            closestSpawn.recycleCreep(this.creep)
         }
+    }
+
+    /** Whether the spawn is still spawning when this creep dies, so it can't renew it in time */
+    private isSpawnBusyPastDeath(spawn: StructureSpawn): boolean {
+        return (
+            spawn.spawning !== null && spawn.spawning.remainingTime >= (this.creep.ticksToLive ?? 0)
+        )
     }
 
     @profile
