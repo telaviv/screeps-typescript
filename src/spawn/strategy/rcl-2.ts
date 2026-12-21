@@ -55,6 +55,7 @@ import {
 import { getStationaryPoints } from 'construction-features'
 import { getStorageStructures, getVirtualControllerLink } from 'utils/virtual-storage'
 import hash from 'utils/hash'
+import { minAttackerCost } from 'roles/attacker'
 import roleClaimer from 'roles/claim'
 import roleHarvester from 'roles/harvester'
 import roleHealer from 'roles/healer'
@@ -818,7 +819,7 @@ const createLatentWorkers = wrap((spawn: StructureSpawn, capacity?: number): voi
 }, 'rcl-2:create-latent-workers')
 
 /** Emergency spawning when room is collapsed: prioritizes defenders, workers, then harvesters */
-function createRescueCreeps(spawn: StructureSpawn) {
+export function createRescueCreeps(spawn: StructureSpawn): void {
     const room = spawn.room
     const stationaryPoints = getStationaryPoints(room)
     if (!stationaryPoints) {
@@ -834,7 +835,11 @@ function createRescueCreeps(spawn: StructureSpawn) {
     const defenseDepartment = new DefenseDepartment(spawn.room)
 
     if (defenseDepartment.needsDefenders()) {
-        defenseDepartment.createDefender(spawn, room.energyAvailable)
+        // While under attack the room spawns only a defender, as big as its energy allows. Until
+        // it has the energy for the smallest one, it waits.
+        if (room.energyAvailable >= minAttackerCost()) {
+            defenseDepartment.createDefender(spawn, room.energyAvailable)
+        }
     } else if (workers.length < RESCUE_WORKER_COUNT) {
         RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, { rescue: true })
     } else if (harvesters.length < sourceCount) {

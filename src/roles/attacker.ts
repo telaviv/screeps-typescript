@@ -321,6 +321,11 @@ const roleAttacker = {
     },
 }
 
+/** Energy for the smallest attacker: one ATTACK and one MOVE part */
+export function minAttackerCost(): number {
+    return BODYPART_COST[ATTACK] + BODYPART_COST[MOVE]
+}
+
 /**
  * Calculates body parts for an attacker with optional heal part.
  * @param capacity - Available energy capacity
