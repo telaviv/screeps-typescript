@@ -33,10 +33,53 @@ describe('attacker', () => {
                 pos: { x: 25, y: 25 },
                 notifyWhenAttacked: sinon.stub(),
                 heal: sinon.stub(),
+                getActiveBodyparts: () => 0,
             }
             const cleanup = sinon.stub(roleAttacker, 'cleanup')
             roleAttacker.run(creep as unknown as Attacker)
             expect(cleanup.calledOnceWith(creep as unknown as Creep)).to.equal(true)
+        })
+
+        describe('with nothing to fight', () => {
+            const setup = (injured: unknown[], heals: number) => {
+                const room = {
+                    name: 'W1N1',
+                    find: (type: number) => (type === FIND_MY_CREEPS ? injured : []),
+                    lookForAtArea: () => [],
+                }
+                ;(global as any).Game = { ...(global as any).Game, rooms: { W1N1: room } }
+                return {
+                    name: 'attacker',
+                    spawning: false,
+                    memory: { role: 'attack', roomName: 'W1N1', home: 'W2N2' },
+                    room,
+                    pos: {
+                        x: 25,
+                        y: 25,
+                        findClosestByRange: (creeps: Creep[]) => creeps[0],
+                        isNearTo: () => true,
+                    },
+                    notifyWhenAttacked: sinon.stub(),
+                    heal: sinon.stub(),
+                    getActiveBodyparts: (type: BodyPartConstant) => (type === HEAL ? heals : 0),
+                }
+            }
+            const hurt = { name: 'hurt', hits: 50, hitsMax: 100 }
+
+            it('heals an injured creep of ours instead of going home', () => {
+                const creep = setup([hurt], 1)
+                const cleanup = sinon.stub(roleAttacker, 'cleanup')
+                roleAttacker.run(creep as unknown as Attacker)
+                expect(creep.heal.calledOnceWith(hurt)).to.equal(true)
+                expect(cleanup.called).to.equal(false)
+            })
+
+            it('goes home if it has no HEAL part', () => {
+                const creep = setup([hurt], 0)
+                const cleanup = sinon.stub(roleAttacker, 'cleanup')
+                roleAttacker.run(creep as unknown as Attacker)
+                expect(cleanup.calledOnce).to.equal(true)
+            })
         })
 
         describe('outside its target room', () => {
@@ -54,6 +97,7 @@ describe('attacker', () => {
                     pos: { x: 0, y: 25 },
                     notifyWhenAttacked: sinon.stub(),
                     heal: sinon.stub(),
+                    getActiveBodyparts: () => 0,
                 }
             }
 

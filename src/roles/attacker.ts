@@ -2,7 +2,7 @@ import * as Logger from 'utils/logger'
 import { followCreep, moveToRoom, moveWithinRoom } from 'utils/travel'
 import { goHome, recycle, wander } from 'utils/creep'
 import { fromBodyPlan } from 'utils/parts'
-import { getHostileConstructionSites } from 'utils/room'
+import { getHostileConstructionSites, getInjuredCreeps } from 'utils/room'
 import { wrap } from 'utils/profiling'
 
 const ROLE = 'attack'
@@ -73,6 +73,14 @@ function hasTargets(room: Room): boolean {
     )
 }
 
+/** Our injured creeps in a room that an attacker can heal: none if it has no working HEAL part */
+function injuredToHeal(creep: Attacker, room: Room): Creep[] {
+    if (creep.getActiveBodyparts(HEAL) === 0) {
+        return []
+    }
+    return getInjuredCreeps(room).filter((injured) => injured.name !== creep.name)
+}
+
 /** Role module for attacker combat creeps */
 const roleAttacker = {
     /**
@@ -114,9 +122,8 @@ const roleAttacker = {
             // A target room in sight with nothing to fight is not worth going to. Without this the
             // attacker steps back and forth between it and home, which it heads for from there.
             const target = Game.rooms[creep.memory.roomName]
-            if (target && !hasTargets(target)) {
-                creep.heal(creep)
-                roleAttacker.cleanup(creep)
+            if (target && !hasTargets(target) && injuredToHeal(creep, target).length === 0) {
+                roleAttacker.idle(creep)
                 return
             }
             moveToRoom(creep, creep.memory.roomName, { avoidObstacleStructures: false })
@@ -208,11 +215,42 @@ const roleAttacker = {
             return
         }
 
-        // Nothing left to fight: the spawn takes back part of its energy, and spawns another
-        // attacker, sized to the hostiles, if more come
+        roleAttacker.idle(creep)
+    }, 'runAttacker'),
+
+    /**
+     * With nothing to fight, an attacker with HEAL parts heals our injured creeps in its room.
+     * Once none is left it goes home: the spawn takes back part of its energy, and spawns another
+     * attacker, sized to the hostiles, if more come.
+     */
+    idle(creep: Attacker): void {
+        if (roleAttacker.healInjured(creep)) {
+            return
+        }
         creep.heal(creep)
         roleAttacker.cleanup(creep)
-    }, 'runAttacker'),
+    },
+
+    /**
+     * Heals the nearest injured creep of ours in the attacker's room, healing from range on the
+     * way. Returns false if there is none it can heal.
+     */
+    healInjured(creep: Attacker): boolean {
+        const injured = injuredToHeal(creep, creep.room)
+        if (injured.length === 0) {
+            return false
+        }
+        const target = creep.pos.findClosestByRange(injured) as Creep
+        if (creep.pos.isNearTo(target)) {
+            creep.heal(target)
+        } else {
+            if (creep.pos.inRangeTo(target, 3)) {
+                creep.rangedHeal(target)
+            }
+            moveWithinRoom(creep, { pos: target.pos, range: 1 })
+        }
+        return true
+    },
 
     /**
      * Finds a hostile creep or structure adjacent to the attacker.
