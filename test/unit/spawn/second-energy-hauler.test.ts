@@ -1,0 +1,57 @@
+import { expect } from 'chai'
+import { restore, stub, SinonStub } from 'sinon'
+
+import * as constructionFeatures from '../../../src/construction-features'
+import roleEnergyHauler from '../../../src/roles/energy-hauler'
+import RoleLogistics from '../../../src/roles/logistics'
+import SourcesManager from '../../../src/managers/sources-manager'
+import RoomQuery from '../../../src/spawn/room-query'
+import { swarmStrategy } from '../../../src/spawn/strategy/rcl-2'
+import * as strategyUtils from '../../../src/spawn/strategy/utils'
+import * as TimeCache from '../../../src/utils/time-cache'
+
+describe('swarm strategy: the 2nd energy hauler', () => {
+    let createHauler: SinonStub
+    let createWorker: SinonStub
+
+    beforeEach(() => {
+        const hauler = {
+            name: 'h',
+            room: { name: 'W1N1' },
+            memory: { role: 'energy-hauler', home: 'W1N1', tasks: [] },
+            ticksToLive: 1400,
+            body: new Array(10).fill({ type: CARRY }),
+        }
+        ;(global as any).Game = {
+            time: 1,
+            creeps: { h: hauler },
+            rooms: {},
+            cpu: { getUsed: () => 0 },
+        }
+        ;(global as any).Memory = { rooms: { W1N1: {} } }
+        TimeCache.clearAll()
+        stub(constructionFeatures, 'getStationaryPoints').returns({ sources: {} } as any)
+        stub(SourcesManager.prototype, 'hasAllContainerHarvesters').returns(true)
+        stub(SourcesManager.prototype, 'hasEnoughHarvesters').returns(true)
+        stub(RoomQuery.prototype, 'allRoadsBuilt').returns(true)
+        stub(strategyUtils, 'shouldOperateAtLimitedCapacity').returns(false)
+        stub(strategyUtils, 'isEnergyRestricted').returns(false)
+        createHauler = stub(roleEnergyHauler, 'create').returns(OK)
+        createWorker = stub(RoleLogistics, 'createCreep').returns(OK)
+    })
+
+    afterEach(() => restore())
+
+    it('comes before workers and upgraders, with only one hauler', () => {
+        const room = {
+            name: 'W1N1',
+            energyAvailable: 800,
+            energyCapacityAvailable: 800,
+            memory: {},
+            find: () => [],
+        }
+        swarmStrategy({ room } as unknown as StructureSpawn)
+        expect(createHauler.calledOnce).to.equal(true)
+        expect(createWorker.called).to.equal(false)
+    })
+})

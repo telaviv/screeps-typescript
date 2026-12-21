@@ -145,7 +145,7 @@ export default wrap((spawn: StructureSpawn): void => {
 }, 'rcl-2:run-strategy')
 
 /** Pre-link spawn strategy: uses mobile haulers and workers to distribute energy */
-const swarmStrategy = wrap((spawn: StructureSpawn): void => {
+export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
     const minEnergy = Math.min(0.95 * spawn.room.energyCapacityAvailable, MAX_USEFUL_ENERGY)
     if (spawn.room.energyAvailable < minEnergy) {
         return
@@ -195,6 +195,16 @@ const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
+    // The 2nd energy hauler comes before everything but the 1st: with one, the extensions refill
+    // too slowly and the spawn waits on them
+    if (
+        lastingHaulers < 2 &&
+        (!isEnergyRestricted(room) || roomQuery.getCreepCount('rebalancer') === 0)
+    ) {
+        roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
+        return
+    }
+
     if (roomQuery.getLogisticsCreepCount({ preference: PREFERENCE_WORKER }) < 1) {
         RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, { capacity })
         return
@@ -223,14 +233,6 @@ const swarmStrategy = wrap((spawn: StructureSpawn): void => {
 
     if (roomQuery.getCreepCount('rebalancer') < 1 && hasStorage) {
         roleRebalancer.create(spawn, capacity)
-        return
-    }
-
-    if (
-        lastingHaulers < 2 &&
-        (!isEnergyRestricted(room) || roomQuery.getCreepCount('rebalancer') === 0)
-    ) {
-        roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
         return
     }
 
