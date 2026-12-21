@@ -52,7 +52,7 @@ import {
     hasWallSite,
 } from 'utils/room'
 import { getStationaryPoints } from 'construction-features'
-import { energyHaulerTarget } from 'energy-hauler-control'
+import { energyHaulerTarget, MIN_ENERGY_HAULERS } from 'energy-hauler-control'
 import { getStorageStructures, getVirtualControllerLink } from 'utils/virtual-storage'
 import hash from 'utils/hash'
 import { minAttackerCost } from 'roles/attacker'
@@ -358,7 +358,7 @@ function isSavingEnergy(room: Room, err: number | null): boolean {
 }
 
 /** Post-link spawn strategy: uses link network with static haulers/upgraders */
-const linkStrategy = wrap((spawn: StructureSpawn): void => {
+export const linkStrategy = wrap((spawn: StructureSpawn): void => {
     if (spawn.room.energyAvailable < MIN_USEFUL_LINK_ENERGY) {
         return
     }
@@ -400,8 +400,10 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
+    // A base on links keeps 2, whatever the energy hauler control measures: its spawn waits on
+    // refills only after big spawns, which a 3rd hauler hardly shortens
     if (
-        lastingHaulers < energyHaulerTarget(room) &&
+        lastingHaulers < MIN_ENERGY_HAULERS &&
         (!isEnergyRestricted(room) || roomQuery.getCreepCount('rebalancer') === 0)
     ) {
         roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())

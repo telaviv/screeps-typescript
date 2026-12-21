@@ -6,7 +6,10 @@ import roleEnergyHauler from '../../../src/roles/energy-hauler'
 import RoleLogistics from '../../../src/roles/logistics'
 import SourcesManager from '../../../src/managers/sources-manager'
 import RoomQuery from '../../../src/spawn/room-query'
-import { swarmStrategy } from '../../../src/spawn/strategy/rcl-2'
+import { linkStrategy, swarmStrategy } from '../../../src/spawn/strategy/rcl-2'
+import { RoomManager } from '../../../src/managers/room-manager'
+import roleStaticLinkHauler from '../../../src/roles/static-link-hauler'
+import roleStaticUpgrader from '../../../src/roles/static-upgrader'
 import * as strategyUtils from '../../../src/spawn/strategy/utils'
 import * as TimeCache from '../../../src/utils/time-cache'
 
@@ -69,5 +72,43 @@ describe('swarm strategy: the 2nd energy hauler', () => {
         swarmStrategy({ room } as unknown as StructureSpawn)
         expect(createHauler.calledOnce).to.equal(true)
         expect(createWorker.called).to.equal(false)
+    })
+
+    describe('in a base on links', () => {
+        const runLinkStrategy = (secondHaulerTicks: number) => {
+            const game = (global as any).Game
+            game.creeps.h2 = { ...game.creeps.h, name: 'h2', ticksToLive: secondHaulerTicks }
+            game.creeps.w = {
+                name: 'w',
+                room: { name: 'W1N1' },
+                memory: { role: 'logistics', preference: 'worker', home: 'W1N1', tasks: [] },
+            }
+            TimeCache.clearAll()
+            stub(RoomManager.prototype, 'canClaimRoom').returns(false)
+            stub(RoomManager.prototype, 'getScoutRoomTasks').returns([])
+            stub(roleStaticLinkHauler, 'canCreate').returns(false)
+            stub(roleStaticUpgrader, 'canCreate').returns(false)
+            const room = {
+                name: 'W1N1',
+                energyAvailable: 2300,
+                energyCapacityAvailable: 2300,
+                memory: {
+                    energyHaulerControl: { target: 3, ticks: 0, spawnWait: 0, haulerIdle: 0 },
+                },
+                find: () => [],
+            }
+            ;(global as any).Memory.rooms.W1N1 = room.memory
+            linkStrategy({ room } as unknown as StructureSpawn)
+        }
+
+        it('keeps 2, even when the control asks for 3', () => {
+            runLinkStrategy(1400)
+            expect(createHauler.called).to.equal(false)
+        })
+
+        it('spawns a replacement for one about to die, so 3 for a while', () => {
+            runLinkStrategy(10)
+            expect(createHauler.calledOnce).to.equal(true)
+        })
     })
 })
