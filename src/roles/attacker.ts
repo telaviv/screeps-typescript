@@ -64,6 +64,15 @@ const sortHostiles =
         return hostiles
     }
 
+/** Whether a room has anything for an attacker: hostile creeps, construction sites or structures */
+function hasTargets(room: Room): boolean {
+    return (
+        room.find(FIND_HOSTILE_CREEPS).length > 0 ||
+        getHostileConstructionSites(room).length > 0 ||
+        room.find(FIND_HOSTILE_STRUCTURES).some((s) => s.structureType !== STRUCTURE_CONTROLLER)
+    )
+}
+
 /** Role module for attacker combat creeps */
 const roleAttacker = {
     /**
@@ -102,6 +111,14 @@ const roleAttacker = {
         }
 
         if (!roleAttacker.isInRoom(creep)) {
+            // A target room in sight with nothing to fight is not worth going to. Without this the
+            // attacker steps back and forth between it and home, which it heads for from there.
+            const target = Game.rooms[creep.memory.roomName]
+            if (target && !hasTargets(target)) {
+                creep.heal(creep)
+                roleAttacker.cleanup(creep)
+                return
+            }
             moveToRoom(creep, creep.memory.roomName, { avoidObstacleStructures: false })
             return
         }

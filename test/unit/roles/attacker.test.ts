@@ -2,6 +2,7 @@ import { expect } from 'chai'
 import * as sinon from 'sinon'
 import roleAttacker, { Attacker, calculateParts } from '../../../src/roles/attacker'
 import { filter } from 'lodash'
+import * as travel from '../../../src/utils/travel'
 
 describe('attacker', () => {
     describe('attack()', () => {
@@ -36,6 +37,43 @@ describe('attacker', () => {
             const cleanup = sinon.stub(roleAttacker, 'cleanup')
             roleAttacker.run(creep as unknown as Attacker)
             expect(cleanup.calledOnceWith(creep as unknown as Creep)).to.equal(true)
+        })
+
+        describe('outside its target room', () => {
+            const setup = (targetHostiles: unknown[]) => {
+                const home = { name: 'W2N2', find: () => [], lookForAtArea: () => [] }
+                const target = {
+                    name: 'W1N1',
+                    find: (type: number) => (type === FIND_HOSTILE_CREEPS ? targetHostiles : []),
+                }
+                ;(global as any).Game = { ...(global as any).Game, rooms: { W1N1: target } }
+                return {
+                    spawning: false,
+                    memory: { role: 'attack', roomName: 'W1N1', home: 'W2N2' },
+                    room: home,
+                    pos: { x: 0, y: 25 },
+                    notifyWhenAttacked: sinon.stub(),
+                    heal: sinon.stub(),
+                }
+            }
+
+            it('goes home instead of back to a target room with nothing to fight', () => {
+                const creep = setup([])
+                const cleanup = sinon.stub(roleAttacker, 'cleanup')
+                const move = sinon.stub(travel, 'moveToRoom')
+                roleAttacker.run(creep as unknown as Attacker)
+                expect(cleanup.calledOnce).to.equal(true)
+                expect(move.called).to.equal(false)
+            })
+
+            it('heads for a target room with hostiles in it', () => {
+                const creep = setup([{ id: 'hostile' }])
+                const cleanup = sinon.stub(roleAttacker, 'cleanup')
+                const move = sinon.stub(travel, 'moveToRoom')
+                roleAttacker.run(creep as unknown as Attacker)
+                expect(move.calledOnce).to.equal(true)
+                expect(cleanup.called).to.equal(false)
+            })
         })
     })
 
