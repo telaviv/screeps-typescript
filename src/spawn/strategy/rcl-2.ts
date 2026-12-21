@@ -52,6 +52,7 @@ import {
     hasWallSite,
 } from 'utils/room'
 import { getStationaryPoints } from 'construction-features'
+import { energyHaulerTarget } from 'energy-hauler-control'
 import { getStorageStructures, getVirtualControllerLink } from 'utils/virtual-storage'
 import hash from 'utils/hash'
 import { minAttackerCost } from 'roles/attacker'
@@ -198,7 +199,7 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
     // The 2nd energy hauler comes before everything but the 1st: with one, the extensions refill
     // too slowly and the spawn waits on them
     if (
-        lastingHaulers < 2 &&
+        lastingHaulers < energyHaulerTarget(room) &&
         (!isEnergyRestricted(room) || roomQuery.getCreepCount('rebalancer') === 0)
     ) {
         roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
@@ -421,7 +422,7 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
     }
 
     if (
-        lastingHaulers < 2 &&
+        lastingHaulers < energyHaulerTarget(room) &&
         (!isEnergyRestricted(room) || roomQuery.getCreepCount('rebalancer') === 0)
     ) {
         roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())

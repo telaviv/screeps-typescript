@@ -54,4 +54,20 @@ describe('swarm strategy: the 2nd energy hauler', () => {
         expect(createHauler.calledOnce).to.equal(true)
         expect(createWorker.called).to.equal(false)
     })
+
+    it('spawns a 3rd once the base keeps 3, before workers and upgraders', () => {
+        const game = (global as any).Game
+        game.creeps.h2 = { ...game.creeps.h, name: 'h2' }
+        TimeCache.clearAll()
+        const room = {
+            name: 'W1N1',
+            energyAvailable: 800,
+            energyCapacityAvailable: 800,
+            memory: { energyHaulerControl: { target: 3, ticks: 0, spawnWait: 0, haulerIdle: 0 } },
+            find: () => [],
+        }
+        swarmStrategy({ room } as unknown as StructureSpawn)
+        expect(createHauler.calledOnce).to.equal(true)
+        expect(createWorker.called).to.equal(false)
+    })
 })

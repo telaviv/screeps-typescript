@@ -50,6 +50,7 @@ import {
     shouldRunEnsureConstructionSites,
 } from 'managers/build-manager'
 import { hasHostileCreeps } from 'utils/room'
+import { recordSpawnTick } from 'energy-hauler-control'
 import migrate from 'migrations'
 import { runSpawn } from './spawn'
 import { runTower } from './tower'
@@ -265,6 +266,10 @@ function runMyRoomUnmeasured(room: Room): void {
         },
     })
 
+    recordSpawnTick(
+        room,
+        structures.filter((s): s is StructureSpawn => s.structureType === STRUCTURE_SPAWN),
+    )
     for (const structure of structures) {
         if (structure.structureType === STRUCTURE_TOWER) {
             profiledRunTower(structure as StructureTower)

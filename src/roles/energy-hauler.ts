@@ -8,6 +8,7 @@ import * as WithdrawTask from 'tasks/withdraw'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
 import { addMineralWithdrawTask, hasMineralsToCollect } from 'tasks/mineral-withdraw'
 import { getSpawns, getTowers } from 'utils/room'
+import { recordHaulerIdle } from 'energy-hauler-control'
 import { LogisticsCreep } from './logistics-constants'
 import { fromBodyPlan } from 'utils/parts'
 import { getRenewInformation, moveOffExitTile } from 'utils/creep'
@@ -81,6 +82,14 @@ export class EnergyHaulerCreep {
         }
         if (moveOffExitTile(this.creep)) {
             return
+        }
+        // Counted for the hauler count: a base whose haulers are often idle keeps fewer
+        if (
+            this.creep.room.name === this.creep.memory.home &&
+            this.creep.memory.tasks.length === 0 &&
+            this.isRoomFilled()
+        ) {
+            recordHaulerIdle(this.creep.room)
         }
         // Before the idle check, which would leave a hauler waiting halfway through a mineral trip
         if (this.haulMinerals()) {
