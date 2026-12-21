@@ -66,6 +66,7 @@ describe('createDefendersForMines()', () => {
         room: { find: () => Array(opts.creeps ?? (hostiles ? 1 : 0)).fill({}) },
         needsProtection: () => hostiles,
         hasInvaderCore: () => opts.core ?? false,
+        hasOnlyInvaderCore: () => (opts.core ?? false) && (opts.creeps ?? (hostiles ? 1 : 0)) === 0,
         hasEnoughDefenders: () => defenders >= 2,
         createDefender: (s: StructureSpawn, capacity: number) =>
             roleAttacker.create(s, 'W1N1', capacity, 2),

@@ -373,19 +373,40 @@ const roleAttacker = {
         asPair = false,
     ): number {
         capacity = capacity ? capacity : spawn.room.energyCapacityAvailable
-        const memory = {
-            role: ROLE,
-            home: spawn.room.name,
-            roomName,
-        } as AttackerMemory
-        if (asPair) {
-            memory.asPair = true
-            memory.paired = false
-        }
-        return spawn.spawnCreep(calculateParts(capacity, maxAttackParts), `${ROLE}:${Game.time}`, {
-            memory,
-        })
+        return spawnAttacker(spawn, roomName, calculateParts(capacity, maxAttackParts), asPair)
     },
+
+    /**
+     * Creates an attacker for an invader core with no creeps guarding it: as many ATTACK parts as
+     * the energy allows, each with a MOVE. The core cannot hurt it, so it needs no TOUGH or HEAL,
+     * and it destroys the core as fast as it can, then goes home to be recycled.
+     */
+    createCoreBuster(spawn: StructureSpawn, roomName: string, capacity: number): number {
+        return spawnAttacker(spawn, roomName, calculateCoreBusterParts(capacity))
+    },
+}
+
+function spawnAttacker(
+    spawn: StructureSpawn,
+    roomName: string,
+    parts: BodyPartConstant[],
+    asPair = false,
+): number {
+    const memory = {
+        role: ROLE,
+        home: spawn.room.name,
+        roomName,
+    } as AttackerMemory
+    if (asPair) {
+        memory.asPair = true
+        memory.paired = false
+    }
+    return spawn.spawnCreep(parts, `${ROLE}:${Game.time}`, { memory })
+}
+
+/** Body of an attacker for an unguarded invader core: [ATTACK, MOVE] for all the energy */
+export function calculateCoreBusterParts(capacity: number): BodyPartConstant[] {
+    return fromBodyPlan(capacity, [ATTACK, MOVE])
 }
 
 /** Energy for the smallest attacker: one ATTACK and one MOVE part */

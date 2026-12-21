@@ -48,7 +48,6 @@ import {
     getMineral,
     getTowers,
     hasFragileWall,
-    hasHostileCreeps,
     hasOwnFragileWall,
     hasWallSite,
 } from 'utils/room'
@@ -561,11 +560,11 @@ export function createDefendersForMines(
     capacity: number,
 ): boolean {
     for (const mineManager of roomQuery.getMineManagers()) {
-        const onlyCore =
-            mineManager.hasInvaderCore() &&
-            !!mineManager.room &&
-            !hasHostileCreeps(mineManager.room)
-        if (mineManager.needsProtection() && !onlyCore && !mineManager.hasEnoughDefenders()) {
+        if (
+            mineManager.needsProtection() &&
+            !mineManager.hasOnlyInvaderCore() &&
+            !mineManager.hasEnoughDefenders()
+        ) {
             mineManager.createDefender(spawn, capacity)
             return true
         }

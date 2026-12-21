@@ -585,14 +585,29 @@ export class MineManager {
         )
     }
 
+    /** One attacker is enough for a core with no guards: it is as big as the spawn can make */
     hasEnoughDefenders(): boolean {
+        if (this.hasOnlyInvaderCore()) {
+            return this.hasDefenders()
+        }
         return this.defenderAttackParts() >= this.defenderAttackPartsNeeded()
     }
 
-    /** Spawns an attacker with the ATTACK parts the defenders are short of */
+    /**
+     * Spawns an attacker with the ATTACK parts the defenders are short of. A core with no guards
+     * gets one with all the ATTACK the energy allows instead, to destroy it fast.
+     */
     createDefender(spawn: StructureSpawn, capacity: number): number {
+        if (this.hasOnlyInvaderCore()) {
+            return roleAttacker.createCoreBuster(spawn, this.roomName, capacity)
+        }
         const missing = this.defenderAttackPartsNeeded() - this.defenderAttackParts()
         return roleAttacker.create(spawn, this.roomName, capacity, Math.max(1, missing))
+    }
+
+    /** Whether the mine is in sight, with an invader core in it and no hostile creeps */
+    hasOnlyInvaderCore(): boolean {
+        return !!this.room && this.hasInvaderCore() && getHostileCreeps(this.room).length === 0
     }
 
     /** Attackers sent to this mine, both those already there and those still on the way */
