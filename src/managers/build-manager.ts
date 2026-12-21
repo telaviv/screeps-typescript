@@ -38,6 +38,7 @@ import {
     makeSpawnConstructionSite,
 } from 'utils/room'
 import { profile, wrap } from 'utils/profiling'
+import { isUnbuildableNextToExit } from 'stamps/exits'
 import { Position } from 'types'
 
 /** Maximum extensions to build early (enough for claiming) */
@@ -373,6 +374,9 @@ export default class BuildManager {
             if (type === STRUCTURE_ROAD && this.isUnderBuilding({ x, y })) {
                 return false
             }
+            if (!this.isBuildable({ x, y }, type)) {
+                return false
+            }
             return !structures.some((structure) => structure.pos.x === x && structure.pos.y === y)
         })
         if (toBuild === undefined) {
@@ -604,6 +608,18 @@ export default class BuildManager {
     }, 'BuildManager:canBuildRoad')
 
     /**
+     * Whether the game lets a building of the type stand on a planned tile. Mine roads run to the
+     * room's exits, and the plan can have tiles on the edge, where nothing can be built: left in,
+     * the first of them would be picked again and again, and nothing after it would be built.
+     */
+    private isBuildable(pos: Position, type: string): boolean {
+        if (pos.x > 1 && pos.x < 48 && pos.y > 1 && pos.y < 48) {
+            return true
+        }
+        return !isUnbuildableNextToExit(this.room.getTerrain(), pos, type)
+    }
+
+    /**
      * Checks if a building stands on a planned road tile. The plan describes the finished base,
      * so these roads have to wait until the building is moved.
      */
@@ -627,7 +643,12 @@ export default class BuildManager {
                     STRUCTURE_ROAD,
                 )
                 const hasSwamp = this.room.getTerrain().get(pos.x, pos.y) === TERRAIN_MASK_SWAMP
-                return !hasBuilding && hasSwamp && !this.isUnderBuilding(pos)
+                return (
+                    !hasBuilding &&
+                    hasSwamp &&
+                    !this.isUnderBuilding(pos) &&
+                    this.isBuildable(pos, STRUCTURE_ROAD)
+                )
             })
         })
     }
@@ -644,7 +665,9 @@ export default class BuildManager {
                     !hasBuildingAt(
                         new RoomPosition(pos.x, pos.y, this.room.name),
                         STRUCTURE_ROAD,
-                    ) && !this.isUnderBuilding(pos)
+                    ) &&
+                    !this.isUnderBuilding(pos) &&
+                    this.isBuildable(pos, STRUCTURE_ROAD)
                 )
             })
         })
