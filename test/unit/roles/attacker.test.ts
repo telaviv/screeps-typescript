@@ -110,6 +110,25 @@ describe('attacker', () => {
                 expect(move.called).to.equal(false)
             })
 
+            it('stays away from its target room once it saw it empty, even out of sight', () => {
+                const creep = setup([])
+                sinon.stub(roleAttacker, 'cleanup')
+                const move = sinon.stub(travel, 'moveToRoom')
+                roleAttacker.run(creep as unknown as Attacker)
+                // Leaving the room, it loses sight of it
+                ;(global as any).Game = { ...(global as any).Game, rooms: {} }
+                roleAttacker.run(creep as unknown as Attacker)
+                expect(move.called).to.equal(false)
+            })
+
+            it('heads for its target room when out of sight, if it has not seen it empty', () => {
+                const creep = setup([])
+                ;(global as any).Game = { ...(global as any).Game, rooms: {} }
+                const move = sinon.stub(travel, 'moveToRoom')
+                roleAttacker.run(creep as unknown as Attacker)
+                expect(move.calledOnce).to.equal(true)
+            })
+
             it('heads for a target room with hostiles in it', () => {
                 const creep = setup([{ id: 'hostile' }])
                 const cleanup = sinon.stub(roleAttacker, 'cleanup')

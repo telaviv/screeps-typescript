@@ -19,6 +19,11 @@ export interface AttackerMemory extends CreepMemory {
     home: string
     asPair?: true | Id<Creep>
     paired: boolean | undefined
+    /**
+     * Set once the attacker has seen its room with nothing left to do. It then goes home for
+     * good: from outside it often can't see the room, and would go back in to look.
+     */
+    done?: true
 }
 
 /**
@@ -135,6 +140,9 @@ const roleAttacker = {
             // attacker steps back and forth between it and home, which it heads for from there.
             const target = Game.rooms[creep.memory.roomName]
             if (target && !hasTargets(target) && injuredToHeal(creep, target).length === 0) {
+                creep.memory.done = true
+            }
+            if (creep.memory.done) {
                 roleAttacker.idle(creep)
                 return
             }
@@ -227,6 +235,9 @@ const roleAttacker = {
             return
         }
 
+        if (injuredToHeal(creep, targetRoom).length === 0) {
+            creep.memory.done = true
+        }
         roleAttacker.idle(creep)
     }, 'runAttacker'),
 
