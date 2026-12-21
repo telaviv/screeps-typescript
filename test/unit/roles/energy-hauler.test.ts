@@ -308,3 +308,48 @@ describe('EnergyHaulerCreep idling without a rebalancer', () => {
         expect(park.calledOnce).to.equal(true)
     })
 })
+
+describe('EnergyHaulerCreep.run with nothing to deliver', () => {
+    let deliver: SinonStub
+    let collect: SinonStub
+    let stubs: SinonStub[]
+
+    const run = (energy: number) => {
+        const hauler = new EnergyHaulerCreep({
+            name: 'hauler',
+            room: { name: 'W2N2', find: () => [] },
+            pos: { findInRange: () => [] },
+            store: { getUsedCapacity: () => energy, getFreeCapacity: () => 0 },
+            memory: { home: 'W1N1', tasks: [] },
+        } as any)
+        deliver = stub(hauler, 'deliverEnergy')
+        collect = stub(hauler, 'collectEnergy')
+        stub(hauler as any, 'haulMinerals').returns(false)
+        stub(hauler as any, 'idle')
+        hauler.run()
+    }
+
+    beforeEach(() => {
+        stubs = [stub(CreepUtils, 'moveOffExitTile').returns(false)]
+    })
+
+    afterEach(() => stubs.forEach((s) => s.restore()))
+
+    it('looks for a delivery once a tick with a load', () => {
+        run(500)
+        expect(deliver.calledOnce).to.equal(true)
+        expect(collect.called).to.equal(false)
+    })
+
+    it('delivers less than 50 energy when there is nothing to collect', () => {
+        run(20)
+        expect(collect.calledOnce).to.equal(true)
+        expect(deliver.calledOnce).to.equal(true)
+    })
+
+    it('only collects when empty', () => {
+        run(0)
+        expect(collect.calledOnce).to.equal(true)
+        expect(deliver.called).to.equal(false)
+    })
+})

@@ -66,4 +66,32 @@ describe('energy demand', () => {
         towerSpace = 60
         expect(hasUnclaimedDemand(room)).to.equal(true)
     })
+
+    it('goes through the creeps once, however many towers there are', () => {
+        deliver(50)
+        const creeps = Game.creeps
+        let scans = 0
+        Object.defineProperty(Game, 'creeps', {
+            get: () => {
+                scans++
+                return creeps
+            },
+        })
+        const towers = ['tower', 'tower2', 'tower3'].map((id) => structure(id, 0))
+        const extension = structure('extension', 50)
+        Game.getObjectById = ((id: string) => towers.find((t) => t.id === id) ?? extension) as any
+        ;(roomUtils.getTowers as any).returns(towers)
+        expect(hasUnclaimedDemand(room)).to.equal(false)
+        expect(scans).to.equal(1)
+    })
+
+    it('counts the energy on its way to a tower', () => {
+        deliver(50)
+        towerSpace = 400
+        expect(hasUnclaimedDemand(room)).to.equal(true)
+        clearAll()
+        const task = { type: 'transfer', structureId: 'tower', amount: 380, resourceType: 'energy' }
+        Game.creeps.other = { name: 'other', memory: { tasks: [task] } } as any
+        expect(hasUnclaimedDemand(room)).to.equal(false)
+    })
 })

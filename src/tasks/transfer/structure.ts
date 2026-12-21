@@ -21,28 +21,21 @@ export class TransferStructure {
         this.tasks = tasks
     }
 
-    @mprofile('TransferStructure:create')
-    public static create(id: Id<AnyStoreStructure>): TransferStructure {
-        const tasks: TransferTask[] = []
+    /** Uses the claims already grouped this tick: going through every creep's tasks is slow */
+    public static get(id: Id<AnyStoreStructure>): TransferStructure {
+        const claimed = TransferStructure.getAllStructures()[id]
+        if (claimed) {
+            return claimed
+        }
         const structure = Game.getObjectById<AnyStoreStructure>(id)
         if (structure === null) {
             throw new Error(`structure id ${id} doesn't exist`)
         }
-
-        for (const task of getAllTasks()) {
-            if (isTransferTask(task) && task.structureId === id) {
-                tasks.push(task)
-            }
-        }
-        return new TransferStructure(structure, tasks)
-    }
-
-    public static get(id: Id<AnyStoreStructure>): TransferStructure {
-        return TransferStructure.create(id)
+        return new TransferStructure(structure, [])
     }
 
     @mprofile('TransferStructure:getAllStructures')
-    public static getAllStructures(): Record<Id<Transferable>, TransferStructure> {
+    public static getAllStructures(): Partial<Record<Id<Transferable>, TransferStructure>> {
         return TimeCache.get(ALL_STRUCTURES_CACHE_KEY, () => {
             // Group tasks by structure ID first to avoid O(n²) complexity
             const tasksByStructure = new Map<Id<AnyStoreStructure>, TransferTask[]>()

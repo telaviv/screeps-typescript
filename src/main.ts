@@ -50,6 +50,7 @@ import {
     shouldRunEnsureConstructionSites,
 } from 'managers/build-manager'
 import { hasHostileCreeps } from 'utils/room'
+import { keepMemory, reuseMemory } from 'utils/memory-reuse'
 import { recordSpawnTick } from 'energy-hauler-control'
 import { recordRebalancerTick } from 'rebalancer-control'
 import migrate from 'migrations'
@@ -463,6 +464,7 @@ const runAllCreeps = () => {
  * Orchestrates initialization, room processing, creep execution, stats recording, and cache clearing.
  */
 function unwrappedLoop(): void {
+    reuseMemory()
     startTickProfile()
     startAccountingTick()
     initialize()
@@ -486,6 +488,7 @@ function unwrappedLoop(): void {
     tickStatsMonitor()
     endAccountingTick()
     reportExpensiveTick()
+    keepMemory()
 }
 
 // When compiling TS to JS and bundling with rollup, the line numbers and file names in error messages change

@@ -107,10 +107,9 @@ export class EnergyHaulerCreep {
             return
         }
 
-        if (this.creep.store.getUsedCapacity() > 0) {
+        // With nothing to collect, a hauler delivers even less than 50 energy
+        if (startedEmpty && this.creep.store.getUsedCapacity() > 0) {
             this.deliverEnergy()
-        } else if (!startedEmpty) {
-            this.collectEnergy()
         }
 
         if (this.creep.memory.tasks.length > 0) {
