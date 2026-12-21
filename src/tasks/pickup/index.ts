@@ -34,14 +34,15 @@ export const makeRequest = wrap(
             Logger.error('task:pickup::makeRequest:failure:no-room', creep.name, creep.memory.home)
             return false
         }
-        let resources = getDroppedResources(home, capacity, RESOURCE_ENERGY)
-        if (creep.memory.home !== creep.room.name) {
-            resources = resources.concat(getDroppedResources(creep.room, capacity, RESOURCE_ENERGY))
-        }
+        // Left out before the piles are narrowed down, so that a left-out pile hides no other
         const exclude = opts?.exclude
-        resources = resources.filter(
-            (resource) => !isAvoided(creep, resource.id) && !exclude?.(resource),
-        )
+        const keep = (resource: Resource) => !isAvoided(creep, resource.id) && !exclude?.(resource)
+        let resources = getDroppedResources(home, capacity, RESOURCE_ENERGY, keep)
+        if (creep.memory.home !== creep.room.name) {
+            resources = resources.concat(
+                getDroppedResources(creep.room, capacity, RESOURCE_ENERGY, keep),
+            )
+        }
         if (resources.length > 0) {
             const resource = findClosestByRange(creep.pos, resources) as Resource
             if (resource) {
@@ -144,9 +145,14 @@ function getResource(task: PickupTask): Resource {
  * Piles with enough unclaimed for a full load. When none has, the largest pile worth a trip, as
  * withdrawing does: a large creep would otherwise idle next to piles smaller than its capacity.
  */
-function getDroppedResources(room: Room, capacity: number, resource: ResourceConstant): Resource[] {
+function getDroppedResources(
+    room: Room,
+    capacity: number,
+    resource: ResourceConstant,
+    keep: (resource: Resource) => boolean,
+): Resource[] {
     const worthATrip = PickupTarget.findInRoom(room, resource).filter(
-        (target) => target.resourcesAvailable() > 50,
+        (target) => target.resourcesAvailable() > 50 && keep(target.resource),
     )
     const eligibles = worthATrip.filter((target) => target.resourcesAvailable() >= capacity)
     if (eligibles.length > 0) {

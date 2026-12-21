@@ -65,15 +65,14 @@ export const makeRequest = wrap((creep: ResourceCreep, opts?: RequestOpts): bool
         (LinkManager.canLinkHarvest(home) && getCreeps('static-link-harvester').length > 0)
     */
     opts = { ...opts, excludeContainers }
-    let withdrawTargets = getEligibleTargets(home, capacity, opts)
+    // Left out before the targets are narrowed down, so that a left-out target hides no other
+    const exclude = opts.exclude
+    const keep = (target: Withdrawable) => !isAvoided(creep, target.id) && !exclude?.(target)
+    let withdrawTargets = getEligibleTargets(home, capacity, keep, opts)
     if (creep.memory.home !== creep.room.name) {
-        const remoteTargets = getEligibleTargets(creep.room, capacity, opts)
+        const remoteTargets = getEligibleTargets(creep.room, capacity, keep, opts)
         withdrawTargets = withdrawTargets.concat(remoteTargets)
     }
-    const exclude = opts.exclude
-    withdrawTargets = withdrawTargets.filter(
-        (target) => !isAvoided(creep, target.id) && !exclude?.(target),
-    )
     if (withdrawTargets.length > 0) {
         let target
         target = withdrawTargets.find((t) => isVirtualStorage(t))
@@ -197,8 +196,15 @@ export function isVirtualStorage(structure: Withdrawable): boolean {
 
 /** Finds withdrawable targets, prioritizing tombstones/ruins then by capacity */
 const getEligibleTargets = wrap(
-    (room: Room, capacity: number, opts?: RequestOpts): Withdrawable[] => {
-        const withdrawObjects = WithdrawObject.getTargetsInRoom(room, opts)
+    (
+        room: Room,
+        capacity: number,
+        keep: (target: Withdrawable) => boolean,
+        opts?: RequestOpts,
+    ): Withdrawable[] => {
+        const withdrawObjects = WithdrawObject.getTargetsInRoom(room, opts).filter((target) =>
+            keep(target.withdrawable),
+        )
         const candidates = withdrawObjects.map((target) => ({
             target,
             available: target.resourcesAvailable(RESOURCE_ENERGY),
