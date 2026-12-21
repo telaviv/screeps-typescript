@@ -6,7 +6,7 @@ import * as TaskRunner from 'tasks/runner'
 import * as TransferTask from 'tasks/transfer'
 import * as WithdrawTask from 'tasks/withdraw'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
-import { addMineralWithdrawTask, hasMineralsToCollect } from 'tasks/mineral-withdraw'
+import { addMineralWithdrawTask, mineralsToCollect } from 'tasks/mineral-withdraw'
 import { getSpawns, getTowers } from 'utils/room'
 import { recordHaulerIdle } from 'energy-hauler-control'
 import { LogisticsCreep } from './logistics-constants'
@@ -26,6 +26,8 @@ const MAX_CARRY_CAPACITY = 5000
 const MIN_LOAD = 50
 /** Ticks a hauler needs to live to bring minerals back safely */
 const MIN_TICKS_FOR_MINERALS = 200
+/** Minerals worth a trip, unless the hauler carries less */
+const MIN_MINERAL_TRIP = 1500
 
 /**
  * Ticks, on top of its spawn time, before an energy hauler dies that its replacement is spawned:
@@ -166,7 +168,7 @@ export class EnergyHaulerCreep {
         }
 
         if (
-            !hasMineralsToCollect(this.creep.room) ||
+            !this.hasMineralsForTrip() ||
             TransferTask.hasUnclaimedDemand(this.creep.room) ||
             (this.creep.ticksToLive ?? 0) < MIN_TICKS_FOR_MINERALS ||
             this.someoneElseHaulsMinerals()
@@ -183,6 +185,12 @@ export class EnergyHaulerCreep {
         }
         this.runTask()
         return true
+    }
+
+    /** Whether the container has enough minerals to fill the hauler, or 1500 for a big one */
+    private hasMineralsForTrip(): boolean {
+        const minimum = Math.min(MIN_MINERAL_TRIP, this.creep.store.getCapacity())
+        return mineralsToCollect(this.creep.room) >= Math.max(minimum, 1)
     }
 
     private someoneElseHaulsMinerals(): boolean {

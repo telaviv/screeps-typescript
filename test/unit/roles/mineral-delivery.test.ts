@@ -186,12 +186,12 @@ describe('mineral delivery', () => {
         expect(storage.store.H).to.equal(1000)
     })
 
-    it('collects any amount when it has nothing else to do', () => {
-        container.store.H = 18
+    it('waits until the container can fill it', () => {
+        container.store.H = 999
         hauler.store.energy = 1000
         runTicks(16)
-        expect(storage.store.energy).to.equal(1010)
-        expect(storage.store.H).to.equal(18)
+        expect(hauler.store.energy).to.equal(1000)
+        expect(container.store.H).to.equal(999)
     })
 
     it('finishes an energy task instead of idling with it', () => {
