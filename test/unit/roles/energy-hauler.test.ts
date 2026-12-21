@@ -172,7 +172,6 @@ describe('EnergyHaulerCreep idling', () => {
             move,
             stub(VirtualStorage, 'getStorageStructures').returns([{ id: 'storage1' }] as any),
             stub(RoomUtils, 'getSpawns').returns([spawn] as any),
-            stub(CreepUtils, 'getRenewInformation').returns({ cost: 100, ticks: 60 } as any),
         ]
     })
 
@@ -193,9 +192,9 @@ describe('EnergyHaulerCreep idling', () => {
         expect(wander.calledOnce).to.equal(true)
     })
 
-    it('goes to renew once full, when it renews itself', () => {
+    it('does not renew, even a hauler made to renew itself before', () => {
         idle(0, true)
-        expect(wander.called).to.equal(false)
-        expect(move.firstCall.args[1].pos).to.equal(spawn.pos)
+        expect(move.called).to.equal(false)
+        expect(wander.calledOnce).to.equal(true)
     })
 })

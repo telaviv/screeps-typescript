@@ -1,5 +1,3 @@
-import sortBy from 'lodash/sortBy'
-
 import * as Logger from 'utils/logger'
 import * as PickupTask from 'tasks/pickup'
 import * as TaskRunner from 'tasks/runner'
@@ -7,11 +5,11 @@ import * as TransferTask from 'tasks/transfer'
 import * as WithdrawTask from 'tasks/withdraw'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
 import { addMineralWithdrawTask, mineralsToCollect } from 'tasks/mineral-withdraw'
-import { getSpawns, getTowers } from 'utils/room'
+import { getTowers } from 'utils/room'
 import { recordHaulerIdle } from 'energy-hauler-control'
 import { LogisticsCreep } from './logistics-constants'
 import { fromBodyPlan } from 'utils/parts'
-import { getRenewInformation, moveOffExitTile, wander } from 'utils/creep'
+import { moveOffExitTile, wander } from 'utils/creep'
 import { getStorageStructures, getVirtualControllerLink } from '../utils/virtual-storage'
 import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
 import { isWithdrawTask } from 'tasks/withdraw/utils'
@@ -43,9 +41,6 @@ interface EnergyHaulerMemory extends ResourceCreepMemory {
     role: 'energy-hauler'
     home: string
     lastWithdraw?: { id: string; time: number }
-    creationCapacity: number
-    roadsBuilt: boolean
-    autoRenew: boolean
 }
 
 export function isEnergyHauler(creep: Creep): creep is EnergyHauler {
@@ -67,10 +62,6 @@ export class EnergyHaulerCreep {
 
     get memory(): EnergyHaulerMemory {
         return this.creep.memory
-    }
-
-    get autoRenew(): boolean {
-        return this.memory.autoRenew ?? false
     }
 
     get energy(): number {
@@ -130,22 +121,13 @@ export class EnergyHaulerCreep {
 
     /**
      * With nothing to deliver and no minerals to haul, the hauler gets ready for the next delivery,
-     * the most likely job: it fills up from the storage, then renews if it can, or else wanders,
-     * so that it does not stand in the way on a road.
+     * the most likely job: it fills up from the storage, then wanders, so that it does not stand
+     * in the way on a road. It is not renewed: that costs as much energy as a new hauler, and
+     * would take energy the spawn is waiting for.
      */
     private idle(): void {
         if (this.creep.store.getFreeCapacity() > 0 && this.fillFromStorage()) {
             this.runTask(false)
-            return
-        }
-        const spawns = getSpawns(this.creep.room)
-        if (spawns.length > 0 && this.autoRenew && this.canAutoRenew()) {
-            const closestSpawn = sortBy(spawns, (spawn) => spawn.pos.getRangeTo(this.creep))[0]
-            if (this.creep.pos.isNearTo(closestSpawn)) {
-                this.autoRenewCreep(closestSpawn)
-            } else {
-                moveWithinRoom(this.creep, { pos: closestSpawn.pos, range: 1 }, { reusePath: 20 })
-            }
             return
         }
         wander(this.creep)
@@ -246,17 +228,6 @@ export class EnergyHaulerCreep {
         return (
             towersFilled &&
             this.creep.room.energyAvailable === this.creep.room.energyCapacityAvailable
-        )
-    }
-
-    canAutoRenew(): boolean {
-        const { cost, ticks } = getRenewInformation(this.creep)
-        const spawns = getSpawns(this.creep.room)
-        return (
-            spawns.length > 0 &&
-            spawns[0].spawning === null &&
-            cost <= this.energy &&
-            CREEP_LIFE_TIME - (this.creep.ticksToLive ?? 0) > ticks
         )
     }
 
@@ -363,29 +334,12 @@ export class EnergyHaulerCreep {
             getStorageStructures(this.creep.memory.home).some((s) => s.id === id)
         )
     }
-
-    @profile
-    autoRenewCreep(spawn: StructureSpawn): void {
-        spawn.renewCreep(this.creep)
-        this.creep.say('🚚⏳')
-    }
 }
 
 const roleEnergyHauler = {
     run(creep: EnergyHauler): void {
         const energyHauler = new EnergyHaulerCreep(creep)
         energyHauler.run()
-    },
-
-    shouldCancelAutoRenew(creep: EnergyHauler, capacity: number, roadsBuilt: boolean): boolean {
-        return (
-            (creep.memory.autoRenew && creep.memory.creationCapacity < capacity) ||
-            !!roadsBuilt !== !!creep.memory.roadsBuilt
-        )
-    },
-
-    cancelAutoRenew(creep: EnergyHauler): void {
-        creep.memory.autoRenew = false
     },
 
     /**
@@ -416,9 +370,6 @@ const roleEnergyHauler = {
                 home: spawn.room.name,
                 tasks: [],
                 idleTimestamp: null,
-                creationCapacity: capacity,
-                roadsBuilt,
-                autoRenew: true,
             } as EnergyHaulerMemory,
         })
     },

@@ -34,7 +34,7 @@ import {
     shouldOperateAtLimitedCapacity,
 } from './utils'
 import { isTravelTask } from 'tasks/travel/utils'
-import roleEnergyHauler, { EnergyHauler } from 'roles/energy-hauler'
+import roleEnergyHauler from 'roles/energy-hauler'
 import roleMason, { MasonCreep } from 'roles/mason'
 import DefenseDepartment from 'defense-department'
 import { MIN_HAULER_CAPACITY, MineManager } from 'managers/mine-manager'
@@ -173,21 +173,6 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
             capacity: harvesterCapacity,
         })
         return
-    }
-    if (roomQuery.getCreepCount('energy-hauler') > 0) {
-        for (const hauler of haulers as EnergyHauler[]) {
-            if (
-                roleEnergyHauler.shouldCancelAutoRenew(
-                    hauler,
-                    capacity,
-                    roomQuery.allRoadsBuilt(),
-                ) ||
-                // Its replacement is on the way: renewing it would keep three haulers
-                roleEnergyHauler.isDying(hauler)
-            ) {
-                roleEnergyHauler.cancelAutoRenew(hauler)
-            }
-        }
     }
     const lastingHaulers = countLastingEnergyHaulers(haulers)
 
@@ -389,21 +374,6 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    if (roomQuery.getCreepCount('energy-hauler') > 0) {
-        for (const hauler of haulers as EnergyHauler[]) {
-            if (
-                roleEnergyHauler.shouldCancelAutoRenew(
-                    hauler,
-                    capacity,
-                    roomQuery.allRoadsBuilt(),
-                ) ||
-                // Its replacement is on the way: renewing it would keep three haulers
-                roleEnergyHauler.isDying(hauler)
-            ) {
-                roleEnergyHauler.cancelAutoRenew(hauler)
-            }
-        }
-    }
     const lastingHaulers = countLastingEnergyHaulers(haulers)
 
     if (needsGeneralWorker(roomQuery) && hasGeneralWork(room)) {
