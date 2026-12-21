@@ -198,6 +198,29 @@ export default class BuildManager {
 
     /** Ensures a non-wall construction site exists, respecting build priority */
     private ensureNonWallSite(): boolean {
+        // [claude] temporary diagnostic: where the build order stops in RCL 4 rooms without storage
+        if (this.controllerLevel === 4 && !hasStorage(this.room)) {
+            console.log(
+                '[claude] storage-diag',
+                this.room.name,
+                'nonWallSite',
+                this.hasNonWallSite(),
+                'sites',
+                getConstructionSites(this.room)
+                    .map((site) => `${site.structureType}@${site.pos.x},${site.pos.y}`)
+                    .join(' '),
+                'srcContainer',
+                this.canBuildSourceContainer(),
+                'storageContainer',
+                this.canBuildVirtualStorageContainer(),
+                'importantExt',
+                this.canBuildImportantExtension(),
+                'tower',
+                this.canBuildTower(),
+                'storage',
+                this.canBuildStorage(),
+            )
+        }
         if (this.hasNonWallSite()) {
             return false
         }
