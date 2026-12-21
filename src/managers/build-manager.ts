@@ -130,6 +130,18 @@ export default class BuildManager {
     /** Creates construction sites for needed structures (owned rooms) */
     @profile
     ensureConstructionSites(): boolean {
+        if (this.controllerLevel === 4 && !hasStorage(this.room)) {
+            console.log(
+                '[claude] build-diag',
+                this.room.name,
+                'ensure: my',
+                !!this.room.controller?.my,
+                'paused',
+                this.room.memory.construction.paused,
+                'noSpawns',
+                hasNoSpawns(this.room),
+            )
+        }
         if (!this.room.controller || !this.room.controller.my) {
             return false
         }
