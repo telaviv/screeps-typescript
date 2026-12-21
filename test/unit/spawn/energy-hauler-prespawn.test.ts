@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 
 import roleEnergyHauler, { PRESPAWN_MARGIN } from '../../../src/roles/energy-hauler'
-import { countLastingEnergyHaulers } from '../../../src/spawn/strategy/rcl-2'
+import { countLasting, countLastingEnergyHaulers } from '../../../src/spawn/strategy/rcl-2'
 
 describe('energy hauler pre-spawning', () => {
     /** A hauler of 30 parts: it takes 90 ticks to spawn */
@@ -21,5 +21,10 @@ describe('energy hauler pre-spawning', () => {
     it('leaves dying haulers out of the count, so their replacements spawn in time', () => {
         expect(countLastingEnergyHaulers([hauler(1200), hauler(replaceAt - 1)])).to.equal(1)
         expect(countLastingEnergyHaulers([hauler(1200), hauler(undefined)])).to.equal(2)
+    })
+
+    it('counts a rebalancer the same way, so its replacement comes before it dies', () => {
+        expect(countLasting([hauler(replaceAt - 1)])).to.equal(0)
+        expect(countLasting([hauler(replaceAt), hauler(undefined)])).to.equal(2)
     })
 })

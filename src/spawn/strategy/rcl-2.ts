@@ -217,13 +217,14 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    if (roomQuery.getCreepCount('rebalancer') < 1 && hasStorage) {
+    const lastingRebalancers = countLasting(getCreeps('rebalancer', room))
+    if (lastingRebalancers < 1 && hasStorage) {
         roleRebalancer.create(spawn, capacity)
         return
     }
 
     if (
-        roomQuery.getCreepCount('rebalancer') < 2 &&
+        lastingRebalancers < 2 &&
         roomQuery.getDroppedResourceCount() > MAX_DROPPED_RESOURCES &&
         hasStorage
     ) {
@@ -302,7 +303,15 @@ export function needsGeneralWorker(roomQuery: RoomQuery): boolean {
  * before it dies, instead of after.
  */
 export function countLastingEnergyHaulers(haulers: Creep[]): number {
-    return haulers.filter((hauler) => !roleEnergyHauler.isDying(hauler)).length
+    return countLasting(haulers)
+}
+
+/**
+ * Creeps that will outlive the spawning of a replacement. Counting only these, the replacement
+ * starts before the old creep dies, so the room is never without one.
+ */
+export function countLasting(creeps: Creep[]): number {
+    return creeps.filter((creep) => !roleEnergyHauler.isDying(creep)).length
 }
 
 /**
@@ -383,7 +392,7 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
         roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
         return
     } else if (
-        roomQuery.getCreepCount('rebalancer') < 1 &&
+        countLasting(getCreeps('rebalancer', room)) < 1 &&
         hasStorage &&
         roomQuery.linkCount() < 3
     ) {
