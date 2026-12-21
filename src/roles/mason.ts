@@ -16,6 +16,7 @@ import { moveToRoom, moveToParkingSpot } from 'utils/travel'
 import { profile, wrap } from 'utils/profiling'
 import autoIncrement from 'utils/autoincrement'
 import { fromBodyPlan } from 'utils/parts'
+import RoomQuery from 'spawn/room-query'
 import { recycle } from 'utils/creep'
 import EnergySinkManager from 'managers/energy-sink-manager'
 
@@ -256,7 +257,11 @@ export default {
         if (!capacity) {
             capacity = spawn.room.energyAvailable
         }
-        const parts = fromBodyPlan(capacity, [CARRY, WORK, MOVE, MOVE])
+        // With every road built, one MOVE for each CARRY and WORK is enough
+        const plan = new RoomQuery(spawn.room).allRoadsBuilt()
+            ? [CARRY, WORK, MOVE]
+            : [CARRY, WORK, MOVE, MOVE]
+        const parts = fromBodyPlan(capacity, plan)
         return spawn.spawnCreep(parts, `${ROLE}:${spawn.room.name}:${autoIncrement()}`, {
             memory: {
                 role: ROLE,

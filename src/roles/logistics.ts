@@ -92,6 +92,11 @@ const PREFERENCE_EMOJIS = {
 
 /** Base body unit for logistics creeps: 1 WORK, 1 CARRY, 2 MOVE */
 const BODY_PLAN_UNIT = [WORK, CARRY, MOVE, MOVE]
+/**
+ * One MOVE for each WORK and CARRY: full speed on roads, and one tick more for each plain tile off
+ * them when full, whatever the body's size. More WORK for the energy and the spawn time.
+ */
+export const ROAD_BODY_PLAN_UNIT = [WORK, CARRY, MOVE]
 
 /** Options for creating a logistics creep */
 interface CreateOpts {
@@ -793,9 +798,10 @@ class RoleLogistics {
         if (opts.capacity) {
             capacity = opts.capacity
         }
+        const onRoads = isRoadWork(spawn.room, preference, opts.home ?? spawn.room.name)
         return spawnCreep(
             spawn,
-            calculateParts(capacity),
+            calculateParts(capacity, onRoads),
             `${ROLE}:${preference}`,
             spawn.room.name,
             {
@@ -868,8 +874,20 @@ class RoleLogistics {
  * @param capacity total energy capacity
  * @returns true if the creep can be spawned.
  */
-export function calculateParts(capacity: number): BodyPartConstant[] {
-    return fromBodyPlan(capacity, BODY_PLAN_UNIT)
+export function calculateParts(capacity: number, onRoads = false): BodyPartConstant[] {
+    return fromBodyPlan(capacity, onRoads ? ROAD_BODY_PLAN_UNIT : BODY_PLAN_UNIT)
+}
+
+/**
+ * Whether a logistics creep will work on roads, so it can have the lighter road body: it works in
+ * the room that spawns it, and all that room's roads are built. Upgraders stay on the roads to the
+ * controller. Other workers also need nothing left to build, as building takes them off the roads.
+ */
+export function isRoadWork(room: Room, preference: LogisticsPreference, home: string): boolean {
+    if (home !== room.name || !new RoomQuery(room).allRoadsBuilt()) {
+        return false
+    }
+    return preference === TASK_UPGRADING || room.find(FIND_MY_CONSTRUCTION_SITES).length === 0
 }
 
 export default RoleLogistics
