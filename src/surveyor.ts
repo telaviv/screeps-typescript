@@ -270,6 +270,7 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
         sourcesArray,
         controllerPosition,
     )
+    stationaryPoints.controllerLink = linksResult.upgrader
 
     // Calculate ramparts
     const rampartPositions = calculateRamparts(

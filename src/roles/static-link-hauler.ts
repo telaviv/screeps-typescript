@@ -6,6 +6,7 @@ import {
     isStationaryBase,
 } from 'construction-features'
 import { getRenewInformation, moveToStationaryPoint } from 'utils/creep'
+import LinkManager from 'managers/link-manager'
 import { Position } from 'types'
 import autoIncrement from 'utils/autoincrement'
 import { fromBodyPlanSafe } from 'utils/parts'
@@ -68,10 +69,35 @@ export class StaticLinkHaulerCreep {
         if (this.findCarriedMineral()) {
             return this.transferMineral()
         }
+        const isFeeding = LinkManager.createFromRoom(this.creep.room)?.isFeedingController ?? false
         if (hasNoEnergy(this.creep)) {
-            return this.getEnergy()
+            return isFeeding ? this.takeEnergyFromStorage() : this.getEnergy()
         }
-        return this.transferEnergy()
+        return isFeeding ? this.fillLink() : this.transferEnergy()
+    }
+
+    /** Takes energy from the storage to send to the controller link */
+    takeEnergyFromStorage(): void {
+        const storage = Game.getObjectById<StructureStorage>(this.creep.memory.sinkId)
+        if (!storage) {
+            return
+        }
+        const err = this.creep.withdraw(storage, RESOURCE_ENERGY)
+        if (err !== OK) {
+            Logger.warning('static-link-hauler:take-energy:failed', this.creep.name, err)
+        }
+    }
+
+    /** Puts the energy carried in the storage link, or back in the storage if the link is full */
+    fillLink(): void {
+        const link = Game.getObjectById<StructureLink>(this.creep.memory.sourceId)
+        if (!link || link.store.getFreeCapacity(RESOURCE_ENERGY) === 0) {
+            return this.transferEnergy()
+        }
+        const err = this.creep.transfer(link, RESOURCE_ENERGY)
+        if (err !== OK) {
+            Logger.warning('static-link-hauler:fill-link:failed', this.creep.name, err)
+        }
     }
 
     /** A resource other than energy the hauler carries, if any */

@@ -1,0 +1,112 @@
+import { expect } from 'chai'
+import { SinonStub, stub } from 'sinon'
+
+import * as CreepUtils from '../../../src/utils/creep'
+import { StaticUpgraderCreep, calculateParts } from '../../../src/roles/static-upgrader'
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+describe('static upgrader body', () => {
+    const roomWith = (stored: number, level = 6) =>
+        ({
+            controller: { level },
+            storage: { store: { getUsedCapacity: () => stored } },
+        } as unknown as Room)
+    const count = (body: BodyPartConstant[] | null, type: BodyPartConstant) =>
+        (body ?? []).filter((part) => part === type).length
+
+    it('is mostly WORK while the storage is above its target', () => {
+        const body = calculateParts(2300, roomWith(200000))
+        expect([count(body, WORK), count(body, CARRY), count(body, MOVE)]).to.deep.equal([20, 2, 4])
+    })
+
+    it('is no bigger than one source can feed below the target', () => {
+        expect(count(calculateParts(2300, roomWith(100000)), WORK)).to.equal(10)
+    })
+
+    it('does not exceed what an RCL 8 controller takes', () => {
+        expect(count(calculateParts(12900, roomWith(900000, 8)), WORK)).to.equal(15)
+    })
+
+    it('is not built without WORK', () => {
+        expect(calculateParts(300, roomWith(200000))).to.equal(null)
+    })
+})
+
+describe('StaticUpgraderCreep', () => {
+    const run = (energy: number, linkEnergy = 500) => {
+        const link = { store: { getUsedCapacity: () => linkEnergy } }
+        const creep: any = {
+            name: 'upgrader',
+            spawning: false,
+            room: { name: 'W1N1' },
+            pos: { isEqualTo: () => true, inRangeTo: () => true },
+            memory: { pos: { x: 1, y: 1 }, sourceId: 'link', sinkId: 'controller' },
+            store: { getUsedCapacity: () => energy },
+            getActiveBodyparts: () => 20,
+            withdraw: stub().returns(OK),
+            upgradeController: stub().returns(OK),
+        }
+        ;(global as any).Game = {
+            ...(global as any).Game,
+            getObjectById: (id: string) => (id === 'link' ? link : { id }),
+        }
+        ;(global as any).RoomPosition = class {
+            constructor(public x: number, public y: number, public roomName: string) {}
+        }
+        new StaticUpgraderCreep(creep).run()
+        return { withdrew: creep.withdraw.called, upgraded: creep.upgradeController.called }
+    }
+
+    it('refills and upgrades in the same tick before it runs out', () => {
+        expect(run(20)).to.deep.equal({ withdrew: true, upgraded: true })
+    })
+
+    it('only upgrades while it holds enough', () => {
+        expect(run(60)).to.deep.equal({ withdrew: false, upgraded: true })
+    })
+
+    it('uses up what it holds while the link is empty', () => {
+        expect(run(20, 0)).to.deep.equal({ withdrew: false, upgraded: true })
+    })
+})
+
+describe('StaticUpgraderCreep on its way', () => {
+    let move: SinonStub
+
+    beforeEach(() => {
+        move = stub(CreepUtils, 'moveToStationaryPoint').returns(OK)
+    })
+
+    afterEach(() => move.restore())
+
+    const walk = (opts: { near: boolean; ticksToLive: number; there?: string; trip?: number }) => {
+        ;(global as any).RoomPosition = class {
+            lookFor = () => (opts.there ? [{ my: true, memory: { role: opts.there } }] : [])
+        }
+        const memory: any = { role: 'static-upgrader', pos: { x: 1, y: 1 }, tripTicks: opts.trip }
+        new StaticUpgraderCreep({
+            name: 'upgrader',
+            spawning: false,
+            ticksToLive: opts.ticksToLive,
+            room: { name: 'W1N1' },
+            pos: { isEqualTo: () => false, inRangeTo: () => opts.near },
+            memory,
+        } as any).run()
+        return { moved: move.called, tripTicks: memory.tripTicks }
+    }
+
+    it('times its walk until it is next to its spot', () => {
+        expect(walk({ near: false, ticksToLive: 1300 }).tripTicks).to.equal(undefined)
+        expect(walk({ near: true, ticksToLive: 1200 }).tripTicks).to.equal(300)
+    })
+
+    it('waits beside the old upgrader, without counting the wait', () => {
+        const waiting = { near: true, ticksToLive: 1100, there: 'static-upgrader', trip: 300 }
+        expect(walk(waiting)).to.deep.equal({ moved: false, tripTicks: 300 })
+    })
+
+    it('takes the spot once the old upgrader is gone', () => {
+        expect(walk({ near: true, ticksToLive: 1050, trip: 300 }).moved).to.equal(true)
+    })
+})

@@ -14,7 +14,7 @@ import * as VirtualStorage from '../../../src/utils/virtual-storage'
 import * as WithdrawTask from '../../../src/tasks/withdraw'
 import * as TaskRunner from '../../../src/tasks/runner'
 import * as CreepUtils from '../../../src/utils/creep'
-import * as RoomUtils from '../../../src/utils/room'
+import * as LinkManagerModule from '../../../src/managers/link-manager'
 import { WithdrawObject } from '../../../src/tasks/withdraw/object'
 import roleRebalancer, { RebalancerCreep } from '../../../src/roles/rebalancer'
 
@@ -248,11 +248,12 @@ describe('rebalancer topping up before it delivers', () => {
     it('tops up instead of going to deliver', () => {
         const creep = makeCreep(400, [container])
         creep.spawning = false
+        ;(global as any).Game = { ...(global as any).Game, rooms: { W1N1: room } }
         const rebalance = stub(RebalancerCreep.prototype, 'rebalance')
         stubs.push(
             rebalance,
             stub(CreepUtils, 'moveOffExitTile').returns(false),
-            stub(RoomUtils, 'getLinks').returns([]),
+            stub(LinkManagerModule, 'areSourcesLinked').returns(false),
             stub(TaskRunner, 'run').returns(false),
         )
         new RebalancerCreep(creep).run()

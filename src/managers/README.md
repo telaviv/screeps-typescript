@@ -76,6 +76,8 @@ Key features:
 -   `LinkManager` class created from room
 -   Coordinates source links, storage link, and controller link
 -   `run()`: Executes link transfers each tick
+-   `getLinkBuildOrder(room)`: storage, one source, controller, then the other source
+-   `areSourcesLinked(room)`: whether a rebalancer is no longer needed
 -   Balances energy flow from harvesters to storage/controller
 
 ### scout-manager.ts

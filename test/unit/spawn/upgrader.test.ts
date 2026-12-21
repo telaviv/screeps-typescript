@@ -175,5 +175,34 @@ describe('upgraders in rooms with links', () => {
             expect(create.called).to.equal(true)
             expect(spawnCreep.called).to.equal(false)
         })
+
+        /** Adds a static upgrader that took 300 ticks to walk to its spot */
+        const addStaticUpgrader = (ticksToLive: number) => {
+            addCreep('static-upgrader')
+            const upgrader = Object.values(creeps).pop() as any
+            Object.assign(upgrader, { ticksToLive, body: Array(26).fill({ type: WORK }) })
+            upgrader.memory.tripTicks = 300
+        }
+
+        it('replaces the static upgrader in time for the walk', () => {
+            addCreep('logistics', PREFERENCE_WORKER)
+            // 78 ticks to spawn, 300 to walk and 50 to spare
+            addStaticUpgrader(427)
+            canCreateStatic.returns(true)
+            const create = stub(roleStaticUpgrader, 'create').returns(OK)
+            firstSpawned()
+            expect(create.called).to.equal(true)
+        })
+
+        it('does not replace it earlier than that, nor twice', () => {
+            addStaticUpgrader(428)
+            expect(roleStaticUpgrader.isNeeded(room)).to.equal(false)
+            creeps = {}
+            Game.creeps = creeps as any
+            clearAll()
+            addStaticUpgrader(100)
+            addStaticUpgrader(1500)
+            expect(roleStaticUpgrader.isNeeded(room)).to.equal(false)
+        })
     })
 })

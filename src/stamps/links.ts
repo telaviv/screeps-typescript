@@ -10,6 +10,11 @@ export interface LinksResult {
     version: string
     /** Controller link position */
     controller: Position
+    /**
+     * Where the static upgrader stands: next to the controller link and in range of the controller.
+     * The stationary point it was planned on, unless the link does not leave that usable.
+     */
+    upgrader: Position
     /** Storage link position (for link hauler) */
     storage: Position
     /** Source container links with associated data */
@@ -59,6 +64,53 @@ function sortByAdjacentContainers(positions: Position[], containers: Position[])
     // Sort by count descending
     const sorted = scored.sort((a, b) => b.count - a.count)
     return sorted.map((s) => s.pos)
+}
+
+/** Whether two positions are next to each other, and not the same */
+function isAdjacent(a: Position, b: Position): boolean {
+    return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) === 1
+}
+
+/** How far from the controller a creep can upgrade it */
+const UPGRADE_RANGE = 3
+
+/**
+ * The tile next to the controller link, in range of the controller, that is the shortest walk from
+ * the link hauler's spot, or null if there is none
+ */
+function findUpgraderPosition(
+    terrain: Pick<RoomTerrain, 'get'>,
+    bunkerBuildings: Map<string, Position[]>,
+    start: Position,
+    controllerLink: Position,
+    controller: Position,
+    obstacles: Position[],
+): Position | null {
+    const key = (pos: Position) => `${pos.x},${pos.y}`
+    const visited = new Set([start, controller, controllerLink, ...obstacles].map(key))
+    for (const [structureType, positions] of bunkerBuildings.entries()) {
+        if (!['road', 'rampart', 'container'].includes(structureType)) {
+            positions.forEach((pos) => visited.add(key(pos)))
+        }
+    }
+    const queue = [start]
+    for (const pos of queue) {
+        if (
+            isAdjacent(pos, controllerLink) &&
+            Math.max(Math.abs(pos.x - controller.x), Math.abs(pos.y - controller.y)) <=
+                UPGRADE_RANGE &&
+            !hasBlockingStructure(bunkerBuildings, pos.x, pos.y)
+        ) {
+            return pos
+        }
+        for (const next of getNeighbors(pos.x, pos.y)) {
+            if (terrain.get(next.x, next.y) !== TERRAIN_MASK_WALL && !visited.has(key(next))) {
+                visited.add(key(next))
+                queue.push(next)
+            }
+        }
+    }
+    return null
 }
 
 /**
@@ -205,6 +257,21 @@ export function calculateLinks(
         placedLinks.push(storageLink)
     }
 
+    // A controller with a single open tile next to it leaves the link and the upgrader the same
+    // one. The link keeps it, and the upgrader stands beside the link.
+    let upgrader = controllerUpgraderPos
+    if (!isAdjacent(upgrader, controllerLink)) {
+        upgrader =
+            findUpgraderPosition(
+                terrain,
+                bunkerBuildings,
+                stationaryPoints.storageLink,
+                controllerLink,
+                controller,
+                [...placedLinks, ...allContainers],
+            ) ?? upgrader
+    }
+
     // Add all calculated links to bunker buildings
     const existingLinks = bunkerBuildings.get('link') || []
     const allLinks = [...existingLinks, ...placedLinks]
@@ -213,6 +280,7 @@ export function calculateLinks(
     return {
         version: LINKS_VERSION,
         controller: controllerLink,
+        upgrader,
         storage: storageLink,
         sourceContainers: sourceContainerLinks,
     }

@@ -37,6 +37,7 @@ import {
     makeConstructionSite,
     makeSpawnConstructionSite,
 } from 'utils/room'
+import { getLinkBuildOrder } from 'managers/link-manager'
 import { profile, wrap } from 'utils/profiling'
 import { isUnbuildableNextToExit } from 'stamps/exits'
 import { Position } from 'types'
@@ -364,7 +365,8 @@ export default class BuildManager {
                 filter: { structureType: type },
             })
         }
-        const constructionPosition = this.constructionFeatures[type]
+        const constructionPosition =
+            type === STRUCTURE_LINK ? getLinkBuildOrder(this.room) : this.constructionFeatures[type]
         if (constructionPosition === undefined) {
             Logger.warning('nextBuildPosition:no-construction-features', type, this.room.name)
             return null

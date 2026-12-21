@@ -35,6 +35,7 @@ import {
 import { isTravelTask } from 'tasks/travel/utils'
 import roleEnergyHauler from 'roles/energy-hauler'
 import roleMason, { MasonCreep } from 'roles/mason'
+import { areSourcesLinked } from 'managers/link-manager'
 import DefenseDepartment from 'defense-department'
 import { MIN_HAULER_CAPACITY, MineManager } from 'managers/mine-manager'
 import RoleLogistics from 'roles/logistics'
@@ -235,7 +236,7 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         virtualControllerLink &&
         virtualControllerLink.structureType === STRUCTURE_CONTAINER &&
         virtualControllerLink.store.getFreeCapacity(RESOURCE_ENERGY) === 0 &&
-        roomQuery.getCreepCount('static-upgrader') === 0 &&
+        roleStaticUpgrader.isNeeded(room) &&
         roleStaticUpgrader.canCreate(spawn, capacity)
     ) {
         roleStaticUpgrader.create(spawn, room.name, capacity)
@@ -334,7 +335,7 @@ export function isMasonUrgent(room: Room): boolean {
 
 /**
  * Checks if the room needs an upgrader that fetches its own energy. A static upgrader takes
- * energy from the controller link, which is the last link built (RCL 7). Until then upgrading
+ * energy from the controller link, which is the third link built (RCL 6). Until then upgrading
  * would be left to general workers, who only do it once every rampart is above the fragile
  * limit. That limit rises from 20k to 100k hits at RCL 6, so they may never get to it.
  */
@@ -391,7 +392,7 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
     } else if (
         countLasting(getCreeps('rebalancer', room)) < 1 &&
         hasStorage &&
-        roomQuery.linkCount() < 3
+        !areSourcesLinked(room)
     ) {
         roleRebalancer.create(spawn, capacity, roomQuery.allRoadsBuilt())
         return
@@ -441,10 +442,7 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    if (
-        roomQuery.getCreepCount('static-upgrader') === 0 &&
-        roleStaticUpgrader.canCreate(spawn, capacity)
-    ) {
+    if (roleStaticUpgrader.isNeeded(room) && roleStaticUpgrader.canCreate(spawn, capacity)) {
         roleStaticUpgrader.create(spawn, room.name, capacity)
         return
     }

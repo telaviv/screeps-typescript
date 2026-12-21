@@ -11,8 +11,8 @@ import {
 } from '../utils/virtual-storage'
 import { profile, wrap } from 'utils/profiling'
 import { LogisticsCreep } from './logistics-constants'
+import { areSourcesLinked } from 'managers/link-manager'
 import { fromBodyPlan } from 'utils/parts'
-import { getLinks } from 'utils/room'
 import { moveOffExitTile } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
 import { recordRebalancerIdle } from 'rebalancer-control'
@@ -53,7 +53,9 @@ export class RebalancerCreep {
         if (moveOffExitTile(this.creep)) {
             return
         }
-        if (getLinks(this.creep.room).length === 3) {
+        // With a link at every source there is nothing left for it to carry
+        const home = Game.rooms[this.creep.memory.home]
+        if (home && areSourcesLinked(home)) {
             this.creep.suicide()
         }
 

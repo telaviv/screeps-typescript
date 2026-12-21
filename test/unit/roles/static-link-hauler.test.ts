@@ -1,6 +1,7 @@
 import { expect } from 'chai'
 import { SinonStub, stub } from 'sinon'
 
+import LinkManager from '../../../src/managers/link-manager'
 import * as RoomUtils from '../../../src/utils/room'
 import { StaticLinkHaulerCreep } from '../../../src/roles/static-link-hauler'
 
@@ -99,5 +100,60 @@ describe('StaticLinkHaulerCreep stocking the terminal', () => {
         const { hauler, creep } = setup({ nearTerminal: false })
         hauler.run()
         expect(creep.withdraw.called).to.equal(false)
+    })
+})
+
+describe('StaticLinkHaulerCreep feeding the controller link', () => {
+    let manager: SinonStub
+    const storage = { id: 'storage', store: { getFreeCapacity: () => 1000 } }
+
+    const run = (opts: { isFeeding: boolean; energy: number; linkFree?: number }) => {
+        const link = {
+            id: 'link',
+            store: { getUsedCapacity: () => 100, getFreeCapacity: () => opts.linkFree ?? 700 },
+        }
+        const store = { energy: opts.energy }
+        const creep: any = {
+            name: 'hub',
+            room: { name: 'W1N1', energyAvailable: 0 },
+            pos: { isEqualTo: () => true },
+            body: [],
+            store: Object.defineProperties(store, {
+                getUsedCapacity: { value: () => opts.energy },
+                getFreeCapacity: { value: () => 450 - opts.energy },
+            }),
+            memory: { pos: { x: 1, y: 1 }, sourceId: 'link', sinkId: 'storage' },
+            withdraw: stub().returns(OK),
+            transfer: stub().returns(OK),
+        }
+        ;(global as any).Game = {
+            ...(global as any).Game,
+            getObjectById: (id: string) => (({ link, storage } as any)[id]),
+        }
+        manager = stub(LinkManager, 'createFromRoom').returns({
+            isFeedingController: opts.isFeeding,
+        } as any)
+        new StaticLinkHaulerCreep(creep).run()
+        return [creep.withdraw, creep.transfer]
+            .filter((call) => call.called)
+            .map((call) => call.firstCall.args[0].id)
+    }
+
+    afterEach(() => manager.restore())
+
+    it('carries from the storage to the link while feeding', () => {
+        expect(run({ isFeeding: true, energy: 0 })).to.deep.equal(['storage'])
+        manager.restore()
+        expect(run({ isFeeding: true, energy: 450 })).to.deep.equal(['link'])
+    })
+
+    it('puts its energy back in the storage when the link is full', () => {
+        expect(run({ isFeeding: true, energy: 450, linkFree: 0 })).to.deep.equal(['storage'])
+    })
+
+    it('carries from the link to the storage otherwise', () => {
+        expect(run({ isFeeding: false, energy: 0 })).to.deep.equal(['link'])
+        manager.restore()
+        expect(run({ isFeeding: false, energy: 450 })).to.deep.equal(['storage'])
     })
 })

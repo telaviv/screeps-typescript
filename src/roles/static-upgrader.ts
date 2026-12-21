@@ -10,7 +10,10 @@ import { fromBodyPlanSafe } from 'utils/parts'
 import { getTotalWithdrawableResources } from 'tasks/withdraw'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
 import { hasNoEnergy } from 'utils/energy-harvesting'
-import { moveToStationaryPoint } from 'utils/creep'
+import { isAboveStorageTarget } from 'storage-pacing'
+import { getCreeps, moveToStationaryPoint } from 'utils/creep'
+import { PRESPAWN_MARGIN } from 'roles/energy-hauler'
+import times from 'lodash/times'
 import { wrap } from 'utils/profiling'
 
 const ROLE = 'static-upgrader'
@@ -25,9 +28,11 @@ interface StaticUpgraderMemory extends CreepMemory {
     pos: Position
     sourceId: Id<StructureLink | StructureContainer>
     sinkId: Id<StructureController>
+    /** Ticks it took to reach its spot, so its replacement can set out that much earlier */
+    tripTicks?: number
 }
 
-class StaticUpgraderCreep {
+export class StaticUpgraderCreep {
     readonly creep: StaticUpgrader
 
     constructor(creep: StaticUpgrader) {
@@ -47,15 +52,46 @@ class StaticUpgraderCreep {
         if (this.creep.spawning) {
             return
         }
+        this.recordTrip()
         if (!this.isAtPosition()) {
-            this.moveToPosition()
+            if (!this.isWaitingForSpot()) {
+                this.moveToPosition()
+            }
             return
         }
 
-        if (hasNoEnergy(this.creep)) {
-            return this.getEnergy()
+        // Both work in one tick, so it refills before it runs out and never stops upgrading
+        const work = this.creep.getActiveBodyparts(WORK)
+        if (this.creep.store.getUsedCapacity(RESOURCE_ENERGY) < 2 * work) {
+            this.getEnergy()
         }
-        return this.upgradeController()
+        if (!hasNoEnergy(this.creep)) {
+            this.upgradeController()
+        }
+    }
+
+    /**
+     * Notes how long the walk took, once. It ends next to the spot, not on it, so that waiting for
+     * the old upgrader to die does not count.
+     */
+    recordTrip(): void {
+        if (
+            this.creep.memory.tripTicks === undefined &&
+            this.creep.ticksToLive !== undefined &&
+            this.creep.pos.inRangeTo(this.pos, 1)
+        ) {
+            this.creep.memory.tripTicks = CREEP_LIFE_TIME - this.creep.ticksToLive
+        }
+    }
+
+    /** Whether it is next to its spot while the upgrader it replaces still stands there */
+    isWaitingForSpot(): boolean {
+        return (
+            this.creep.pos.inRangeTo(this.pos, 1) &&
+            this.pos
+                .lookFor(LOOK_CREEPS)
+                .some((creep) => creep.my && creep.memory.role === this.creep.memory.role)
+        )
     }
 
     isAtPosition(): boolean {
@@ -69,7 +105,7 @@ class StaticUpgraderCreep {
         }
     }
 
-    getEnergy() {
+    getEnergy(): void {
         const source = Game.getObjectById<StructureLink | StructureContainer>(
             this.creep.memory.sourceId,
         )
@@ -136,15 +172,32 @@ const roleStaticUpgrader = {
         runner.run()
     }, 'runStaticUpgrader'),
 
+    /**
+     * Whether an upgrader dies before a replacement started now could be spawned and walk to the
+     * spot, with PRESPAWN_MARGIN ticks to spare. A spawning one has no ticksToLive and is not dying.
+     */
+    isDying(creep: Creep): boolean {
+        const { tripTicks = 0 } = (creep as StaticUpgrader).memory
+        return (
+            creep.ticksToLive !== undefined &&
+            creep.ticksToLive < creep.body.length * CREEP_SPAWN_TIME + tripTicks + PRESPAWN_MARGIN
+        )
+    },
+
+    /** Whether the room has no upgrader that will outlive the arrival of a replacement */
+    isNeeded(room: Room): boolean {
+        return getCreeps(ROLE, room).every((creep) => this.isDying(creep))
+    },
+
     canCreate(spawn: StructureSpawn, capacity: number): boolean {
-        const parts = calculateParts(capacity)
+        const parts = calculateParts(capacity, spawn.room)
         const memory = this.getMemory(spawn.room)
         const pos = this.getPosition(spawn.room)
         return parts !== null && memory !== null && pos !== null
     },
 
     create(spawn: StructureSpawn, roomName: string, capacity: number): number {
-        const parts = calculateParts(capacity)
+        const parts = calculateParts(capacity, spawn.room)
         const memory = this.getMemory(spawn.room)
         const pos = this.getPosition(spawn.room)
         if (parts === null || parts.length === 0 || memory === null || pos === null) {
@@ -171,6 +224,10 @@ const roleStaticUpgrader = {
             throw new Error('static-upgrader: not a stationary base ' + room.name)
         }
         const pos = points.controllerLink
+        // Plans from before 1.0.29 may have the upgrader on the link's own tile
+        if (pos.x === virtualLink.pos.x && pos.y === virtualLink.pos.y) {
+            return null
+        }
         return {
             role: ROLE,
             home: room.name,
@@ -190,8 +247,28 @@ const roleStaticUpgrader = {
     },
 }
 
-export function calculateParts(capacity: number): BodyPartConstant[] | null {
-    return fromBodyPlanSafe(capacity, [WORK, CARRY, MOVE])
+/** WORK parts in one copy of the body plan */
+const WORK_PER_COPY = 5
+/** Energy a source gives a tick, which that many WORK parts use up */
+const SOURCE_ENERGY_PER_TICK = SOURCE_ENERGY_CAPACITY / ENERGY_REGEN_TIME
+
+/**
+ * Mostly WORK, as it stands next to its link: 2 CARRY hold several ticks of energy, and 1 MOVE for
+ * every 5 WORK gets it there. While the storage is below its target the controller link gets only
+ * what a source sends, so the upgrader is no bigger than one source can feed. At RCL 8 the
+ * controller takes no more than CONTROLLER_MAX_UPGRADE_PER_TICK.
+ */
+export function calculateParts(capacity: number, room: Room): BodyPartConstant[] | null {
+    const maxWork = Math.min(
+        isAboveStorageTarget(room) ? Infinity : SOURCE_ENERGY_PER_TICK,
+        room.controller?.level === 8 ? CONTROLLER_MAX_UPGRADE_PER_TICK : Infinity,
+    )
+    const plan = [...times(WORK_PER_COPY, () => WORK), MOVE]
+    const parts = fromBodyPlanSafe(capacity, plan, {
+        fixed: [CARRY, CARRY],
+        maxCopies: maxWork / WORK_PER_COPY,
+    })
+    return parts?.includes(WORK) ? parts : null
 }
 
 export default roleStaticUpgrader

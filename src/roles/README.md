@@ -135,6 +135,7 @@ Key features:
 
 -   Stationed near storage and receiver links
 -   Withdraws from links and deposits to storage
+-   With the storage above its target, loads the storage link to feed the controller link
 -   Minimal movement, optimized for throughput
 
 ### static-upgrader.ts
@@ -145,7 +146,9 @@ Key features:
 
 -   Positioned near controller with link access
 -   Withdraws energy from links
--   Continuously upgrades controller
+-   Upgrades every tick, refilling before it runs out
+-   Its replacement is spawned early, by the time the walk to the spot took, and waits beside it
+-   Mostly WORK parts; no bigger than one source can feed while the storage is below its target
 
 ## Shared Files
 

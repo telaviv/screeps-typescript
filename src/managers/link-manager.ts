@@ -1,6 +1,11 @@
 import * as Logger from 'utils/logger'
 import { Position } from 'types'
 import { getCalculatedLinks } from 'construction-features'
+import { isAboveStorageTarget } from 'storage-pacing'
+import sortBy from 'lodash/sortBy'
+
+/** The storage tops up the controller link when it holds less than this */
+const CONTROLLER_LINK_REFILL = LINK_CAPACITY / 2
 
 declare global {
     namespace NodeJS {
@@ -49,6 +54,36 @@ export function isLinkedSourceContainer(room: Room, pos: Position): boolean {
             container.y === pos.y &&
             getLinkFromPosition(room, link) !== null,
     )
+}
+
+/** Whether every source of a room has its link built, so no creep needs to carry their energy */
+export function areSourcesLinked(room: Room): boolean {
+    const links = getCalculatedLinks(room)
+    return (
+        links !== null &&
+        links.sourceContainers.every(({ container }) => isLinkedSourceContainer(room, container))
+    )
+}
+
+/**
+ * The order a room's links are built in: the storage's, one source's, the controller's, then the
+ * other source's, which a rebalancer serves until then. The first source is the one that already
+ * has its link, or else the one farther from the storage, as it is the longer way to carry.
+ */
+export function getLinkBuildOrder(room: Room): Position[] {
+    const links = getCalculatedLinks(room)
+    if (!links) {
+        return []
+    }
+    const { storage, controller } = links
+    const [first, ...others] = sortBy(
+        links.sourceContainers.map(({ link }) => link),
+        [
+            (link) => (getLinkFromPosition(room, link) ? 0 : 1),
+            (link) => -Math.max(Math.abs(link.x - storage.x), Math.abs(link.y - storage.y)),
+        ],
+    )
+    return [storage, first, controller, ...others]
 }
 
 /**
@@ -137,6 +172,39 @@ export default class LinkManager {
         return linkManager.sources.length === 2 && linkManager.storageLink !== null
     }
 
+    /**
+     * Whether the storage should send energy to the controller link: the link runs low while the
+     * storage is above its target. Below the target, upgrading gets only what the sources send.
+     */
+    public get isFeedingController(): boolean {
+        return (
+            this.storageLink !== null &&
+            this.controllerLink !== null &&
+            this.controllerLink.store.getUsedCapacity(RESOURCE_ENERGY) < CONTROLLER_LINK_REFILL &&
+            isAboveStorageTarget(this.storageLink.room)
+        )
+    }
+
+    /** Sends what the storage link holds to the controller link, as far as it fits */
+    private feedController(free: number): void {
+        if (!this.storageLink || !this.controllerLink || this.storageLink.cooldown > 0) {
+            return
+        }
+        const amount = Math.min(this.storageLink.store.getUsedCapacity(RESOURCE_ENERGY), free)
+        if (amount === 0) {
+            return
+        }
+        const err = this.storageLink.transferEnergy(this.controllerLink, amount)
+        if (err !== OK) {
+            Logger.error(
+                'link-manager:feed-controller:failed',
+                this.storageLink.room.name,
+                amount,
+                err,
+            )
+        }
+    }
+
     /** Runs link transfer logic, moving energy from sources to sinks */
     public run(): void {
         const sinkTracker = this.sinks.map((link) => ({
@@ -202,6 +270,10 @@ export default class LinkManager {
                     )
                 }
             }
+        }
+        if (this.isFeedingController) {
+            const controller = sinkTracker.find(({ link }) => link === this.controllerLink)
+            this.feedController(controller?.amount ?? 0)
         }
     }
 }
