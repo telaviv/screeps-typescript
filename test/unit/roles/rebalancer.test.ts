@@ -11,6 +11,11 @@ import * as PickupTask from '../../../src/tasks/pickup'
 import * as TransferTask from '../../../src/tasks/transfer'
 import * as Travel from '../../../src/utils/travel'
 import * as VirtualStorage from '../../../src/utils/virtual-storage'
+import * as WithdrawTask from '../../../src/tasks/withdraw'
+import * as TaskRunner from '../../../src/tasks/runner'
+import * as CreepUtils from '../../../src/utils/creep'
+import * as RoomUtils from '../../../src/utils/room'
+import { WithdrawObject } from '../../../src/tasks/withdraw/object'
 import roleRebalancer, { RebalancerCreep } from '../../../src/roles/rebalancer'
 
 describe('RebalancerCreep with a full storage', () => {
@@ -118,5 +123,95 @@ describe('rebalancer body', () => {
         const body = bodyFor(false)
         expect(count(body, CARRY)).to.equal(12)
         expect(count(body, MOVE)).to.equal(12)
+    })
+})
+
+describe('rebalancer topping up before it delivers', () => {
+    const room = { name: 'W1N1' }
+    const storageContainer = { id: 'storage-container', structureType: STRUCTURE_CONTAINER, room }
+    const controllerContainer = {
+        id: 'controller-container',
+        structureType: STRUCTURE_CONTAINER,
+        room,
+    }
+    const container = { id: 'container', structureType: STRUCTURE_CONTAINER, room }
+    let stubs: SinonStub[]
+    let withdraw: SinonStub
+    let available: number
+
+    const makeCreep = (free: number, nearby: unknown[]) => {
+        const creep: any = {
+            name: 'rebalancer:W1N1:1',
+            memory: { role: 'rebalancer', home: 'W1N1', tasks: [] },
+            room: { name: 'W1N1' },
+            store: { getFreeCapacity: () => free, getUsedCapacity: () => 100 },
+            pos: {
+                findInRange: (type: number, range: number, opts: { filter: (o: any) => boolean }) =>
+                    type === FIND_STRUCTURES ? nearby.filter(opts.filter) : [],
+            },
+            say: () => OK,
+        }
+        return creep
+    }
+
+    beforeEach(() => {
+        available = 400
+        withdraw = stub(WithdrawTask, 'addWithdrawTask').callsFake((creep: any, target: any) => {
+            const task = { type: 'withdraw', withdrawId: target.id }
+            creep.memory.tasks.push(task)
+            return task as any
+        })
+        stubs = [
+            withdraw,
+            stub(VirtualStorage, 'getStorageStructures').returns([storageContainer] as any),
+            stub(VirtualStorage, 'getVirtualControllerLink').returns(controllerContainer as any),
+            stub(VirtualStorage, 'isStorageStructure').callsFake(
+                (structure: { id: string }) => structure.id === storageContainer.id,
+            ),
+            stub(WithdrawObject, 'get').returns({ resourcesAvailable: () => available } as any),
+        ]
+    })
+
+    afterEach(() => stubs.forEach((s) => s.restore()))
+
+    it('takes from the container next to it', () => {
+        const creep = makeCreep(400, [container])
+        expect(new RebalancerCreep(creep).topUp()).to.equal(true)
+        expect(withdraw.calledOnce).to.equal(true)
+        expect(withdraw.firstCall.args[1]).to.equal(container)
+    })
+
+    it('never takes from the storage container or the controller container', () => {
+        const creep = makeCreep(400, [storageContainer, controllerContainer])
+        expect(new RebalancerCreep(creep).topUp()).to.equal(false)
+        expect(withdraw.called).to.equal(false)
+    })
+
+    it('leaves energy other creeps have claimed', () => {
+        available = 30
+        const creep = makeCreep(400, [container])
+        expect(new RebalancerCreep(creep).topUp()).to.equal(false)
+        expect(withdraw.called).to.equal(false)
+    })
+
+    it('does not top up with less than 50 room left', () => {
+        const creep = makeCreep(40, [container])
+        expect(new RebalancerCreep(creep).topUp()).to.equal(false)
+        expect(withdraw.called).to.equal(false)
+    })
+
+    it('tops up instead of going to deliver', () => {
+        const creep = makeCreep(400, [container])
+        creep.spawning = false
+        const rebalance = stub(RebalancerCreep.prototype, 'rebalance')
+        stubs.push(
+            rebalance,
+            stub(CreepUtils, 'moveOffExitTile').returns(false),
+            stub(RoomUtils, 'getLinks').returns([]),
+            stub(TaskRunner, 'run').returns(false),
+        )
+        new RebalancerCreep(creep).run()
+        expect(rebalance.called).to.equal(false)
+        expect(creep.memory.tasks[0].withdrawId).to.equal('container')
     })
 })
