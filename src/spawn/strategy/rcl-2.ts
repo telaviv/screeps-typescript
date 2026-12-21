@@ -177,14 +177,21 @@ const swarmStrategy = wrap((spawn: StructureSpawn): void => {
     if (roomQuery.getCreepCount('energy-hauler') > 0) {
         for (const hauler of haulers as EnergyHauler[]) {
             if (
-                roleEnergyHauler.shouldCancelAutoRenew(hauler, capacity, roomQuery.allRoadsBuilt())
+                roleEnergyHauler.shouldCancelAutoRenew(
+                    hauler,
+                    capacity,
+                    roomQuery.allRoadsBuilt(),
+                ) ||
+                // Its replacement is on the way: renewing it would keep three haulers
+                roleEnergyHauler.isDying(hauler)
             ) {
                 roleEnergyHauler.cancelAutoRenew(hauler)
             }
         }
     }
+    const lastingHaulers = countLastingEnergyHaulers(haulers)
 
-    if (roomQuery.getCreepCount('energy-hauler') < 1) {
+    if (lastingHaulers < 1) {
         roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
         return
     }
@@ -221,7 +228,7 @@ const swarmStrategy = wrap((spawn: StructureSpawn): void => {
     }
 
     if (
-        roomQuery.getCreepCount('energy-hauler') < 2 &&
+        lastingHaulers < 2 &&
         (!isEnergyRestricted(room) || roomQuery.getCreepCount('rebalancer') === 0)
     ) {
         roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
@@ -303,6 +310,15 @@ export function needsGeneralWorker(roomQuery: RoomQuery): boolean {
 }
 
 /**
+ * Energy haulers that will outlive the spawning of a replacement. The spawn needs two haulers
+ * filling it all the time, so one about to die counts as gone and its replacement is spawned
+ * before it dies, instead of after.
+ */
+export function countLastingEnergyHaulers(haulers: Creep[]): number {
+    return haulers.filter((hauler) => !roleEnergyHauler.isDying(hauler)).length
+}
+
+/**
  * Whether a room has work that calls for a general worker: something to build, or a rampart below
  * the fragile limit. Towers do the other repairs, so a room with one and no such work spares the
  * spawn time. Latent workers still come when the room has energy to spare.
@@ -374,17 +390,24 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
     if (roomQuery.getCreepCount('energy-hauler') > 0) {
         for (const hauler of haulers as EnergyHauler[]) {
             if (
-                roleEnergyHauler.shouldCancelAutoRenew(hauler, capacity, roomQuery.allRoadsBuilt())
+                roleEnergyHauler.shouldCancelAutoRenew(
+                    hauler,
+                    capacity,
+                    roomQuery.allRoadsBuilt(),
+                ) ||
+                // Its replacement is on the way: renewing it would keep three haulers
+                roleEnergyHauler.isDying(hauler)
             ) {
                 roleEnergyHauler.cancelAutoRenew(hauler)
             }
         }
     }
+    const lastingHaulers = countLastingEnergyHaulers(haulers)
 
     if (needsGeneralWorker(roomQuery) && hasGeneralWork(room)) {
         RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, { capacity, noSuicide: true })
         return
-    } else if (roomQuery.getCreepCount('energy-hauler') < 1) {
+    } else if (lastingHaulers < 1) {
         roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
         return
     } else if (
@@ -397,7 +420,7 @@ const linkStrategy = wrap((spawn: StructureSpawn): void => {
     }
 
     if (
-        roomQuery.getCreepCount('energy-hauler') < 2 &&
+        lastingHaulers < 2 &&
         (!isEnergyRestricted(room) || roomQuery.getCreepCount('rebalancer') === 0)
     ) {
         roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())

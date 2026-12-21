@@ -26,6 +26,12 @@ const MIN_LOAD = 50
 /** Ticks a hauler needs to live to bring minerals back safely */
 const MIN_TICKS_FOR_MINERALS = 200
 
+/**
+ * Ticks, on top of its spawn time, before an energy hauler dies that its replacement is spawned:
+ * time for the spawn to finish what it is spawning, so the replacement arrives as it dies
+ */
+export const PRESPAWN_MARGIN = 50
+
 export interface EnergyHauler extends ResourceCreep {
     memory: EnergyHaulerMemory
 }
@@ -371,6 +377,17 @@ const roleEnergyHauler = {
 
     cancelAutoRenew(creep: EnergyHauler): void {
         creep.memory.autoRenew = false
+    },
+
+    /**
+     * Whether a hauler dies before a replacement started now could be spawned, with
+     * PRESPAWN_MARGIN ticks to spare. A spawning hauler has no ticksToLive and is not dying.
+     */
+    isDying(creep: Creep): boolean {
+        return (
+            creep.ticksToLive !== undefined &&
+            creep.ticksToLive < creep.body.length * CREEP_SPAWN_TIME + PRESPAWN_MARGIN
+        )
     },
 
     create(spawn: StructureSpawn, capacity?: number, roadsBuilt = false): number {
