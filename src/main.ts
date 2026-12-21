@@ -244,11 +244,6 @@ function runMyRoomUnmeasured(room: Room): void {
         ensureSlidingWindow(room)
     }
     const buildManager = getBuildManager(room)
-    // [claude] temporary diagnostic: why RCL 4 rooms without storage never place one
-    const diagnose = room.controller?.level === 4 && !room.storage
-    if (diagnose) {
-        console.log('[claude] build-diag', room.name, 'runs, buildManager', !!buildManager)
-    }
     if (!buildManager) {
         return
     }
@@ -256,11 +251,7 @@ function runMyRoomUnmeasured(room: Room): void {
 
     // Update base defense state
     profiledUpdateBaseDefense(room)
-    const shouldEnsure = shouldRunEnsureConstructionSites(room)
-    if (diagnose && shouldEnsure) {
-        console.log('[claude] build-diag', room.name, 'ensureConstructionSites due')
-    }
-    if (shouldEnsure) {
+    if (shouldRunEnsureConstructionSites(room)) {
         buildManager.ensureConstructionSites()
         clearDirtyBuild(room.name)
     }
