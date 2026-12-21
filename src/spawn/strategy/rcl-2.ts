@@ -827,8 +827,6 @@ export function createRescueCreeps(spawn: StructureSpawn): void {
         return
     }
     const sourcesManager = new SourcesManager(room)
-    const sourceCount = Object.keys(stationaryPoints.sources).length
-    const harvesters = getCreeps('harvester', room)
     const workers = getLogisticsCreeps({ room }).filter(
         (creep) => creep.getActiveBodyparts(WORK) > 0,
     )
@@ -842,7 +840,9 @@ export function createRescueCreeps(spawn: StructureSpawn): void {
         }
     } else if (workers.length < RESCUE_WORKER_COUNT) {
         RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, { rescue: true })
-    } else if (harvesters.length < sourceCount) {
+    } else if (!sourcesManager.hasAllContainerHarvesters()) {
+        // Asked by source, as createHarvester does: a harvester sent by another base before the
+        // room was ours has that base as its home, but it still holds its source
         sourcesManager.createHarvester(spawn, { rescue: true })
     }
 }
