@@ -882,12 +882,18 @@ export function calculateParts(capacity: number, onRoads = false): BodyPartConst
  * Whether a logistics creep will work on roads, so it can have the lighter road body: it works in
  * the room that spawns it, and all that room's roads are built. Upgraders stay on the roads to the
  * controller. Other workers also need nothing left to build, as building takes them off the roads.
+ * Ramparts don't count: they are built from range 3, from the roads, and new ones come all the time.
  */
 export function isRoadWork(room: Room, preference: LogisticsPreference, home: string): boolean {
     if (home !== room.name || !new RoomQuery(room).allRoadsBuilt()) {
         return false
     }
-    return preference === TASK_UPGRADING || room.find(FIND_MY_CONSTRUCTION_SITES).length === 0
+    return (
+        preference === TASK_UPGRADING ||
+        room
+            .find(FIND_MY_CONSTRUCTION_SITES)
+            .every((site) => site.structureType === STRUCTURE_RAMPART)
+    )
 }
 
 export default RoleLogistics

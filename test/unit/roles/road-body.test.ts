@@ -38,7 +38,14 @@ describe('road bodies', () => {
 
     it('uses the road body for a worker only with nothing to build', () => {
         expect(isRoadWork(room(), 'worker', 'W1N1')).to.equal(true)
-        sites = [{}]
+        sites = [{ structureType: STRUCTURE_EXTENSION }]
+        expect(isRoadWork(room(), 'worker', 'W1N1')).to.equal(false)
+    })
+
+    it('uses the road body for a worker when only ramparts are left to build', () => {
+        sites = [{ structureType: STRUCTURE_RAMPART }]
+        expect(isRoadWork(room(), 'worker', 'W1N1')).to.equal(true)
+        sites.push({ structureType: STRUCTURE_ROAD })
         expect(isRoadWork(room(), 'worker', 'W1N1')).to.equal(false)
     })
 
