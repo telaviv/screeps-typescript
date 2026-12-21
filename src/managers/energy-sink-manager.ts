@@ -3,7 +3,6 @@
 import includes from 'lodash/includes'
 
 import { isMarkedForTeardown } from 'construction-features'
-import { LogisticsCreep } from 'roles/logistics-constants'
 import { getTowers } from 'utils/room'
 import { mprofile } from 'utils/profiling'
 
@@ -35,7 +34,7 @@ export default class EnergySinkManager {
      */
     @mprofile('EnergySinkManager:findRepairTarget')
     static findRepairTarget(
-        creep: LogisticsCreep,
+        creep: Creep,
         repairThreshold = MIN_REPAIR_THRESHOLD,
     ): Structure | null {
         const targets = creep.room.find(FIND_STRUCTURES, {

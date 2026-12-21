@@ -17,11 +17,9 @@ import { profile, wrap } from 'utils/profiling'
 import autoIncrement from 'utils/autoincrement'
 import { fromBodyPlan } from 'utils/parts'
 import { recycle } from 'utils/creep'
+import EnergySinkManager from 'managers/energy-sink-manager'
 
 const ROLE = 'mason'
-/** Wall type union for walls and ramparts */
-type Wall = StructureWall | StructureRampart
-type WallId = Id<Wall>
 
 /** Modulo divisor for throttling repair actions based on WORK parts */
 const WORK_MODULO = 3
@@ -37,12 +35,14 @@ export interface Mason extends ResourceCreep {
 interface MasonMemory extends ResourceCreepMemory {
     role: 'mason'
     home: string
-    repairTarget: WallId | null
+    /** The wall or other structure being repaired, kept until it is full or energy runs out */
+    repairTarget: Id<Structure> | null
 }
 
 /**
  * Dedicated wall and rampart repair creep.
- * Focuses on building and repairing defensive structures.
+ * Focuses on building and repairing defensive structures, and repairs the room's other
+ * structures (see EnergySinkManager) once no wall is fragile.
  */
 export class MasonCreep {
     readonly creep: Mason
@@ -63,11 +63,11 @@ export class MasonCreep {
         return this.creep.memory
     }
 
-    get repairTarget(): WallId | null {
+    get repairTarget(): Id<Structure> | null {
         return this.memory.repairTarget
     }
 
-    set repairTarget(target: WallId | null) {
+    set repairTarget(target: Id<Structure> | null) {
         this.memory.repairTarget = target
     }
 
@@ -108,7 +108,11 @@ export class MasonCreep {
             this.transferEnergy()
         } else if (this.hasSpawnSite()) {
             this.build(true)
-        } else if (hasFragileWall(this.room) || this.repairTarget) {
+        } else if (
+            hasFragileWall(this.room) ||
+            this.repairTarget ||
+            EnergySinkManager.canRepairNonWalls(this.room)
+        ) {
             this.repair()
         } else if (hasWallSite(this.room)) {
             this.repairTarget = null
@@ -128,24 +132,28 @@ export class MasonCreep {
         return getSpawnSites(this.creep.room).length > 0
     }
 
-    /** Repairs the current target wall or finds the weakest wall */
+    /** Repairs the current target until it is full, then picks the next one */
     private repair() {
         this.creep.say('🧱🧱')
 
-        let structure = null
+        let structure: Structure | null = null
         if (this.repairTarget) {
-            structure = Game.getObjectById<Wall>(this.repairTarget)
+            structure = Game.getObjectById(this.repairTarget)
             if (structure === null) {
                 Logger.warning('mason:repair:target:failure', this.creep.name, this.repairTarget)
             }
         }
 
+        if (structure !== null && structure.hits >= structure.hitsMax) {
+            structure = null
+        }
         if (structure === null) {
-            structure = getWeakestWall(this.creep.room)
+            this.repairTarget = null
+            structure = this.findRepairTarget()
         }
 
-        if (structure === null || structure.hits === structure.hitsMax) {
-            Logger.warning('mason:repair:cant-repair', this.creep.name, this.repairTarget)
+        if (structure === null) {
+            Logger.warning('mason:repair:cant-repair', this.creep.name)
             return
         }
 
@@ -166,6 +174,14 @@ export class MasonCreep {
         } else if (err !== OK && err !== ERR_TIRED) {
             Logger.warning('logistics:repair-wall:failure', this.creep.name, err)
         }
+    }
+
+    /** Fragile walls first, then other damaged structures, then the weakest wall */
+    private findRepairTarget(): Structure | null {
+        if (hasFragileWall(this.room)) {
+            return getWeakestWall(this.room)
+        }
+        return EnergySinkManager.findRepairTarget(this.creep) ?? getWeakestWall(this.room)
     }
 
     /** Checks if the mason may repair now: every tick, or only some ticks when energy is low */

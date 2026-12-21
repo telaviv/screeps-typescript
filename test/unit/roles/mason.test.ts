@@ -54,3 +54,78 @@ describe('mason repairs', () => {
         expect(countRepairs(null)).to.equal(2)
     })
 })
+
+describe('mason repair targets', () => {
+    /** Runs a mason once in an RCL 6 room, where a rampart below 100k hits is fragile */
+    const repairedBy = (
+        structures: { id: string; structureType: string; hits: number; hitsMax: number }[],
+        repairTarget: string | null = null,
+    ) => {
+        const repair: SinonStub = stub().returns(OK)
+        ;(global as any).Memory = { rooms: { [ROOM]: {} } }
+        const room: any = {
+            name: ROOM,
+            memory: (global as any).Memory.rooms[ROOM],
+            controller: { my: true, level: 6 },
+            storage: { store: { getUsedCapacity: () => 350000 } },
+        }
+        const objects = structures.map((s) => ({ ...s, pos: { x: 25, y: 25 }, room }))
+        room.find = (type: number, opts?: { filter: any }) => {
+            const all: any[] =
+                type === FIND_STRUCTURES || type === FIND_MY_STRUCTURES ? objects : []
+            const filter = opts?.filter
+            if (!filter) return all
+            if (typeof filter === 'function') return all.filter(filter)
+            return all.filter((o) => Object.keys(filter).every((k) => o[k] === filter[k]))
+        }
+        const creep = {
+            name: 'mason',
+            room,
+            pos: { inRangeTo: () => true, findClosestByRange: (targets: unknown[]) => targets[0] },
+            memory: { role: 'mason', home: ROOM, tasks: [], repairTarget },
+            store: { getUsedCapacity: () => 450 },
+            getActiveBodyparts: () => 9,
+            say: stub(),
+            repair,
+        }
+        ;(global as any).Game = {
+            time: 1,
+            cpu: { getUsed: () => 0 },
+            rooms: { [ROOM]: room },
+            getObjectById: (id: string) => objects.find((o) => o.id === id) ?? null,
+        }
+        new MasonCreep(creep as any).run()
+        return { repaired: repair.firstCall?.args[0]?.id, target: creep.memory.repairTarget }
+    }
+
+    const rampart = (hits: number) => ({
+        id: `rampart${hits}`,
+        structureType: STRUCTURE_RAMPART,
+        hits,
+        hitsMax: 10000000,
+    })
+    const container = (hits: number) => ({
+        id: 'container',
+        structureType: STRUCTURE_CONTAINER,
+        hits,
+        hitsMax: 250000,
+    })
+
+    it('repairs a damaged container when no wall is fragile', () => {
+        const result = repairedBy([rampart(140000), container(125000)])
+        expect(result).to.deep.equal({ repaired: 'container', target: 'container' })
+    })
+
+    it('repairs a fragile wall before a damaged container', () => {
+        expect(repairedBy([rampart(90000), container(125000)]).repaired).to.equal('rampart90000')
+    })
+
+    it('tops up the weakest wall when nothing else needs repair', () => {
+        expect(repairedBy([rampart(150000), rampart(140000)]).repaired).to.equal('rampart140000')
+    })
+
+    it('moves on once its target is fully repaired', () => {
+        const result = repairedBy([rampart(140000), container(250000)], 'container')
+        expect(result).to.deep.equal({ repaired: 'rampart140000', target: 'rampart140000' })
+    })
+})
