@@ -14,6 +14,8 @@ export const TASK_DISMANTLING = 'dismantling'
 export const NO_TASK = 'no-task'
 export const PREFERENCE_WORKER = 'worker'
 export const PREFERENCE_BASE_REPAIRER = 'base-repairer'
+/** Below this, upgrading the controller comes before other work */
+export const MAX_TICKS_TO_DOWNGRADE = 5000
 
 export type DeliveryTask =
     | typeof TASK_HAULING

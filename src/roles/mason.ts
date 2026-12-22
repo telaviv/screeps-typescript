@@ -15,6 +15,7 @@ import { getEnergy, hasNoEnergy } from 'utils/energy-harvesting'
 import { moveToRoom, moveToParkingSpot } from 'utils/travel'
 import { profile, wrap } from 'utils/profiling'
 import autoIncrement from 'utils/autoincrement'
+import { getWorkInterval } from 'storage-pacing'
 import { fromBodyPlan } from 'utils/parts'
 import RoomQuery from 'spawn/room-query'
 import { recycle } from 'utils/creep'
@@ -185,14 +186,17 @@ export class MasonCreep {
         return EnergySinkManager.findRepairTarget(this.creep) ?? getWeakestWall(this.room)
     }
 
-    /** Checks if the mason may repair now: every tick, or only some ticks when energy is low */
+    /**
+     * Checks if the mason may repair now: every tick, or only some ticks when energy is low, and
+     * fewer still below half the storage floor
+     */
     private isRepairTick(): boolean {
         const stored = this.room.storage?.store.getUsedCapacity(RESOURCE_ENERGY) ?? 0
         if (stored >= LOW_STORAGE_ENERGY) {
             return true
         }
         const interval = Math.floor(this.creep.getActiveBodyparts(WORK) / WORK_MODULO) + 1
-        return Game.time % interval === 0
+        return Game.time % (interval * getWorkInterval(this.room)) === 0
     }
 
     /**

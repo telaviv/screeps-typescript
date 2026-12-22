@@ -222,11 +222,19 @@ describe('upgraders in rooms with links', () => {
                         expect(spawnCreep.called).to.equal(false)
                     })
 
-                    it('falls back to a mobile upgrader below the storage floor', () => {
+                    it('spawns none of them below the storage floor', () => {
                         stored = 9000
-                        expect(firstSpawned()).to.equal(TASK_UPGRADING)
+                        ;(global as any).Memory = { rooms: {}, creeps: {} }
+                        Object.assign(Game, { constructionSites: {} })
+                        expect(firstSpawned()).to.equal(undefined)
                         expect(createHauler.called).to.equal(false)
                         expect(createUpgrader.called).to.equal(false)
+                    })
+
+                    it('spawns a mobile upgrader there when a downgrade is near', () => {
+                        stored = 9000
+                        Object.assign(room, { controller: { level: 4, ticksToDowngrade: 4999 } })
+                        expect(firstSpawned()).to.equal(TASK_UPGRADING)
                     })
                 })
             }

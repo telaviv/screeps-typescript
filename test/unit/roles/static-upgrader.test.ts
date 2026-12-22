@@ -34,12 +34,16 @@ describe('static upgrader body', () => {
 })
 
 describe('StaticUpgraderCreep', () => {
-    const run = (energy: number, linkEnergy = 500) => {
+    const run = (energy: number, linkEnergy = 500, stored?: number) => {
         const link = { store: { getUsedCapacity: () => linkEnergy } }
         const creep: any = {
             name: 'upgrader',
             spawning: false,
-            room: { name: 'W1N1' },
+            room: {
+                name: 'W1N1',
+                controller: { level: 6 },
+                storage: stored && { store: { getUsedCapacity: () => stored } },
+            },
             pos: { isEqualTo: () => true, inRangeTo: () => true },
             memory: { pos: { x: 1, y: 1 }, sourceId: 'link', sinkId: 'controller' },
             store: { getUsedCapacity: () => energy },
@@ -49,6 +53,7 @@ describe('StaticUpgraderCreep', () => {
         }
         ;(global as any).Game = {
             ...(global as any).Game,
+            time: 1001,
             getObjectById: (id: string) => (id === 'link' ? link : { id }),
         }
         ;(global as any).RoomPosition = class {
@@ -64,6 +69,11 @@ describe('StaticUpgraderCreep', () => {
 
     it('only upgrades while it holds enough', () => {
         expect(run(60)).to.deep.equal({ withdrew: false, upgraded: true })
+    })
+
+    it('skips ticks while the storage is below half its floor, but still refills', () => {
+        expect(run(20, 500, 24999)).to.deep.equal({ withdrew: true, upgraded: false })
+        expect(run(20, 500, 25000)).to.deep.equal({ withdrew: true, upgraded: true })
     })
 
     it('uses up what it holds while the link is empty', () => {

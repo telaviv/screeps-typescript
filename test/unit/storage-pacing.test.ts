@@ -2,7 +2,10 @@ import { expect } from 'chai'
 import {
     STORAGE_SAMPLE_INTERVAL,
     canSpendSurplus,
+    getWorkInterval,
     isAboveStorageTarget,
+    isBelowStorageFloor,
+    isWorkTick,
     recordStorage,
     storageTrend,
 } from '../../src/storage-pacing'
@@ -45,6 +48,29 @@ describe('storage pacing', () => {
         expect(storageTrend(room)).to.equal(null)
         run(600, -10)
         expect(storageTrend(room)).to.equal(-10)
+    })
+
+    it('is below the floor only with a storage', () => {
+        stored = 49999
+        expect(isBelowStorageFloor(room)).to.equal(true)
+        stored = 50000
+        expect(isBelowStorageFloor(room)).to.equal(false)
+        room.storage = undefined
+        expect(isBelowStorageFloor(room)).to.equal(false)
+    })
+
+    it('slows repairs and upgrading below half the floor', () => {
+        const intervalAt = (amount: number) => {
+            stored = amount
+            return getWorkInterval(room)
+        }
+        expect([49999, 25000, 24999, 0].map(intervalAt)).to.deep.equal([1, 1, 4, 4])
+        Game.time = 1000
+        expect(isWorkTick(room)).to.equal(true)
+        Game.time = 1002
+        expect(isWorkTick(room)).to.equal(false)
+        room.storage = undefined
+        expect(isWorkTick(room)).to.equal(true)
     })
 
     it('never spends below the floor', () => {

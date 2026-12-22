@@ -1,5 +1,6 @@
 import { expect } from 'chai'
-import { isMasonUrgent } from '../../../src/spawn/strategy/rcl-2'
+import RoomQuery from '../../../src/spawn/room-query'
+import { isMasonUrgent, needsMason } from '../../../src/spawn/strategy/rcl-2'
 
 describe('isMasonUrgent()', () => {
     /** An RCL 6 room, where a rampart below 100k hits is fragile */
@@ -38,5 +39,19 @@ describe('isMasonUrgent()', () => {
 
     it('is not urgent for a construction site that is not a wall', () => {
         expect(isMasonUrgent(roomWith([140000], [STRUCTURE_ROAD]))).to.equal(false)
+    })
+
+    it('is not needed below the storage floor, however weak the ramparts are', () => {
+        const isNeeded = (stored: number | null, masons = 0) => {
+            const room: any = roomWith([1000])
+            if (stored !== null) {
+                room.storage = { store: { getUsedCapacity: () => stored } }
+            }
+            return needsMason(room, { getCreepCount: () => masons } as unknown as RoomQuery)
+        }
+        expect(isNeeded(49999)).to.equal(false)
+        expect(isNeeded(50000)).to.equal(true)
+        expect(isNeeded(null)).to.equal(true)
+        expect(isNeeded(50000, 1)).to.equal(false)
     })
 })

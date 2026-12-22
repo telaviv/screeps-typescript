@@ -1,4 +1,4 @@
-import { canSpendSurplus, isAboveStorageFloor } from 'storage-pacing'
+import { canSpendSurplus, isAboveStorageFloor, storageFloor } from 'storage-pacing'
 import { getVirtualControllerLink, getVirtualStorage } from 'utils/virtual-storage'
 
 /** First controller level that can afford a static upgrader */
@@ -22,12 +22,17 @@ export function getFeedingStorage(room: Room): StructureStorage | StructureConta
 
 /**
  * Whether the room gains by having a container for its controller. That takes a storage with energy
- * for optional spending. Without a storage it takes a full container in its place: more energy than
- * that is left on the ground, where it decays.
+ * for optional spending, and enough of it to stay above the floor after paying for the container.
+ * Without a storage it takes a full container in its place: more energy than that is left on the
+ * ground, where it decays.
  */
 export function canAffordControllerContainer(room: Room): boolean {
     if (room.storage) {
-        return canSpendSurplus(room)
+        const stored = room.storage.store.getUsedCapacity(RESOURCE_ENERGY)
+        return (
+            stored >= storageFloor(room) + CONSTRUCTION_COST[STRUCTURE_CONTAINER] &&
+            canSpendSurplus(room)
+        )
     }
     return (
         (room.controller?.level ?? 0) >= MIN_CONTROLLER_CONTAINER_RCL &&

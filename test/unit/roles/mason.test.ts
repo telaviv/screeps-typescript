@@ -6,7 +6,7 @@ import { MasonCreep } from '../../../src/roles/mason'
 const ROOM = 'W57S37'
 
 describe('mason repairs', () => {
-    /** Runs a mason with 9 WORK parts for 8 ticks and returns how often it repaired */
+    /** Runs a mason with 9 WORK parts for 16 ticks and returns how often it repaired */
     const countRepairs = (storedEnergy: number | null): number => {
         const repair: SinonStub = stub().returns(OK)
         const rampart = { id: 'rampart', structureType: STRUCTURE_RAMPART, hits: 1, hitsMax: 300 }
@@ -30,7 +30,7 @@ describe('mason repairs', () => {
             say: stub(),
             repair,
         }
-        for (let time = 1; time <= 8; time++) {
+        for (let time = 1; time <= 16; time++) {
             ;(global as any).Game = {
                 time,
                 cpu: { getUsed: () => 0 },
@@ -43,15 +43,20 @@ describe('mason repairs', () => {
     }
 
     it('repairs every tick while there is plenty of energy in storage', () => {
-        expect(countRepairs(350000)).to.equal(8)
+        expect(countRepairs(350000)).to.equal(16)
     })
 
     it('repairs only some ticks while storage is low', () => {
-        expect(countRepairs(49999)).to.equal(2)
+        expect(countRepairs(50000)).to.equal(16)
+    })
+
+    it('slows down further below half the storage floor', () => {
+        expect(countRepairs(25000)).to.equal(4)
+        expect(countRepairs(24999)).to.equal(1)
     })
 
     it('repairs only some ticks without storage', () => {
-        expect(countRepairs(null)).to.equal(2)
+        expect(countRepairs(null)).to.equal(4)
     })
 })
 

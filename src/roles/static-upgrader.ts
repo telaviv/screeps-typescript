@@ -7,11 +7,10 @@ import {
 import { Position } from 'types'
 import autoIncrement from 'utils/autoincrement'
 import { fromBodyPlanSafe } from 'utils/parts'
-import { getTotalWithdrawableResources } from 'tasks/withdraw'
 import { findBoostLab } from 'managers/lab-manager'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
 import { hasNoEnergy } from 'utils/energy-harvesting'
-import { isAboveStorageTarget } from 'storage-pacing'
+import { isAboveStorageTarget, isWorkTick } from 'storage-pacing'
 import { getCreeps, moveToStationaryPoint } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
 import { PRESPAWN_MARGIN } from 'roles/energy-hauler'
@@ -19,7 +18,6 @@ import times from 'lodash/times'
 import { wrap } from 'utils/profiling'
 
 const ROLE = 'static-upgrader'
-const FULL_ENERGY_THRESHOLD = 20000
 
 export interface StaticUpgrader extends Creep {
     memory: StaticUpgraderMemory
@@ -67,7 +65,7 @@ export class StaticUpgraderCreep {
         if (this.creep.store.getUsedCapacity(RESOURCE_ENERGY) < 2 * work) {
             this.getEnergy()
         }
-        if (!hasNoEnergy(this.creep)) {
+        if (!hasNoEnergy(this.creep) && isWorkTick(this.creep.room)) {
             this.upgradeController()
         }
     }
@@ -159,29 +157,6 @@ export class StaticUpgraderCreep {
         if (err !== OK) {
             Logger.warning('static-upgrader:transfer-energy:failed', this.creep.name, err)
         }
-    }
-
-    shouldUpgradeThisTick(): boolean {
-        // so that all resources aren't spent on upgrading we throttle the upgrade rate
-        const mod = this.getUpgradeMod(this.creep.room)
-        return Game.time % mod === 0
-    }
-
-    getUpgradeMod(room: Room): number {
-        const withdrawEnergy = getTotalWithdrawableResources(room)
-        if (withdrawEnergy > FULL_ENERGY_THRESHOLD) {
-            return 1
-        }
-
-        const total = room.energyCapacityAvailable - SPAWN_ENERGY_CAPACITY
-        const available = room.energyAvailable
-        if (available < total / 2) {
-            return 4
-        }
-        if (available < total) {
-            return 2
-        }
-        return 1
     }
 }
 

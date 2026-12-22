@@ -64,6 +64,7 @@ describe('logistics', () => {
                 },
                 upgradeController: stub().returns(OK),
                 say: stub(),
+                pos: { inRangeTo: () => true },
             } as unknown as LogisticsCreep & { upgradeController: SinonStub }
 
             buildManager = {
@@ -71,6 +72,7 @@ describe('logistics', () => {
             }
 
             global.Game = {
+                time: 1001,
                 rooms: { test: room },
                 cpu: {
                     getUsed: () => 0,
@@ -145,6 +147,21 @@ describe('logistics', () => {
 
                 // Verify
                 expect(buildManager.hasNonWallConstructionSites.called).to.be.true
+                expect(creep.upgradeController.called).to.be.true
+            })
+
+            it('should skip ticks while the storage is low, unless a downgrade is near', () => {
+                buildManager.hasNonWallConstructionSites.returns(false)
+                room.controller.my = true
+                room.controller.level = 4
+                room.controller.ticksToDowngrade = 40000
+                room.storage = { store: { getUsedCapacity: () => 4999 } }
+
+                new RoleLogistics(creep).upgrade()
+                expect(creep.upgradeController.called).to.be.false
+
+                room.controller.ticksToDowngrade = 1000
+                new RoleLogistics(creep).upgrade()
                 expect(creep.upgradeController.called).to.be.true
             })
 

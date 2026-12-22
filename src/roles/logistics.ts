@@ -22,6 +22,7 @@ import {
     TASK_TRAVELING,
     TASK_UPGRADING,
     TASK_WALL_REPAIRS,
+    MAX_TICKS_TO_DOWNGRADE,
 } from './logistics-constants'
 import { fromBodyPlan, fromBodyPlanSafe } from 'utils/parts'
 import {
@@ -48,6 +49,7 @@ import { getBuildManager } from 'managers/build-manager'
 import { pruneStaleMoveFromPositions } from 'construction-movement'
 import { getConstructionFeaturesV3, getMinePaths } from 'construction-features'
 import { isMiningTask } from 'tasks/mining/utils'
+import { isWorkTick } from 'storage-pacing'
 import { spawnCreep } from 'utils/spawn'
 import { moveOffExitTile, wander } from 'utils/creep'
 import { followMinePath } from 'utils/mine-travel'
@@ -60,7 +62,6 @@ const RESPAWN_IDLE_LIMIT = 0
 /** Ticks idle before showing sleep emoji */
 const SLEEP_SAY_TIME = 10
 /** Controller downgrade threshold that triggers upgrading priority */
-const MAX_TICKS_TO_DOWNGRADE = 5000
 
 /** Emoji display for each task type */
 const TASK_EMOJIS = {
@@ -430,6 +431,14 @@ class RoleLogistics {
         })
     }
 
+    /**
+     * Whether the creep is in reach of what it repairs or upgrades, but skips this tick because the
+     * room's storage is low
+     */
+    private isPausing(room: Room, pos: RoomPosition): boolean {
+        return !isWorkTick(room) && this.creep.pos.inRangeTo(pos, 3)
+    }
+
     /** Repairs fragile walls and ramparts */
     @profile
     repairWalls(): void {
@@ -471,6 +480,9 @@ class RoleLogistics {
             this.creep.memory.currentTarget = structure.id
         }
 
+        if (this.isPausing(this.creep.room, structure.pos)) {
+            return
+        }
         const err = this.creep.repair(structure)
         if (err === ERR_NOT_IN_RANGE) {
             moveToParkingSpot(
@@ -684,6 +696,12 @@ class RoleLogistics {
             return
         }
 
+        if (
+            home.controller.ticksToDowngrade >= MAX_TICKS_TO_DOWNGRADE &&
+            this.isPausing(home, home.controller.pos)
+        ) {
+            return
+        }
         const result = this.creep.upgradeController(home.controller)
         if (result === ERR_NOT_IN_RANGE) {
             moveToParkingSpot(

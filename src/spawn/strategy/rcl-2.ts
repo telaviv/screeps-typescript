@@ -1,8 +1,9 @@
 import sortBy from 'lodash/sortBy'
 
-import { canSpendSurplus, isAboveStorageTarget } from 'storage-pacing'
+import { canSpendSurplus, isAboveStorageTarget, isBelowStorageFloor } from 'storage-pacing'
 import * as Logger from 'utils/logger'
 import {
+    MAX_TICKS_TO_DOWNGRADE,
     PREFERENCE_BASE_REPAIRER,
     PREFERENCE_WORKER,
     TASK_BUILDING,
@@ -208,7 +209,7 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
     }
 
     const hasStaticUpgrading = canUseStaticUpgrader(spawn, capacity)
-    if (needsMobileUpgrader(roomQuery, hasStaticUpgrading)) {
+    if (needsMobileUpgrader(roomQuery, hasStaticUpgrading) && canSpawnUpgrader(room)) {
         RoleLogistics.createCreep(spawn, TASK_UPGRADING, { capacity })
         return
     }
@@ -268,7 +269,7 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    if (roomQuery.getCreepCount('mason') < MASON_COUNT && MasonCreep.shouldCreate(room)) {
+    if (needsMason(room, roomQuery)) {
         roleMason.create(spawn, capacity)
         return
     }
@@ -323,6 +324,27 @@ export function hasGeneralWork(room: Room): boolean {
         room.find(FIND_MY_CONSTRUCTION_SITES).length > 0 ||
         hasOwnFragileWall(room)
     )
+}
+
+/**
+ * Whether the room needs a mason and can afford one. Below the storage floor it does without: its
+ * general worker takes care of the ramparts below the fragile limit.
+ */
+export function needsMason(room: Room, roomQuery: RoomQuery): boolean {
+    return (
+        roomQuery.getCreepCount('mason') < MASON_COUNT &&
+        !isBelowStorageFloor(room) &&
+        MasonCreep.shouldCreate(room)
+    )
+}
+
+/**
+ * Whether the room can afford an upgrader that fetches its own energy. Below the storage floor it
+ * does without, unless the controller is about to downgrade.
+ */
+export function canSpawnUpgrader(room: Room): boolean {
+    const ticksToDowngrade = room.controller?.ticksToDowngrade ?? Infinity
+    return !isBelowStorageFloor(room) || ticksToDowngrade < MAX_TICKS_TO_DOWNGRADE
 }
 
 /**
@@ -490,7 +512,7 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    if (needsMobileUpgrader(roomQuery, canCreateUpgrader)) {
+    if (needsMobileUpgrader(roomQuery, canCreateUpgrader) && canSpawnUpgrader(room)) {
         RoleLogistics.createCreep(spawn, TASK_UPGRADING, { capacity })
         return
     }
@@ -503,9 +525,8 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    const needsMason =
-        roomQuery.getCreepCount('mason') < MASON_COUNT && MasonCreep.shouldCreate(room)
-    if (needsMason && isMasonUrgent(room)) {
+    const isMasonNeeded = needsMason(room, roomQuery)
+    if (isMasonNeeded && isMasonUrgent(room)) {
         roleMason.create(spawn, capacity)
         return
     }
@@ -526,7 +547,7 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
     }
 
     // Walls in good condition: the mason only tops them up, so it comes after the mines
-    if (needsMason) {
+    if (isMasonNeeded) {
         roleMason.create(spawn, capacity)
         return
     }

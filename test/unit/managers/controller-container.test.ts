@@ -63,6 +63,15 @@ describe('BuildManager and the controller container', () => {
         stub(VirtualStorage, 'getVirtualControllerLink').returns(null)
         expect(managerFor(3, null).canBuildControllerContainer()).to.equal(false)
         expect(managerFor(4, 9000).canBuildControllerContainer()).to.equal(false)
+        // Rising, but the container's 5,000 would take it below the floor of 10,000
+        const rising = managerFor(4, 14999)
+        rising.room.memory.storageSamples = [
+            [0, 10000],
+            [1000, 14999],
+        ]
+        expect(rising.canBuildControllerContainer()).to.equal(false)
+        rising.room.storage.store.getUsedCapacity = () => 15000
+        expect(rising.canBuildControllerContainer()).to.equal(true)
     })
 
     it('needs a full container in place of the storage at RCL 3', () => {
