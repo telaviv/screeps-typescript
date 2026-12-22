@@ -5,6 +5,7 @@ import * as roomUtils from '../../../src/utils/room'
 import {
     LabJob,
     countStock,
+    findBoostJob,
     findBoostLab,
     findLabJob,
     runLabs,
@@ -178,7 +179,10 @@ export function simulateLabs(opts: {
 
         // One hauler, 20 ticks for each half of a trip
         if (!job) {
-            job = game.time >= freeAt ? findLabJob(room) : null
+            // Other work is a trip of 50 ticks at a time, and what a boost needs goes before the next
+            const isBetweenTrips = (freeAt - game.time) % 50 === 0
+            job =
+                game.time >= freeAt ? findLabJob(room) : isBetweenTrips ? findBoostJob(room) : null
             arrival = game.time + 20
         } else if (game.time === arrival) {
             const { resource, from, to } = job as LabJob

@@ -233,8 +233,7 @@ function getInputs(product: ResourceConstant): [ResourceConstant, ResourceConsta
  * then buy the hydride.
  */
 function startBatch(room: Room, trio: LabTrio): void {
-    const hydridePerUpgrader =
-        Math.max(0, ...getCreeps('static-upgrader', room).map(countWork)) * LAB_BOOST_MINERAL
+    const hydridePerUpgrader = countBoostableParts(room) * LAB_BOOST_MINERAL
     const maxHydridePrice = POINTS_PER_HYDRIDE * (averageOverDays(RESOURCE_ENERGY, 5) ?? 0)
     const { prices, own } = findRoomPrices(room)
     const plan = planBoosts({
@@ -277,6 +276,11 @@ function startBatch(room: Room, trio: LabTrio): void {
         maxPrices,
     }
     Logger.info('labs:batch:start', room.name, step.resource, 'for', way.resource, plan.boosts)
+}
+
+/** WORK parts of the room's biggest upgrader: the next one is likely to have as many */
+function countBoostableParts(room: Room): number {
+    return Math.max(0, ...getCreeps('static-upgrader', room).map(countWork))
 }
 
 function countWork(creep: Creep): number {
@@ -341,15 +345,52 @@ function assignLabs(room: Room, [a, b, c]: LabTrio, product: ResourceConstant): 
 }
 
 /**
- * The next thing to carry for the room's labs: first what does not belong in them, then what
- * they miss, then finished goods, then energy for boosts and for the terminal. Null if there is
- * nothing to do.
+ * What still has to be carried to boost an upgrader that is due: whatever else is in the lab out
+ * of it, then hydride and energy for all its WORK parts into it. Null once that is there, or when
+ * no upgrader is due. A new one passes the lab only once, so this does not wait for energy work.
+ */
+export function findBoostJob(room: Room): LabJob | null {
+    const { storage, terminal } = room
+    if (!storage || !terminal || !isMakingCompounds(room) || !isBoosting(room)) {
+        return null
+    }
+    const lab = getProductLab(room)
+    if (!lab) {
+        return null
+    }
+    if (lab.mineralType && lab.mineralType !== HYDRIDE) {
+        return takeOut(lab, lab.mineralType, storage)
+    }
+    const parts = countBoostableParts(room)
+    if (lab.store[HYDRIDE] < parts * LAB_BOOST_MINERAL) {
+        const job = bringIn(room, lab, HYDRIDE, MAX_HYDRIDE)
+        if (job) {
+            return job
+        }
+    }
+    return findEnergyJob(storage, lab, [parts * LAB_BOOST_ENERGY, LAB_ENERGY[1]])
+}
+
+/** The lab that the batch's product is made in, which is also the one to boost at */
+function getProductLab(room: Room): StructureLab | null {
+    const batch = room.memory.labBatch
+    return batch ? Game.getObjectById(batch.labs[2]) : getLabTrio(room)?.[2] ?? null
+}
+
+/**
+ * The next thing to carry for the room's labs: first what a boost needs, then what does not
+ * belong in them, then what they miss, then finished goods, then energy for boosts and for the
+ * terminal. Null if there is nothing to do.
  */
 export function findLabJob(room: Room): LabJob | null {
     const trio = getLabTrio(room)
     const { storage, terminal } = room
     if (!trio || !storage || !terminal || !isMakingCompounds(room)) {
         return null
+    }
+    const boostJob = findBoostJob(room)
+    if (boostJob) {
+        return boostJob
     }
     const batch = room.memory.labBatch
     const [first, second, lab] = batch ? batch.labs.map((id) => Game.getObjectById(id)) : trio
@@ -372,10 +413,9 @@ export function findLabJob(room: Room): LabJob | null {
         }
     }
     for (const [to, resource, target] of wanted) {
-        const source = terminal.store[resource] > storage.store[resource] ? terminal : storage
-        const amount = Math.min(target - to.store[resource], source.store[resource])
-        if (amount > 0) {
-            return { resource, amount, from: source.id, to: to.id }
+        const job = bringIn(room, to, resource, target)
+        if (job) {
+            return job
         }
     }
     if (batch && batch.product !== HYDRIDE && lab.store[batch.product] >= BATCH_SIZE) {
@@ -385,6 +425,20 @@ export function findLabJob(room: Room): LabJob | null {
         trio.map((to) => findEnergyJob(storage, to, LAB_ENERGY)).find((job) => job) ??
         findEnergyJob(storage, terminal, TERMINAL_ENERGY)
     )
+}
+
+/** Brings a resource from where there is more of it, up to a target. Null if there is none. */
+function bringIn(
+    { storage, terminal }: Room,
+    to: StructureLab,
+    resource: ResourceConstant,
+    target: number,
+): LabJob | null {
+    const inTerminal = terminal?.store[resource] ?? 0
+    const inStorage = storage?.store[resource] ?? 0
+    const from = inTerminal > inStorage ? terminal : storage
+    const amount = Math.min(target - to.store[resource], Math.max(inTerminal, inStorage))
+    return from && amount > 0 ? { resource, amount, from: from.id, to: to.id } : null
 }
 
 function takeOut(lab: StructureLab, resource: ResourceConstant, to: StructureStorage): LabJob {

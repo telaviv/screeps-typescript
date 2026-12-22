@@ -5,6 +5,7 @@ import * as CreepUtils from '../../../src/utils/creep'
 import {
     INPUT_STOCK,
     amountKeptForLabs,
+    findBoostJob,
     findBoostLab,
     findLabJob,
     getLabTrio,
@@ -135,6 +136,41 @@ describe('lab-manager', () => {
         expect(labs[2].store.G).to.equal(5)
     })
 
+    describe('what a boost needs', () => {
+        beforeEach(() => {
+            stubCreeps()
+            setBatch('G')
+            room.terminal.store.GH = 900
+            upgraders = [makeUpgrader(room, 200, 20)]
+        })
+
+        it('is first an empty lab, then hydride, then energy', () => {
+            labs[2].store.G = 50
+            labs[2].store.energy = 300
+            expect(findBoostJob(room)).to.include({ resource: 'G', from: 'c', to: 'storage' })
+            labs[2].store.G = 0
+            expect(findBoostJob(room)).to.include({ resource: 'GH', amount: 900, to: 'c' })
+            labs[2].store.GH = 600
+            expect(findBoostJob(room)).to.include({ resource: 'energy', to: 'c' })
+            labs[2].store.energy = 400
+            expect(findBoostJob(room)).to.equal(null)
+        })
+
+        it('is nothing while no upgrader is due, or without hydride', () => {
+            upgraders = [makeUpgrader(room, 800, 20)]
+            expect(findBoostJob(room)).to.equal(null)
+            upgraders = [makeUpgrader(room, 200, 20)]
+            room.terminal.store.GH = 0
+            expect(findBoostJob(room)).to.equal(null)
+        })
+
+        it('comes before other trips for the labs', () => {
+            // Wrong mineral in an input lab
+            labs[0].store.H = 100
+            expect(findLabJob(room)).to.include({ resource: 'GH', to: 'c' })
+        })
+    })
+
     it('does not stop without hydride to boost with', () => {
         stubCreeps()
         setBatch('G')
@@ -185,6 +221,15 @@ describe('lab-manager', () => {
             })
             expect(average(later(boosts))).to.be.above(9)
             expect(game.market.credits).to.be.above(12000000)
+        }).timeout(20000)
+
+        it('leaves no hydride unused at a boost when the hauler has hardly any time', () => {
+            const { missed } = simulateLabs({
+                market: makeFixedMarket(market),
+                ticks: 21000,
+                maxWait: 600,
+            })
+            expect(missed).to.equal(0)
         }).timeout(20000)
 
         it('does nothing when nothing is for sale', () => {

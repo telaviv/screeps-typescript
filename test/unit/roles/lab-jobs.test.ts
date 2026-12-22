@@ -15,6 +15,7 @@ describe('energy hauler carrying for the labs', () => {
     let held: Record<string, number>
     let haulers: any[]
     let demand: SinonStub
+    let boostJob: SinonStub
     let move: SinonStub
 
     const haul = () => (new EnergyHaulerCreep(creep) as any).haulForLabs()
@@ -46,6 +47,7 @@ describe('energy hauler carrying for the labs', () => {
         stub(CreepUtils, 'getCreeps').callsFake(() => haulers)
         demand = stub(TransferTask, 'hasUnclaimedDemand').returns(false)
         move = stub(travel, 'moveWithinRoom').returns(OK)
+        boostJob = stub(labManager, 'findBoostJob').returns(null)
         stub(labManager, 'findLabJob').callsFake(
             () => ({ resource: 'ZK', amount: 500, from: 'terminal', to: 'lab' } as any),
         )
@@ -75,6 +77,13 @@ describe('energy hauler carrying for the labs', () => {
         creep.withdraw = stub().returns(ERR_NOT_ENOUGH_RESOURCES)
         haul()
         expect(creep.memory.labJob).to.equal(undefined)
+    })
+
+    it('prepares a boost even while energy is wanted', () => {
+        demand.returns(true)
+        boostJob.returns({ resource: 'GH', amount: 600, from: 'terminal', to: 'lab' })
+        expect(haul()).to.equal(true)
+        expect(creep.memory.labJob.resource).to.equal('GH')
     })
 
     it('leaves it while energy is wanted or another hauler does it', () => {

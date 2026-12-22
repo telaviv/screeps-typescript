@@ -5,7 +5,7 @@ import * as TransferTask from 'tasks/transfer'
 import * as WithdrawTask from 'tasks/withdraw'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
 import { addMineralWithdrawTask, mineralsToCollect } from 'tasks/mineral-withdraw'
-import { LabJob, findLabJob } from 'managers/lab-manager'
+import { LabJob, findBoostJob, findLabJob } from 'managers/lab-manager'
 import { getTowers } from 'utils/room'
 import { recordHaulerIdle } from 'energy-hauler-control'
 import { LogisticsCreep } from './logistics-constants'
@@ -250,7 +250,8 @@ export class EnergyHaulerCreep {
 
     /**
      * Carries what the labs need, or what has to leave them, whenever there is no energy to
-     * deliver. One hauler does it at a time. Returns true if the hauler is busy with that.
+     * deliver. What a boost needs comes before energy. One hauler does it at a time. Returns true if
+     * the hauler is busy with that.
      */
     @profile
     private haulForLabs(): boolean {
@@ -261,12 +262,13 @@ export class EnergyHaulerCreep {
                 room.name !== memory.home ||
                 carriedMineral(this.creep) ||
                 (this.creep.ticksToLive ?? 0) < MIN_TICKS_FOR_MINERALS ||
-                getCreeps(ROLE, room).some((creep) => (creep as EnergyHauler).memory.labJob) ||
-                TransferTask.hasUnclaimedDemand(room)
+                getCreeps(ROLE, room).some((creep) => (creep as EnergyHauler).memory.labJob)
             ) {
                 return false
             }
-            const job = findLabJob(room)
+            const job = TransferTask.hasUnclaimedDemand(room)
+                ? findBoostJob(room)
+                : findLabJob(room)
             if (!job) {
                 return false
             }
