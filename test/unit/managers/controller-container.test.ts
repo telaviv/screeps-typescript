@@ -65,6 +65,18 @@ describe('BuildManager and the controller container', () => {
         expect(managerFor(4, 9000).canBuildControllerContainer()).to.equal(false)
     })
 
+    it('needs a full container in place of the storage at RCL 3', () => {
+        stub(VirtualStorage, 'getVirtualControllerLink').returns(null)
+        let free = 0
+        stub(VirtualStorage, 'getVirtualStorage').callsFake(
+            () => ({ store: { getFreeCapacity: () => free } } as any),
+        )
+        expect(managerFor(3, null).canBuildControllerContainer()).to.equal(true)
+        expect(managerFor(2, null).canBuildControllerContainer()).to.equal(false)
+        free = 100
+        expect(managerFor(3, null).canBuildControllerContainer()).to.equal(false)
+    })
+
     it('builds only one', () => {
         stub(VirtualStorage, 'getVirtualControllerLink').returns({} as any)
         expect(managerFor(4, 40000).canBuildControllerContainer()).to.equal(false)

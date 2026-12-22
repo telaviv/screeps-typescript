@@ -1,5 +1,9 @@
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
-import { canFeedController, getControllerContainer } from 'utils/controller-container'
+import {
+    canFeedController,
+    getControllerContainer,
+    getFeedingStorage,
+} from 'utils/controller-container'
 import { profile, wrap } from 'utils/profiling'
 import { PARKING_RANGE, parkOffRoad } from 'utils/parking'
 import { calculateParts as calculateUpgraderParts } from 'roles/static-upgrader'
@@ -24,8 +28,10 @@ interface ControllerHaulerMemory extends ResourceCreepMemory {
     home: string
 }
 
+type FeedingStorage = StructureStorage | StructureContainer
+
 /** Ticks a hauler takes from the storage to the controller's container and back */
-function tripTicks(storage: StructureStorage, container: StructureContainer): number {
+function tripTicks(storage: FeedingStorage, container: StructureContainer): number {
     return storage.pos.getRangeTo(container) * TRIP_TICKS_PER_TILE
 }
 
@@ -47,14 +53,14 @@ export class ControllerHaulerCreep {
         }
         const home = Game.rooms[this.creep.memory.home]
         const container = home && getControllerContainer(home)
-        if (!home?.storage || !container) {
+        if (!home || !container) {
             // The link has taken over
             this.creep.suicide()
             return
         }
         if (hasNoEnergy(this.creep)) {
             this.creep.say('🤖⚡')
-            this.takeEnergy(home, home.storage, container)
+            this.takeEnergy(home, container)
         } else {
             this.creep.say('🤖🚚')
             this.fill(container)
@@ -62,7 +68,13 @@ export class ControllerHaulerCreep {
     }
 
     /** Loads up at the storage, or waits while it has no energy to spare */
-    private takeEnergy(home: Room, storage: StructureStorage, container: StructureContainer): void {
+    private takeEnergy(home: Room, container: StructureContainer): void {
+        const storage = getFeedingStorage(home)
+        if (!storage) {
+            // The storage is being built where its container was
+            parkOffRoad(this.creep)
+            return
+        }
         if ((this.creep.ticksToLive ?? Infinity) < tripTicks(storage, container)) {
             this.creep.suicide()
             return
@@ -93,7 +105,7 @@ export class ControllerHaulerCreep {
 /** CARRY parts to bring as much energy as the room's static upgrader uses */
 export function countCarryParts(
     room: Room,
-    storage: StructureStorage,
+    storage: FeedingStorage,
     container: StructureContainer,
 ): number {
     const upgrader = calculateUpgraderParts(room.energyCapacityAvailable, room) ?? []
@@ -111,10 +123,11 @@ const roleControllerHauler = {
     create(spawn: StructureSpawn, capacity: number, roadsBuilt: boolean): number {
         const { room } = spawn
         const container = getControllerContainer(room)
-        if (!room.storage || !container) {
+        const storage = getFeedingStorage(room)
+        if (!storage || !container) {
             return ERR_INVALID_TARGET
         }
-        const carryParts = countCarryParts(room, room.storage, container)
+        const carryParts = countCarryParts(room, storage, container)
         const body = roadsBuilt
             ? fromBodyPlan(capacity, [CARRY, CARRY, MOVE], { maxCopies: Math.ceil(carryParts / 2) })
             : fromBodyPlan(capacity, [CARRY, MOVE], { maxCopies: carryParts })

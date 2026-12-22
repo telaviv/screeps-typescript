@@ -1,6 +1,6 @@
 import sortBy from 'lodash/sortBy'
 
-import { canSpendSurplus, isAboveStorageFloor, isAboveStorageTarget } from 'storage-pacing'
+import { canSpendSurplus, isAboveStorageTarget } from 'storage-pacing'
 import * as Logger from 'utils/logger'
 import {
     PREFERENCE_BASE_REPAIRER,
@@ -54,7 +54,7 @@ import {
 import { getStationaryPoints } from 'construction-features'
 import { energyHaulerTarget, MIN_ENERGY_HAULERS } from 'energy-hauler-control'
 import { rebalancerTarget } from 'rebalancer-control'
-import { canFeedController } from 'utils/controller-container'
+import { canFeedController, hasEnergyForController } from 'utils/controller-container'
 import { getStorageStructures } from 'utils/virtual-storage'
 import hash from 'utils/hash'
 import { minAttackerCost } from 'roles/attacker'
@@ -336,7 +336,7 @@ export function isMasonUrgent(room: Room): boolean {
 /**
  * Checks if the room needs an upgrader that fetches its own energy. A static upgrader takes
  * energy from the controller link (RCL 5 to 7, depending on the distances), or from the container
- * that stands in for it once the room has a storage. Without either, upgrading
+ * that stands in for it once the room has energy to spare. Without either, upgrading
  * would be left to general workers, who only do it once every rampart is above the fragile
  * limit. That limit rises from 20k to 100k hits at RCL 6, so they may never get to it.
  */
@@ -356,7 +356,7 @@ function canUseStaticUpgrader(spawn: StructureSpawn, capacity: number): boolean 
     const { room } = spawn
     return (
         roleStaticUpgrader.canCreate(spawn, capacity) &&
-        (isAboveStorageFloor(room) ||
+        (hasEnergyForController(room) ||
             (LinkManager.hasControllerLink(room) && hasLinkedSource(room)))
     )
 }

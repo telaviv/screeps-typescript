@@ -43,7 +43,7 @@ import {
     getNextLink,
     isControllerLinkAllowed,
 } from 'managers/link-manager'
-import { canSpendSurplus } from 'storage-pacing'
+import { canAffordControllerContainer } from 'utils/controller-container'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
 import { profile, wrap } from 'utils/profiling'
 import { isUnbuildableNextToExit } from 'stamps/exits'
@@ -491,15 +491,14 @@ export default class BuildManager {
 
     /**
      * Whether to build the container that stands in for the controller link: until that link can be
-     * built, in a room that has a storage to fill it from and energy to spare
+     * built, in a room with energy to spare
      */
     private canBuildControllerContainer(): boolean {
         return (
-            !!this.room.storage &&
             !isControllerLinkAllowed(this.room) &&
             getCalculatedLinks(this.room) !== null &&
             getVirtualControllerLink(this.room.name) === null &&
-            canSpendSurplus(this.room)
+            canAffordControllerContainer(this.room)
         )
     }
 

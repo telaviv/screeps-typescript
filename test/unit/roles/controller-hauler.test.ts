@@ -89,6 +89,42 @@ describe('controller hauler', () => {
         expect(park.called).to.equal(true)
     })
 
+    describe('before the base has a storage', () => {
+        let standIn: any
+
+        beforeEach(() => {
+            delete room.storage
+            room.controller.level = 3
+            standIn = {
+                pos: { x: 21, y: 12, getRangeTo: () => 16 },
+                store: { getUsedCapacity: () => stored, getCapacity: () => 2000 },
+            }
+            stub(VirtualStorage, 'getVirtualStorage').callsFake(() => standIn)
+        })
+
+        it('takes from the container in its place, down to half', () => {
+            stored = 1001
+            expect(run().withdraw.calledWith(standIn, RESOURCE_ENERGY)).to.equal(true)
+            stored = 1000
+            expect(run().withdraw.called).to.equal(false)
+        })
+
+        it('waits while the storage is being built in its place', () => {
+            standIn = null
+            const creep = run()
+            expect(creep.suicide.called).to.equal(false)
+            expect(park.called).to.equal(true)
+        })
+
+        it('is sized for the small upgrader of that level', () => {
+            room.energyCapacityAvailable = 800
+            const spawnCreep = stub().returns(OK)
+            roleControllerHauler.create({ room, spawnCreep } as any, 800, true)
+            // 5 energy a tick over 48 ticks takes 5 CARRY, in pairs
+            expect(spawnCreep.lastCall.args[0].length).to.equal(9)
+        })
+    })
+
     it('brings its load to the container', () => {
         expect(run({ energy: 500 }).transfer.calledWith(container, RESOURCE_ENERGY)).to.equal(true)
         run({ energy: 500, near: false })
