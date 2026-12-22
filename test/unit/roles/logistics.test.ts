@@ -64,7 +64,7 @@ describe('logistics', () => {
                 },
                 upgradeController: stub().returns(OK),
                 say: stub(),
-                pos: { inRangeTo: () => true },
+                pos: { inRangeTo: () => true, lookFor: () => [] },
             } as unknown as LogisticsCreep & { upgradeController: SinonStub }
 
             buildManager = {

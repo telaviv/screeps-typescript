@@ -23,7 +23,7 @@ describe('mason repairs', () => {
         const creep = {
             name: 'mason',
             room,
-            pos: { inRangeTo: () => true },
+            pos: { inRangeTo: () => true, lookFor: () => [] },
             memory: { role: 'mason', home: ROOM, tasks: [], repairTarget: 'rampart' },
             store: { getUsedCapacity: () => 450 },
             getActiveBodyparts: () => 9,
@@ -86,7 +86,11 @@ describe('mason repair targets', () => {
         const creep = {
             name: 'mason',
             room,
-            pos: { inRangeTo: () => true, findClosestByRange: (targets: unknown[]) => targets[0] },
+            pos: {
+                inRangeTo: () => true,
+                lookFor: () => [],
+                findClosestByRange: (targets: unknown[]) => targets[0],
+            },
             memory: { role: 'mason', home: ROOM, tasks: [], repairTarget },
             store: { getUsedCapacity: () => 450 },
             getActiveBodyparts: () => 9,

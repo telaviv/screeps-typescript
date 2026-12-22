@@ -7,7 +7,7 @@ import {
 
 import { MINE_PATH_ABANDON_THRESHOLD, ROAD_STUCK_THRESHOLD } from '../constants'
 import { MinePathEntry, getConstructionFeaturesV3, getMinePaths } from 'construction-features'
-import { MatrixCacheManager } from 'matrix-cache'
+import { MatrixCacheManager, SOFT_BLOCK_COST } from 'matrix-cache'
 import BuildManager from 'managers/build-manager'
 import { RoadGraph } from 'types'
 import { MoveToReturnCode } from './creep'
@@ -33,6 +33,12 @@ const MAX_ROOM_RANGE = 20
 /** Range from a room's center that takes in every tile of the room, its edges included */
 const ANY_TILE_RANGE = 25
 const ASTAR_DEBUG_CPU_THRESHOLD = 0
+/**
+ * How a stuck creep looks for a new path in a room: the room matrix already keeps it away from
+ * creeps where it can. Cartographer's own way makes them walls, and then two creeps facing each
+ * other in a narrow gap have no path, and never both move on the same tick to swap places.
+ */
+const STUCK_IN_ROOM_OPTS: MoveOpts = {}
 
 type MoveToTarget = _HasRoomPosition | RoomPosition | MoveTarget | RoomPosition[] | MoveTarget[]
 
@@ -61,10 +67,11 @@ export const moveToCartographer = wrap(
         creep: Creep,
         target: MoveToTarget,
         opts: MoveOpts = {},
+        stuckOpts?: MoveOpts,
     ): ReturnType<typeof moveToCartographerUnwrapped> => {
         if (Memory.cartographerDebugEnabled) {
             const start = Game.cpu.getUsed()
-            const result = moveToCartographerUnwrapped(creep, target, opts)
+            const result = moveToCartographerUnwrapped(creep, target, opts, stuckOpts)
             const cpu = Game.cpu.getUsed() - start
             if (cpu > 2) {
                 const pos = creep.pos
@@ -86,7 +93,7 @@ export const moveToCartographer = wrap(
             }
             return result
         }
-        return moveToCartographerUnwrapped(creep, target, opts)
+        return moveToCartographerUnwrapped(creep, target, opts, stuckOpts)
     },
     'travel:moveToCartographer',
 )
@@ -539,13 +546,14 @@ export const moveTo = (
     creep: Creep,
     target: MoveToTarget,
     opts: MoveOpts = {},
+    stuckOpts?: MoveOpts,
 ): ReturnType<typeof moveToCartographer> => {
     // const startCPU = Game.cpu.getUsed()
     if (creep.fatigue > 0) {
         return ERR_TIRED
     }
 
-    let err = moveToCartographer(creep, target, { roomCallback, routeCallback, ...opts })
+    let err = moveToCartographer(creep, target, { roomCallback, routeCallback, ...opts }, stuckOpts)
     if (err === ERR_NO_PATH) {
         if (Array.isArray(target)) {
             target = target[0]
@@ -746,11 +754,12 @@ export const moveWithinRoomToNearest = wrap(
             rn === roomName ? matrix : false
         const nRouteCallback = (_from: string, toRoom: string): number | undefined =>
             toRoom === roomName ? undefined : Infinity
-        return moveTo(creep, targets, {
-            roomCallback: nRoomCallback,
-            routeCallback: nRouteCallback,
-            ...opts,
-        })
+        return moveTo(
+            creep,
+            targets,
+            { roomCallback: nRoomCallback, routeCallback: nRouteCallback, ...opts },
+            STUCK_IN_ROOM_OPTS,
+        )
     },
     'creep:moveWithinRoomToNearest',
 )
@@ -802,12 +811,17 @@ export const moveWithinRoom = wrap(
                                     roomName,
                                     creep.getActiveBodyparts(MOVE) / creep.body.length < 0.5,
                                 )
-                                return moveToCartographer(creep, target, {
-                                    roomCallback: (rn: string) =>
-                                        rn === roomName ? stuckMatrix : false,
-                                    routeCallback: (_from: string, toRoom: string) =>
-                                        toRoom === roomName ? undefined : Infinity,
-                                })
+                                return moveToCartographer(
+                                    creep,
+                                    target,
+                                    {
+                                        roomCallback: (rn: string) =>
+                                            rn === roomName ? stuckMatrix : false,
+                                        routeCallback: (_from: string, toRoom: string) =>
+                                            toRoom === roomName ? undefined : Infinity,
+                                    },
+                                    STUCK_IN_ROOM_OPTS,
+                                )
                                 // // Stuck on road graph — pass up to 5 lookahead waypoints to
                                 // // cartographer so it can route around whatever is blocking
                                 // const lookahead = path.slice(1, 6)
@@ -852,12 +866,17 @@ export const moveWithinRoom = wrap(
         const reusePath = (creep.memory._dlWait ?? 0) >= ROAD_STUCK_THRESHOLD ? 0 : 10
         // Call moveToCartographer directly instead of moveTo to avoid re-entering mine-path
         // logic (moveTo's same-room ERR_NO_PATH branch can recurse back through moveToRoom).
-        return moveToCartographer(creep, target, {
-            reusePath,
-            roomCallback: nRoomCallback,
-            routeCallback: nRouteCallback,
-            ...opts,
-        })
+        return moveToCartographer(
+            creep,
+            target,
+            {
+                reusePath,
+                roomCallback: nRoomCallback,
+                routeCallback: nRouteCallback,
+                ...opts,
+            },
+            STUCK_IN_ROOM_OPTS,
+        )
         // Logger.error(`moveWithinRoom: ${Game.cpu.getUsed() - startCPU}`, creep.name, target, err)
     },
     'creep:moveWithinRoom',
@@ -865,9 +884,9 @@ export const moveWithinRoom = wrap(
 
 /**
  * Moves a creep to a parking spot near the target, preferring non-road tiles.
- * Clones the room matrix and marks all roads within target.range as impassable so the
- * pathfinder steers the creep onto plain/swamp tiles instead of blocking traffic.
- * Falls back to the unmodified matrix when no accessible non-road tile exists in range.
+ * Clones the room matrix and makes roads within target.range a last resort, so the pathfinder
+ * steers the creep onto plain/swamp tiles instead of blocking traffic, but still goes over a road
+ * that is the only way in.
  */
 export const moveToParkingSpot = wrap(
     (creep: Creep, target: MoveTarget, opts: MoveOpts = {}): MoveToReturnCode => {
@@ -884,36 +903,23 @@ export const moveToParkingSpot = wrap(
         const roads = target.pos.findInRange(FIND_STRUCTURES, range, {
             filter: (s: Structure) => s.structureType === STRUCTURE_ROAD,
         })
-        for (const road of roads) {
-            matrix.set(road.pos.x, road.pos.y, 255)
-        }
-
-        const terrain = new Room.Terrain(roomName)
-        let hasAccessible = false
-        for (let dx = -range; dx <= range && !hasAccessible; dx++) {
-            for (let dy = -range; dy <= range; dy++) {
-                const x = target.pos.x + dx
-                const y = target.pos.y + dy
-                if (x < 1 || x > 48 || y < 1 || y > 48) continue
-                if (terrain.get(x, y) === TERRAIN_MASK_WALL) continue
-                if (matrix.get(x, y) < 255) {
-                    hasAccessible = true
-                    break
-                }
+        for (const { pos } of roads) {
+            if (matrix.get(pos.x, pos.y) < SOFT_BLOCK_COST) {
+                matrix.set(pos.x, pos.y, SOFT_BLOCK_COST)
             }
         }
 
-        const activeMatrix = hasAccessible ? matrix : baseMatrix
         const nRoomCallback = (rn: string): CostMatrix | boolean =>
-            rn === roomName ? activeMatrix : false
+            rn === roomName ? matrix : false
         const nRouteCallback = (_from: string, toRoom: string): number | undefined =>
             toRoom === roomName ? undefined : Infinity
 
-        return moveTo(creep, target, {
-            roomCallback: nRoomCallback,
-            routeCallback: nRouteCallback,
-            ...opts,
-        })
+        return moveTo(
+            creep,
+            target,
+            { roomCallback: nRoomCallback, routeCallback: nRouteCallback, ...opts },
+            STUCK_IN_ROOM_OPTS,
+        )
     },
     'travel:moveToParkingSpot',
 )

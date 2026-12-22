@@ -1,5 +1,6 @@
 import { getStationaryPointsBase } from 'construction-features'
 import { getUpgraderSpots } from 'utils/upgrader-spots'
+import { MoveTarget } from 'screeps-cartographer'
 import { moveWithinRoom } from 'utils/travel'
 
 /** How far an idle creep looks for a tile to park on */
@@ -12,16 +13,21 @@ function isOnRoad(pos: RoomPosition): boolean {
 }
 
 /**
- * The closest tile within PARKING_RANGE that an idle creep can park on: no wall, no road, no
- * structure but a rampart, no construction site, no creep, and not a point where a creep stands
- * to work, like a harvest point.
+ * The closest tile a creep can park on: no wall, no road, no structure but a rampart, no
+ * construction site, no creep, and not a point where a creep stands to work, like a harvest point.
+ * @param maxRange - How far from the creep to look
+ * @param near - What the tile has to be in range of, if anything
  */
-export function findParkingSpot(creep: Creep): RoomPosition | null {
+export function findParkingSpot(
+    creep: Creep,
+    maxRange = PARKING_RANGE,
+    near?: MoveTarget,
+): RoomPosition | null {
     const { x, y, roomName } = creep.pos
-    const top = Math.max(1, y - PARKING_RANGE)
-    const left = Math.max(1, x - PARKING_RANGE)
-    const bottom = Math.min(48, y + PARKING_RANGE)
-    const right = Math.min(48, x + PARKING_RANGE)
+    const top = Math.max(1, y - maxRange)
+    const left = Math.max(1, x - maxRange)
+    const bottom = Math.min(48, y + maxRange)
+    const right = Math.min(48, x + maxRange)
 
     const blocked = new Set<string>()
     for (const item of creep.room.lookAtArea(top, left, bottom, right, true)) {
@@ -54,6 +60,10 @@ export function findParkingSpot(creep: Creep): RoomPosition | null {
     for (let ty = top; ty <= bottom; ty++) {
         for (let tx = left; tx <= right; tx++) {
             if (blocked.has(`${tx},${ty}`)) continue
+            if (near) {
+                const { pos, range: nearRange } = near
+                if (Math.max(Math.abs(tx - pos.x), Math.abs(ty - pos.y)) > nearRange) continue
+            }
             const range = Math.max(Math.abs(tx - x), Math.abs(ty - y))
             if (range < bestRange) {
                 best = { x: tx, y: ty }
@@ -78,4 +88,18 @@ export function parkOffRoad(creep: Creep): boolean {
     }
     moveWithinRoom(creep, { pos: spot, range: 0 })
     return true
+}
+
+/**
+ * Takes a creep that works in range of its target off the road, if there is a free tile right next
+ * to it that is in range too. Called each tick it works, which moving does not interrupt.
+ */
+export function stepOffRoad(creep: Creep, target: MoveTarget): void {
+    if (!isOnRoad(creep.pos)) {
+        return
+    }
+    const spot = findParkingSpot(creep, 1, target)
+    if (spot) {
+        creep.move(creep.pos.getDirectionTo(spot))
+    }
 }

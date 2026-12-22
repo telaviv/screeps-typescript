@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { EVICTION_TIME, MatrixCacheManager } from '../../src/matrix-cache'
+import { EVICTION_TIME, MatrixCacheManager, SOFT_BLOCK_COST } from '../../src/matrix-cache'
 
 class FakeCostMatrix {
     private bits = new Uint8Array(2500)
@@ -31,7 +31,7 @@ const ROOM = 'W1N1'
 
 describe('matrix cache in the heap', () => {
     let terrainReads: number
-    let creeps: { pos: { x: number; y: number } }[]
+    let creeps: { pos: { x: number; y: number }; my?: boolean }[]
 
     beforeEach(() => {
         terrainReads = 0
@@ -90,6 +90,12 @@ describe('matrix cache in the heap', () => {
         expect(MatrixCacheManager.heapKeys()).to.not.include(
             `${ROOM}: default-terrain:no-obstacles`,
         )
+    })
+
+    it('makes our own creeps a last resort, and other creeps walls', () => {
+        creeps = [{ pos: { x: 5, y: 5 }, my: true }, { pos: { x: 6, y: 5 } }]
+        const matrix = MatrixCacheManager.getTravelMatrix(ROOM)
+        expect([matrix.get(5, 5), matrix.get(6, 5)]).to.deep.equal([SOFT_BLOCK_COST, 255])
     })
 
     it('does not let a caller change the cached matrix', () => {

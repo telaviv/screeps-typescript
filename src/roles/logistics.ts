@@ -51,6 +51,7 @@ import { getConstructionFeaturesV3, getMinePaths } from 'construction-features'
 import { isMiningTask } from 'tasks/mining/utils'
 import { isWorkTick } from 'storage-pacing'
 import { spawnCreep } from 'utils/spawn'
+import { stepOffRoad } from 'utils/parking'
 import { moveOffExitTile, wander } from 'utils/creep'
 import { followMinePath } from 'utils/mine-travel'
 
@@ -404,8 +405,11 @@ class RoleLogistics {
         const targets = this.getNonWallSites(this.creep.room)
         const target = this.creep.pos.findClosestByRange(targets)
         if (target) {
-            if (this.creep.build(target) === ERR_NOT_IN_RANGE) {
+            const err = this.creep.build(target)
+            if (err === ERR_NOT_IN_RANGE) {
                 moveToParkingSpot(this.creep, { pos: target.pos, range: 3 })
+            } else if (err === OK) {
+                stepOffRoad(this.creep, { pos: target.pos, range: 3 })
             }
         } else if (isFullOfEnergy(this.creep)) {
             Logger.info(
@@ -490,7 +494,9 @@ class RoleLogistics {
                 { pos: structure.pos, range: 3 },
                 { visualizePathStyle: { stroke: '#ffffff' } },
             )
-        } else if (err !== OK) {
+        } else if (err === OK) {
+            stepOffRoad(this.creep, { pos: structure.pos, range: 3 })
+        } else {
             Logger.warning('logistics:repair-wall:failure', this.creep.name, err)
         }
     }
@@ -538,7 +544,9 @@ class RoleLogistics {
                 { pos: structure.pos, range: 3 },
                 { visualizePathStyle: { stroke: '#ffffff' } },
             )
-        } else if (err !== OK) {
+        } else if (err === OK) {
+            stepOffRoad(this.creep, { pos: structure.pos, range: 3 })
+        } else {
             Logger.warning('logistics:base-defense:failure', this.creep.name, err)
             this.creep.memory.currentTarget = undefined
         }
@@ -649,7 +657,9 @@ class RoleLogistics {
                 { pos: structure.pos, range: 3 },
                 { visualizePathStyle: { stroke: '#ffffff' } },
             )
-        } else if (err !== OK) {
+        } else if (err === OK) {
+            stepOffRoad(this.creep, { pos: structure.pos, range: 3 })
+        } else {
             Logger.warning('logistics:repair:failure', this.creep.name, err)
         }
     }
@@ -709,6 +719,8 @@ class RoleLogistics {
                 { pos: home.controller.pos, range: 3 },
                 { visualizePathStyle: { stroke: '#ffffff' } },
             )
+        } else if (result === OK) {
+            stepOffRoad(this.creep, { pos: home.controller.pos, range: 3 })
         }
     }
 

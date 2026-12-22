@@ -49,6 +49,8 @@ const ROAD_PREFERRED_TERRAIN_COSTS: TerrainCosts = { swamp: 5, plain: 4 }
 const ROAD_COST = 1
 /** Cost indicating an impassable tile */
 const WALL_COST = 255
+/** Cost of a tile to stay off unless it is the only way. Cartographer never stops a creep on one */
+export const SOFT_BLOCK_COST = 254
 
 /** Matrices kept in Memory, as serialized JSON strings. Only base defense bounds are kept there */
 interface MatrixCache {
@@ -665,7 +667,8 @@ export class MatrixCacheManager {
     }
 
     /**
-     * Marks creep positions as impassable.
+     * Marks creep positions: a way around is always better, but where there is none, such as a gap
+     * one tile wide, two of our creeps can swap places. Other players' creeps are impassable.
      * @param matrix - The matrix to modify
      */
     @profile
@@ -675,7 +678,12 @@ export class MatrixCacheManager {
         }
         const creeps = this.room.find(FIND_CREEPS)
         for (const creep of creeps) {
-            matrix.set(creep.pos.x, creep.pos.y, 255)
+            const { x, y } = creep.pos
+            if (!creep.my) {
+                matrix.set(x, y, WALL_COST)
+            } else if (matrix.get(x, y) !== WALL_COST) {
+                matrix.set(x, y, SOFT_BLOCK_COST)
+            }
         }
         return matrix
     }

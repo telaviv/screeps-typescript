@@ -3,7 +3,7 @@ import { restore, stub } from 'sinon'
 
 import * as constructionFeatures from '../../../src/construction-features'
 import * as travel from '../../../src/utils/travel'
-import { findParkingSpot, parkOffRoad } from '../../../src/utils/parking'
+import { findParkingSpot, parkOffRoad, stepOffRoad } from '../../../src/utils/parking'
 
 describe('parking idle creeps off the road', () => {
     let items: any[]
@@ -15,6 +15,9 @@ describe('parking idle creeps off the road', () => {
             return items
                 .filter((i) => i.type === LOOK_STRUCTURES && i.x === this.x && i.y === this.y)
                 .map((i) => i.structure)
+        }
+        getDirectionTo(_target: unknown): DirectionConstant {
+            return LEFT
         }
     }
 
@@ -116,6 +119,24 @@ describe('parking idle creeps off the road', () => {
         expect(parkOffRoad(creep())).to.equal(true)
         expect(move.calledOnce).to.equal(true)
         expect(move.firstCall.args[1].range).to.equal(0)
+    })
+
+    it('takes a working creep off the road only onto a tile in range of its target', () => {
+        const worker = () => ({ ...creep(), move: stub().returns(OK) })
+        const target = (x: number) => ({
+            pos: new TestRoomPosition(x, 25, 'W1N1') as any,
+            range: 3,
+        })
+        // Only 24,25, on the left, has no road
+        items = items.filter((i) => !(i.x === 24 && i.y === 25))
+
+        const inRange = worker()
+        stepOffRoad(inRange, target(23))
+        expect(inRange.move.calledOnceWith(LEFT)).to.equal(true)
+
+        const outOfRange = worker()
+        stepOffRoad(outOfRange, target(28))
+        expect(outOfRange.move.called).to.equal(false)
     })
 
     it('leaves a creep that is already off the road where it is', () => {

@@ -13,6 +13,7 @@ import {
 } from 'utils/room'
 import { getEnergy, hasNoEnergy } from 'utils/energy-harvesting'
 import { moveToRoom, moveToParkingSpot } from 'utils/travel'
+import { stepOffRoad } from 'utils/parking'
 import { profile, wrap } from 'utils/profiling'
 import autoIncrement from 'utils/autoincrement'
 import { getWorkInterval } from 'storage-pacing'
@@ -173,7 +174,9 @@ export class MasonCreep {
         const err = this.creep.repair(structure)
         if (err === ERR_NOT_IN_RANGE) {
             moveToParkingSpot(this.creep, { pos: structure.pos, range: 3 })
-        } else if (err !== OK && err !== ERR_TIRED) {
+        } else if (err === OK) {
+            stepOffRoad(this.creep, { pos: structure.pos, range: 3 })
+        } else if (err !== ERR_TIRED) {
             Logger.warning('logistics:repair-wall:failure', this.creep.name, err)
         }
     }
@@ -216,7 +219,9 @@ export class MasonCreep {
                 if (nerr !== OK && nerr !== ERR_TIRED) {
                     Logger.warning('mason:build:moveTo:failure', nerr, this.creep.name)
                 }
-            } else if (err !== OK) {
+            } else if (err === OK) {
+                stepOffRoad(this.creep, { pos: targets[0].pos, range: 3 })
+            } else {
                 Logger.warning('mason:build:failure', err, this.creep.name)
             }
         } else {
