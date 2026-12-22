@@ -9,8 +9,11 @@ import * as constructionFeatures from '../../../src/construction-features'
 import * as roomPosition from '../../../src/utils/room-position'
 import * as strategyUtils from '../../../src/spawn/strategy/utils'
 import * as warCreeps from '../../../src/spawn/strategy/create-war-creeps'
+import * as mineralManager from '../../../src/managers/mineral-manager'
+import * as roomUtils from '../../../src/utils/room'
 import * as virtualStorage from '../../../src/utils/virtual-storage'
 import DefenseDepartment from '../../../src/defense-department'
+import MineralManager from '../../../src/managers/mineral-manager'
 import { MineManager } from '../../../src/managers/mine-manager'
 import { RoomManager } from '../../../src/managers/room-manager'
 import RoomQuery from '../../../src/spawn/room-query'
@@ -191,6 +194,37 @@ describe('creeps for mines', () => {
         addCreep('claimer', { roomName: MINE }, { [CLAIM]: 3 })
         expect(manager().needsAttention()).to.equal(false)
         expect(firstSpawned()).to.not.be.oneOf(['harvester', 'remote-hauler', 'claimer'])
+    })
+
+    describe('with a mineral to harvest', () => {
+        let createMineralHarvester: SinonStub
+
+        beforeEach(() => {
+            stub(roomUtils, 'getMineral').returns({ id: 'mineral' } as any)
+            stub(MineralManager, 'createFromMineral').returns({
+                shouldBuildMineralHarvester: () => true,
+            } as any)
+            createMineralHarvester = stub(mineralManager, 'createMineralHarvester').returns(OK)
+            stub(roleStaticUpgrader, 'isNeeded').returns(false)
+            // The mine needs a harvester too
+            reserve(ME, 3909)
+        })
+
+        const store = (energy: number) => {
+            base.storage = { store: { getUsedCapacity: () => energy } }
+        }
+
+        it('goes for the mineral before the mines above the storage target', () => {
+            store(150000)
+            expect(firstSpawned()).to.equal(undefined)
+            expect(createMineralHarvester.called).to.equal(true)
+        })
+
+        it('goes for the mines first below it', () => {
+            store(149999)
+            expect(firstSpawned()).to.equal('harvester')
+            expect(createMineralHarvester.called).to.equal(false)
+        })
     })
 
     it('sends harvesters again once the reservation is ours', () => {

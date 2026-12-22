@@ -1,6 +1,6 @@
 import sortBy from 'lodash/sortBy'
 
-import { canSpendSurplus } from 'storage-pacing'
+import { canSpendSurplus, isAboveStorageTarget } from 'storage-pacing'
 import * as Logger from 'utils/logger'
 import {
     PREFERENCE_BASE_REPAIRER,
@@ -467,22 +467,19 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
+    // With plenty of energy stored, minerals to sell are worth more than what the mines bring
+    if (isAboveStorageTarget(room) && createNeededMineralHarvester(spawn, capacity, roomQuery)) {
+        return
+    }
+
     if (roomQuery.allRoadsBuilt() && Memory.miningEnabled) {
         if (createWorkersForMines(spawn, capacity, roomQuery)) {
             return
         }
     }
 
-    const mineral = getMineral(room)
-    if (mineral) {
-        const mineralManager = MineralManager.createFromMineral(mineral)
-        if (mineralManager.shouldBuildMineralHarvester()) {
-            createMineralHarvester(spawn, mineral.id, {
-                capacity,
-                roadsBuilt: roomQuery.allRoadsBuilt(),
-            })
-            return
-        }
+    if (createNeededMineralHarvester(spawn, capacity, roomQuery)) {
+        return
     }
 
     // Walls in good condition: the mason only tops them up, so it comes after the mines
@@ -497,6 +494,23 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
 
     createLatentWorkers(spawn, capacity)
 }, 'rcl-2:link-strategy')
+
+/** Spawns a harvester for the base's mineral if it needs one. Returns false if it does not. */
+function createNeededMineralHarvester(
+    spawn: StructureSpawn,
+    capacity: number,
+    roomQuery: RoomQuery,
+): boolean {
+    const mineral = getMineral(spawn.room)
+    if (!mineral || !MineralManager.createFromMineral(mineral).shouldBuildMineralHarvester()) {
+        return false
+    }
+    createMineralHarvester(spawn, mineral.id, {
+        capacity,
+        roadsBuilt: roomQuery.allRoadsBuilt(),
+    })
+    return true
+}
 
 /**
  * Spawns a creep for the first mine that needs one. Mines without a harvester go first, because
