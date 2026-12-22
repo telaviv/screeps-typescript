@@ -17,7 +17,8 @@ export function canBeClaimCandidate(roomMemory: RoomMemory): boolean {
 
 /**
  * How claim candidates are scored, in mine sources: a candidate scores one per source it could
- * mine, less these costs. Weighed against each other in a quiz of claim choices.
+ * mine, plus a bonus for a mineral none of our bases has, less these costs. The costs were weighed
+ * against each other in a quiz of claim choices.
  */
 export const CLAIM_SCORE = {
     /** Cost per room the claiming base is farther than reach, for the trip claimers and saviors make */
@@ -31,6 +32,10 @@ export const CLAIM_SCORE = {
     enemyCost: 1,
     /** Cost per ATTACK, RANGED_ATTACK or HEAL part of hostiles seen there recently */
     dangerCost: 1,
+    /** Bonus for a mineral that none of our bases has */
+    newMineral: 1,
+    /** The same for catalyst, which is rare, dear and part of all the strongest boosts */
+    newCatalyst: 2,
 }
 
 /** The figures a claim candidate is scored on */
@@ -45,6 +50,8 @@ export interface ClaimFigures {
     enemyDistance: number | null
     /** Sources in the exit rooms the new base could mine (see countMineSources) */
     mineSources: number
+    /** The room's mineral if none of our bases has it, else null. Null too when it is not known */
+    newMineral: MineralConstant | null
 }
 
 /** A claim candidate paired with the base that would claim it, its figures and its score */
@@ -72,10 +79,25 @@ export function claimCosts(figures: ClaimFigures): {
     }
 }
 
-/** A candidate's score: its mine sources less its costs. Higher is better */
+/** What a candidate's mineral adds to its score, in mine sources */
+export function mineralBonus({ newMineral }: ClaimFigures): number {
+    if (!newMineral) return 0
+    return newMineral === RESOURCE_CATALYST ? CLAIM_SCORE.newCatalyst : CLAIM_SCORE.newMineral
+}
+
+/** A room's scouted mineral if it is not among those our bases have, else null */
+export function findNewMineral(
+    roomName: string,
+    ownMinerals: (MineralConstant | undefined)[],
+): MineralConstant | null {
+    const mineral = Memory.rooms[roomName]?.scout?.mineralType
+    return mineral && !ownMinerals.includes(mineral) ? mineral : null
+}
+
+/** A candidate's score: its mine sources and mineral bonus less its costs. Higher is better */
 export function claimScore(figures: ClaimFigures): number {
     const { reach, spacing, enemy, danger } = claimCosts(figures)
-    return figures.mineSources - reach - spacing - enemy - danger
+    return figures.mineSources + mineralBonus(figures) - reach - spacing - enemy - danger
 }
 
 /**

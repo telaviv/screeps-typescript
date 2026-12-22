@@ -6,6 +6,7 @@ import {
     claimScore,
     compareClaimPairs,
     countMineSources,
+    findNewMineral,
 } from '../../src/claim'
 
 /** A candidate 4 rooms from the claimer and from our rooms, enemies 6 away, no danger */
@@ -15,6 +16,7 @@ const room = (figures: Partial<ClaimFigures>): ClaimFigures => ({
     ownDistance: 4,
     enemyDistance: 6,
     mineSources: 4,
+    newMineral: null,
     ...figures,
 })
 
@@ -94,6 +96,35 @@ describe('claim ranking', () => {
         expect(
             claimScore(room({ ownDistance: null, enemyDistance: null, mineSources: 5 })),
         ).to.equal(5)
+    })
+
+    describe('minerals', () => {
+        const score = (figures: Partial<ClaimFigures>) => claimScore(room(figures))
+
+        it('adds a source for a mineral we do not have, and two for catalyst', () => {
+            expect(score({ newMineral: 'Z' }) - score({})).to.equal(1)
+            expect(score({ newMineral: 'X' }) - score({})).to.equal(2)
+        })
+
+        it('does not take a room next to an enemy for its mineral', () => {
+            expect(
+                choose(room({ newMineral: 'X', enemyDistance: 2 }), room({ enemyDistance: 6 })),
+            ).to.equal('B')
+        })
+
+        it('knows which scouted minerals are new to us', () => {
+            const g = global as any
+            const saved = g.Memory
+            g.Memory = {
+                rooms: { W1N1: { scout: { mineralType: 'X' } }, W2N2: { scout: {} } },
+            }
+            expect(findNewMineral('W1N1', ['H', 'O', undefined])).to.equal('X')
+            expect(findNewMineral('W1N1', ['H', 'X'])).to.equal(null)
+            // Scouted before the type was saved, and never scouted
+            expect(findNewMineral('W2N2', ['H', undefined])).to.equal(null)
+            expect(findNewMineral('W3N3', ['H'])).to.equal(null)
+            g.Memory = saved
+        })
     })
 
     it('ranks by score, then closeness to the claimer', () => {

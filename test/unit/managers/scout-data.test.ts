@@ -58,6 +58,14 @@ describe('scout data for a room whose state changed', () => {
         record()
         expect(safeRoomCallback(ROOM)).to.equal(true)
     })
+    it('saves where the mineral is and which one it is', () => {
+        const mineral = { pos: { x: 10, y: 20 }, mineralType: 'X' }
+        room.find = (type: number) => (type === FIND_MINERALS ? [mineral] : [])
+        record()
+        expect(room.memory.scout.mineralPosition).to.deep.equal({ x: 10, y: 20 })
+        expect(room.memory.scout.mineralType).to.equal('X')
+    })
+
     describe('how often a visible room is recorded', () => {
         const needs = () =>
             (new ScoutManager({} as any, new Map(), {}, Game.time) as any).needsScoutRecord(room)

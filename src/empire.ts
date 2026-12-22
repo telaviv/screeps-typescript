@@ -3,7 +3,13 @@ import { ENEMY_DISTANCE_BUFFER, MAX_CLAIM_DISTANCE, MAX_SAVIOR_DISTANCE } from '
 import { RoomDistanceInfo, World, findEnemyBaseDistance, isNearEnemyBase } from 'utils/world'
 import { RoomManager, RoomTask } from 'managers/room-manager'
 import WarDepartment, { SpawnWarMemory, WarMemory, WarStatus } from 'war-department'
-import { findClaimCapableRooms, findMyRooms, findSpawnRooms, hasNoSpawns } from 'utils/room'
+import {
+    findClaimCapableRooms,
+    findMyRooms,
+    findSpawnRooms,
+    getMineral,
+    hasNoSpawns,
+} from 'utils/room'
 import { HostileRecorder } from 'hostiles'
 import { ScoutManager } from 'managers/scout-manager'
 import { assignMines, canMine, findMiningBases } from 'managers/mine-manager'
@@ -21,6 +27,8 @@ import {
     claimScore,
     compareClaimPairs,
     countMineSources,
+    findNewMineral,
+    mineralBonus,
 } from 'claim'
 import { getConstructionFeaturesV3 } from 'construction-features'
 import { isClaimBlacklisted } from 'claim-blacklist'
@@ -68,12 +76,15 @@ function findClaimCandidates(): void {
     const show = (d: number | null) => (d === null ? `>${MAX_CLAIM_DISTANCE}` : String(d))
     const round = (n: number) => String(Math.round(n * 10) / 10)
     console.log(
-        'Ranked by score: mine sources less the costs of reach, spacing, enemies and danger',
+        'Ranked by score: mine sources and new minerals less the costs of reach, spacing, enemies and danger',
     )
     for (const p of pairs) {
         const cost = claimCosts(p)
         console.log(
             `${p.candidate} score ${round(p.score)} = mines ${p.mineSources}` +
+                ` + mineral ${mineralBonus(p)} (${
+                    Memory.rooms[p.candidate]?.scout?.mineralType ?? 'unknown'
+                })` +
                 ` - reach ${round(cost.reach)} (${p.distance} from ${p.claimer})` +
                 ` - spacing ${round(cost.spacing)} (own ${show(p.ownDistance)})` +
                 ` - enemy ${round(cost.enemy)} (enemy ${show(p.enemyDistance)})` +
@@ -404,6 +415,7 @@ export default class Empire {
             .filter((room) => room.energyCapacityAvailable >= 650)
             .map((room) => room.name)
         const myRooms = findMyRooms().map((room) => room.name)
+        const ownMinerals = findMyRooms().map((room) => getMineral(room)?.mineralType)
         const pairs: ClaimPair[] = []
         for (const candidate of candidates) {
             const ri = world.getClosestRoom(candidate, claimers, MAX_CLAIM_DISTANCE)
@@ -416,6 +428,7 @@ export default class Empire {
                 ownDistance,
                 enemyDistance: findEnemyBaseDistance(candidate, MAX_CLAIM_DISTANCE),
                 mineSources: countMineSources(candidate, (room) => canMine(room, candidates)),
+                newMineral: findNewMineral(candidate, ownMinerals),
             }
             pairs.push({
                 candidate,

@@ -131,6 +131,8 @@ export interface ScoutMemory {
     controllerPosition?: Position
     /** Position of the mineral */
     mineralPosition?: Position
+    /** Type of the mineral. Missing until the room is scouted again if its data is older */
+    mineralType?: MineralConstant
     /** Remaining safe mode ticks */
     safeMode?: number
     /** Game tick when respawn period expires (from closeTime) */
@@ -828,6 +830,7 @@ class ScoutManager {
         const mineral = room.find(FIND_MINERALS)[0]
         if (mineral) {
             scoutMemory.mineralPosition = { x: mineral.pos.x, y: mineral.pos.y }
+            scoutMemory.mineralType = mineral.mineralType
         }
         scoutMemory.version = SCOUT_VERSION
         scoutMemory.updatedAt = this.gameTime
