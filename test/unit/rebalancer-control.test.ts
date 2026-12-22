@@ -62,12 +62,14 @@ describe('rebalancer control', () => {
     describe('counting', () => {
         let sourceEnergy: number
         let storageFree: number
+        let hasStorage: boolean
         let rebalancers: any[]
         let room: any
 
         beforeEach(() => {
             sourceEnergy = 0
             storageFree = 10000
+            hasStorage = true
             rebalancers = [{ spawning: false, store: { getCapacity: () => 600 } }]
             room = {
                 name: 'W1N1',
@@ -92,7 +94,8 @@ describe('rebalancer control', () => {
                 storageLink: { x: 1, y: 3 },
             })
             stub(virtualStorage, 'getStorageStructures').callsFake(
-                () => [{ store: { getFreeCapacity: () => storageFree } }] as any,
+                () =>
+                    (hasStorage ? [{ store: { getFreeCapacity: () => storageFree } }] : []) as any,
             )
         })
 
@@ -113,6 +116,19 @@ describe('rebalancer control', () => {
             recordRebalancerTick(room)
             expect(room.memory.rebalancerControl.sourceWait).to.equal(0)
             expect(room.memory.rebalancerControl.storageFull).to.equal(1)
+        })
+
+        it('does not count ticks while the storage is still being built', () => {
+            sourceEnergy = 2000
+            hasStorage = false
+            for (let i = 0; i < CONTROL_WINDOW - 1; i++) {
+                recordRebalancerTick(room)
+            }
+            hasStorage = true
+            for (let i = 0; i < CONTROL_WINDOW; i++) {
+                recordRebalancerTick(room)
+            }
+            expect(rebalancerTarget(room)).to.equal(2)
         })
 
         it('does not measure a base without a rebalancer', () => {

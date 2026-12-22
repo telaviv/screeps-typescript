@@ -108,11 +108,12 @@ function isEnergyWaiting(room: Room, load: number): boolean {
 
 /**
  * Called once a tick for each base: counts the tick, and ends the window when due. Only bases with
- * a rebalancer are measured.
+ * a rebalancer and a place to store energy are measured: while the storage is being built where its
+ * container was, there is none.
  */
 export function recordRebalancerTick(room: Room): void {
     const rebalancers = getCreeps('rebalancer', room).filter((creep) => !creep.spawning)
-    if (rebalancers.length === 0) {
+    if (rebalancers.length === 0 || getStorageStructures(room.name).length === 0) {
         return
     }
     const control = getControl(room)
