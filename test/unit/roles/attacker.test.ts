@@ -4,6 +4,7 @@ import roleAttacker, { Attacker, calculateParts } from '../../../src/roles/attac
 import { filter } from 'lodash'
 import * as creepUtils from '../../../src/utils/creep'
 import * as parking from '../../../src/utils/parking'
+import * as roomPosition from '../../../src/utils/room-position'
 import * as travel from '../../../src/utils/travel'
 
 describe('attacker', () => {
@@ -186,6 +187,25 @@ describe('attacker', () => {
                 roleAttacker.run(creep as unknown as Attacker)
                 expect(cleanup.calledOnce).to.equal(true)
                 expect(move.called).to.equal(false)
+            })
+
+            it('attacks a hostile next to the exit and steps in past it', () => {
+                const hostile = { getActiveBodyparts: () => 1 }
+                const creep = setup([hostile]) as any
+                const inside = { x: 1, y: 26, lookFor: () => [] }
+                creep.room = Game.rooms.W1N1
+                creep.pos.findInRange = () => [hostile]
+                creep.pos.getDirectionTo = () => BOTTOM_RIGHT
+                creep.pos.isNearTo = () => true
+                creep.pos.getRangeTo = () => 1
+                creep.attack = sinon.stub().returns(OK)
+                creep.move = sinon.stub()
+                sinon
+                    .stub(roomPosition, 'getNonObstacleNeighbors')
+                    .returns([{ x: 0, y: 26, lookFor: () => [] }, inside] as any)
+                roleAttacker.run(creep as unknown as Attacker)
+                expect(creep.attack.calledOnceWith(hostile)).to.equal(true)
+                expect(creep.move.calledOnceWith(BOTTOM_RIGHT)).to.equal(true)
             })
 
             it('stays away from its target room once it saw it empty, even out of sight', () => {

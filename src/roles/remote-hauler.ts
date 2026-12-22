@@ -71,6 +71,19 @@ function isRemoteHaulerMemory(
     return memory.role === 'remote-hauler'
 }
 
+/**
+ * Has a remote hauler back at the base early deliver what it carries. Returns whether the creep is
+ * one with something to deliver.
+ */
+export function bringHome(creep: Creep): boolean {
+    const memory = creep.memory as ResourceCreepMemory
+    if (!isRemoteHaulerMemory(memory) || creep.store.getUsedCapacity() === 0) {
+        return false
+    }
+    memory.isLoaded = true
+    return true
+}
+
 export function isRebalancer(creep: Creep): creep is RemoteHauler {
     return (creep as LogisticsCreep).memory.role === ROLE
 }
@@ -184,7 +197,7 @@ export class RemoteHaulerCreep {
             )
         }
 
-        if (isHome && this.allPickupsFree()) {
+        if (isHome && this.allPickupsFree() && !this.memory.isLoaded) {
             // A trip it can't finish would end with the hauler dying in the mine
             if (this.creep.ticksToLive && this.creep.ticksToLive < this.tripTicks()) {
                 this.recycle()

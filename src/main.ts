@@ -55,6 +55,7 @@ import {
 } from 'managers/build-manager'
 import { keepMemory, reuseMemory } from 'utils/memory-reuse'
 import { recordSpawnTick } from 'energy-hauler-control'
+import { evacuate } from 'evacuation'
 import { recordRebalancerTick } from 'rebalancer-control'
 import migrate from 'migrations'
 import { runSpawn } from './spawn'
@@ -330,6 +331,9 @@ const runCreep = wrap((creepName: string) => {
 }, 'main:runCreep')
 
 function runCreepRole(creep: Creep): void {
+    if (evacuate(creep)) {
+        return
+    }
     const debugStart = Memory.creepRunDebugEnabled ? Game.cpu.getUsed() : 0
     if (creep.memory.role === 'harvester') {
         roleHarvester.run(creep as unknown as Harvester)

@@ -4,6 +4,7 @@ import { getCreeps, goHome, recycle, wander } from 'utils/creep'
 import { fromBodyPlan } from 'utils/parts'
 import { getHostileConstructionSites, getInjuredCreeps } from 'utils/room'
 import { HostileRecorder } from 'hostiles'
+import { getNonObstacleNeighbors, isAtEdge } from 'utils/room-position'
 import { parkOffRoad } from 'utils/parking'
 import { wrap } from 'utils/profiling'
 
@@ -169,6 +170,9 @@ const roleAttacker = {
         }
 
         if (!roleAttacker.isInRoom(creep)) {
+            if (roleAttacker.fightAtExit(creep)) {
+                return
+            }
             // A target room in sight with nothing to fight is not worth going to. Without this the
             // attacker steps back and forth between it and home, which it heads for from there.
             const target = Game.rooms[creep.memory.roomName]
@@ -358,6 +362,29 @@ const roleAttacker = {
             creep.pos.x < 49 &&
             creep.pos.y < 49
         )
+    },
+
+    /**
+     * Fights a hostile creep next to the exit the attacker enters its target room by, and steps
+     * into the room past it. Without this a hostile in the way sends it back and forth between the
+     * rooms, hit each time. Returns false if there is none.
+     */
+    fightAtExit(creep: Attacker): boolean {
+        if (creep.room.name !== creep.memory.roomName) {
+            return false
+        }
+        const [hostile] = sortHostiles(creep.pos)(creep.pos.findInRange(FIND_HOSTILE_CREEPS, 1))
+        if (!hostile) {
+            return false
+        }
+        creep.attack(hostile)
+        const inside = getNonObstacleNeighbors(creep.pos).find(
+            (pos) => !isAtEdge(pos) && pos.lookFor(LOOK_CREEPS).length === 0,
+        )
+        if (inside) {
+            creep.move(creep.pos.getDirectionTo(inside))
+        }
+        return true
     },
 
     /**
