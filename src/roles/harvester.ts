@@ -21,6 +21,9 @@ const MAX_WORK_PARTS = 5
 
 const ROLE = 'harvester'
 
+/** Replacements are sent this long before a harvester dies, to cover spawning and travel */
+const REPLACEMENT_TICKS = 150
+
 /** Body plans for harvesters, sorted from largest to smallest */
 const BODY_PLANS = [
     { [MOVE]: 11, [WORK]: 11, [CARRY]: 1 },
@@ -47,6 +50,11 @@ interface HarvesterMemory extends ResourceCreepMemory {
     role: 'harvester'
     pos: FlatRoomPosition
     source: Id<Source>
+}
+
+/** Whether the harvester does not need a replacement yet. A spawning one has no ticksToLive. */
+export function isLasting(harvester: Creep): boolean {
+    return (harvester.ticksToLive ?? Infinity) > REPLACEMENT_TICKS
 }
 
 /**
@@ -88,7 +96,9 @@ export class HarvesterCreep {
         }
 
         if (!this.isAtHarvestPos()) {
-            this.moveToHarvestPos()
+            if (!this.isWaitingForSpot()) {
+                this.moveToHarvestPos()
+            }
             return
         }
 
@@ -160,6 +170,16 @@ export class HarvesterCreep {
             this.creep.pos.x === this.harvestPos.x &&
             this.creep.pos.y === this.harvestPos.y &&
             this.creep.pos.roomName === this.harvestPos.roomName
+        )
+    }
+
+    /** Whether it is next to its spot while the harvester it replaces still stands there */
+    private isWaitingForSpot(): boolean {
+        return (
+            this.creep.pos.inRangeTo(this.harvestPos, 1) &&
+            this.harvestPos
+                .lookFor(LOOK_CREEPS)
+                .some((creep) => creep.my && creep.memory.role === ROLE)
         )
     }
 

@@ -3,7 +3,7 @@ import * as sinon from 'sinon'
 import SourceManager from '../../../src/managers/source-manager'
 import * as constructionFeatures from '../../../src/construction-features'
 
-describe('SourceManager.getNextAvailableAuxHarvestPosition()', () => {
+describe('SourceManager', () => {
     const harvester = (roomName: string, x: number) =>
         ({
             room: { name: roomName },
@@ -52,6 +52,23 @@ describe('SourceManager.getNextAvailableAuxHarvestPosition()', () => {
         sinon.stub(manager, 'harvesters').get(() => [harvester('W2N1', 10)])
         const pos = manager.getNextAvailableAuxHarvestPosition()
         expect(pos?.x).to.equal(11)
+    })
+
+    it('replaces the container harvester before it dies', () => {
+        const withLife = (ticksToLive?: number) => {
+            const creep: any = harvester('W1N1', 10)
+            Object.assign(creep.memory, { role: 'harvester', source: 'src' })
+            return Object.assign(creep, { ticksToLive })
+        }
+        const harvesters = sinon.stub(manager, 'harvesters')
+        harvesters.get(() => [withLife(151)])
+        expect(manager.hasContainerHarvester()).to.equal(true)
+        harvesters.get(() => [withLife(150)])
+        expect(manager.hasContainerHarvester()).to.equal(false)
+        expect(manager.hasEnoughHarvesters()).to.equal(false)
+        // The replacement counts from the moment it is spawning
+        harvesters.get(() => [withLife(150), withLife(undefined)])
+        expect(manager.hasContainerHarvester()).to.equal(true)
     })
 
     it('leaves the source to its harvester once it is in the room', () => {

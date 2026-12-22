@@ -1,6 +1,7 @@
 import { SinonStub, restore, stub } from 'sinon'
 import { expect } from 'chai'
 
+import * as CreepUtils from '../../../src/utils/creep'
 import roleHarvester from '../../../src/roles/harvester'
 
 const ROOM = 'W57S36'
@@ -91,5 +92,45 @@ describe('harvester container building', () => {
         run(0, 0)
         expect(build.called).to.equal(false)
         expect(harvest.called).to.equal(true)
+    })
+})
+
+describe('harvester arriving before the old one dies', () => {
+    let originalRoomPosition: unknown
+
+    beforeEach(() => (originalRoomPosition = (global as any).RoomPosition))
+
+    afterEach(() => {
+        restore()
+        ;(global as any).RoomPosition = originalRoomPosition
+    })
+
+    const moves = (near: boolean, onSpot: string[]): boolean => {
+        ;(global as any).RoomPosition = class {
+            constructor(public x: number, public y: number, public roomName: string) {}
+            lookFor = () => onSpot.map((role) => ({ my: true, memory: { role } }))
+        }
+        const move = stub(CreepUtils, 'moveToStationaryPoint').returns(OK)
+        roleHarvester.run({
+            name: 'harvester',
+            room: { name: ROOM },
+            pos: { x: 29, y: 14, roomName: ROOM, inRangeTo: () => near },
+            memory: { role: 'harvester', pos: { x: 30, y: 14, roomName: ROOM }, tasks: [] },
+        } as any)
+        return move.called
+    }
+
+    it('waits next to the spot while the old one is on it', () => {
+        expect(moves(true, ['harvester'])).to.equal(false)
+    })
+
+    it('walks up to it, and takes it once the old one is gone', () => {
+        expect(moves(false, ['harvester'])).to.equal(true)
+        restore()
+        expect(moves(true, [])).to.equal(true)
+    })
+
+    it('does not wait for another creep passing over it', () => {
+        expect(moves(true, ['energy-hauler'])).to.equal(true)
     })
 })

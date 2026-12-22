@@ -15,6 +15,7 @@ import { ClaimerMemory } from 'roles/claim'
 import { HealerMemory } from 'roles/healer'
 import { LogisticsCreep, PREFERENCE_WORKER, TASK_REPAIRING } from 'roles/logistics-constants'
 import { RemoteHaulerMemory } from 'roles/remote-hauler'
+import { isLasting } from 'roles/harvester'
 import { DEFAULT_HAULER_ROUND_TRIP_TIME, haulerRoundTripTicks } from 'utils/mine-travel'
 import { getAllHarvesters, getCreeps, getLogisticsCreeps } from 'utils/creep'
 import { getNonObstacleNeighbors } from 'utils/room-position'
@@ -25,8 +26,6 @@ import { World } from 'utils/world'
 const MIN_RESERVATION_TICKS = 3500
 /** Below this the reservation is renewed before anything else, so that it does not run out */
 const URGENT_RESERVATION_TICKS = 300
-/** Replacements for harvesters are sent this long before they die, to cover spawning and travel */
-const HARVESTER_REPLACEMENT_TICKS = 150
 const MAX_BUILD_PARTS = 15
 /** Construction progress left per WORK part that should be building */
 const PROGRESS_PER_BUILD_PART = 1000
@@ -500,14 +499,16 @@ export class MineManager {
     getNextHarvesterTarget(): { source: Id<Source>; pos: RoomPosition } | null {
         const sources = getStationaryPointsMine(this.roomName)?.sources ?? {}
         for (const [id, { x, y }] of Object.entries(sources)) {
-            const hasHarvester = getAllHarvesters().some(
-                ({ memory: { pos, source }, ticksToLive }) =>
+            const hasHarvester = getAllHarvesters().some((harvester) => {
+                const { pos, source } = harvester.memory
+                return (
                     source === id &&
                     pos.roomName === this.roomName &&
                     pos.x === x &&
                     pos.y === y &&
-                    (ticksToLive ?? Infinity) > HARVESTER_REPLACEMENT_TICKS,
-            )
+                    isLasting(harvester)
+                )
+            })
             if (!hasHarvester) {
                 return { source: id as Id<Source>, pos: new RoomPosition(x, y, this.roomName) }
             }

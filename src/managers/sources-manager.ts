@@ -89,7 +89,7 @@ export default class SourcesManager {
         return true
     }
 
-    /** Checks if all sources have a harvester at the container position */
+    /** Checks if all sources have a harvester at the container position that is not about to die */
     @profile
     public hasAllContainerHarvesters(): boolean {
         return this.sourceManagers.every((sourceManager) => sourceManager.hasContainerHarvester())

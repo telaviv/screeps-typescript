@@ -1,7 +1,7 @@
 import filter from 'lodash/filter'
 
 import * as Logger from 'utils/logger'
-import { Harvester, isHarvester } from 'roles/harvester'
+import { Harvester, isHarvester, isLasting } from 'roles/harvester'
 import { getAllHarvesters, getLogisticsCreeps } from 'utils/creep'
 import { LogisticsCreep } from 'roles/logistics-constants'
 import { MiningTask } from 'tasks/mining/types'
@@ -129,14 +129,15 @@ export default class SourceManager {
         )
     }
 
-    /** Checks if a harvester is at the container position */
+    /** Checks if a harvester that needs no replacement yet has the container position */
     public hasContainerHarvester(): boolean {
         return this.harvesters.some((harvester: Creep) => {
             return (
                 isHarvester(harvester) &&
                 harvester.memory.source === this.id &&
                 harvester.memory.pos.x === this.containerPosition.x &&
-                harvester.memory.pos.y === this.containerPosition.y
+                harvester.memory.pos.y === this.containerPosition.y &&
+                isLasting(harvester)
             )
         })
     }
