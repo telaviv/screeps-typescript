@@ -129,7 +129,7 @@ Key features:
 
 ### controller-hauler.ts
 
-**Purpose**: Feeds the container that stands in for the controller link until RCL 6.
+**Purpose**: Feeds the container that stands in for the controller link until that is built.
 
 Key features:
 

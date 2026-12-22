@@ -1,7 +1,6 @@
 import { expect } from 'chai'
 import { SinonStub, restore, stub } from 'sinon'
 
-import * as LinkManagerModule from '../../../src/managers/link-manager'
 import * as RoomUtils from '../../../src/utils/room'
 import * as VirtualStorage from '../../../src/utils/virtual-storage'
 import * as constructionFeatures from '../../../src/construction-features'
@@ -12,6 +11,16 @@ import BuildManager from '../../../src/managers/build-manager'
 describe('BuildManager and the controller container', () => {
     let site: SinonStub
     let savedRoomPosition: unknown
+    let built: { x: number; y: number }[]
+    /** The controller is nearer to the storage than one source, and farther than the other */
+    const plan = {
+        storage: { x: 21, y: 12 },
+        controller: { x: 37, y: 23 },
+        sourceContainers: [
+            { container: { x: 48, y: 12 }, link: { x: 47, y: 12 } },
+            { container: { x: 30, y: 12 }, link: { x: 29, y: 12 } },
+        ],
+    }
 
     beforeEach(() => {
         savedRoomPosition = (global as any).RoomPosition
@@ -19,9 +28,8 @@ describe('BuildManager and the controller container', () => {
             constructor(public x: number, public y: number, public roomName: string) {}
         }
         site = stub(RoomUtils, 'makeConstructionSite').returns(OK)
-        stub(constructionFeatures, 'getCalculatedLinks').returns({
-            controller: { x: 37, y: 23 },
-        } as any)
+        built = []
+        stub(constructionFeatures, 'getCalculatedLinks').returns(plan as any)
     })
 
     afterEach(() => {
@@ -31,6 +39,10 @@ describe('BuildManager and the controller container', () => {
 
     const managerFor = (level: number, stored: number | null) => {
         const room: any = { name: 'W1N1', memory: {}, controller: { level } }
+        room.find = () =>
+            built.map(({ x, y }) => ({
+                pos: { isEqualTo: (pos: any) => pos.x === x && pos.y === y },
+            }))
         if (stored !== null) {
             room.storage = { store: { getUsedCapacity: () => stored } }
         }
@@ -58,25 +70,17 @@ describe('BuildManager and the controller container', () => {
         expect(managerFor(4, 40000).canBuildControllerContainer()).to.equal(false)
     })
 
-    it('takes containers down only where a link can be built', () => {
-        const order = [
-            { x: 1, y: 1 },
-            { x: 2, y: 2 },
-            { x: 37, y: 23 },
-        ]
-        stub(LinkManagerModule, 'getLinkBuildOrder').returns(order)
-        const destroyed = (level: number) => {
+    it('takes a container down only when the link on its tile is next', () => {
+        const destroyed = (level: number, links: { x: number; y: number }[]) => {
+            built = links
             const gone: number[] = []
             const manager = managerFor(level, null)
-            manager.room.lookForAt = (_type: string, x: number) => [
-                { structureType: STRUCTURE_CONTAINER, destroy: () => gone.push(x) },
-            ]
-            for (const name of Object.getOwnPropertyNames(BuildManager.prototype)) {
-                if (name.startsWith('canBuild')) {
-                    manager[name] = () => false
-                }
-            }
-            for (const name of Object.keys(manager)) {
+            manager.room.lookForAt = (_type: string, x: number) =>
+                x === 37
+                    ? [{ structureType: STRUCTURE_CONTAINER, destroy: () => gone.push(x) }]
+                    : []
+            const names = Object.getOwnPropertyNames(BuildManager.prototype)
+            for (const name of [...names, ...Object.keys(manager)]) {
                 if (name.startsWith('canBuild')) {
                     manager[name] = () => false
                 }
@@ -84,11 +88,14 @@ describe('BuildManager and the controller container', () => {
             manager.hasNonWallSite = () => false
             manager.removeLinkAheadOfTurn = () => false
             manager.canBuildLinks = () => true
-            manager.buildNextStructure = () => true
-            manager.ensureNonWallSite()
-            return gone
+            manager.buildNextStructure = stub().returns(true)
+            // No site goes up in the tick a container goes: it would be for a later link
+            expect(manager.ensureNonWallSite()).to.equal(gone.length === 0)
+            return gone.length > 0
         }
-        expect(destroyed(5)).to.deep.equal([1, 2])
-        expect(destroyed(6)).to.deep.equal([1, 2, 37])
+        expect(destroyed(5, [])).to.equal(false)
+        expect(destroyed(5, [plan.storage])).to.equal(false)
+        expect(destroyed(6, [plan.storage])).to.equal(false)
+        expect(destroyed(6, [plan.storage, plan.sourceContainers[0].link])).to.equal(true)
     })
 })

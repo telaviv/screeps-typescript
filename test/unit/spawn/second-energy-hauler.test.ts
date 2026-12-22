@@ -10,7 +10,8 @@ import { linkStrategy, swarmStrategy } from '../../../src/spawn/strategy/rcl-2'
 import { RoomManager } from '../../../src/managers/room-manager'
 import roleStaticLinkHauler from '../../../src/roles/static-link-hauler'
 import roleStaticUpgrader from '../../../src/roles/static-upgrader'
-import roleRebalancer from '../../../src/roles/rebalancer'
+import roleRebalancer, { MAX_CARRY, MAX_CARRY_WITH_LINKS } from '../../../src/roles/rebalancer'
+import * as linkManager from '../../../src/managers/link-manager'
 import * as virtualStorage from '../../../src/utils/virtual-storage'
 import * as strategyUtils from '../../../src/spawn/strategy/utils'
 import * as TimeCache from '../../../src/utils/time-cache'
@@ -106,6 +107,40 @@ describe('swarm strategy: the 2nd energy hauler', () => {
         it('keeps 2, even when the control asks for 3', () => {
             runLinkStrategy(1400)
             expect(createHauler.called).to.equal(false)
+        })
+
+        it('keeps a small rebalancer, or as many as the control asks for without source links', () => {
+            const createRebalancer = stub(roleRebalancer, 'create').returns(OK)
+            stub(virtualStorage, 'getStorageStructures').returns([{ id: 'storage1' }] as any)
+            const linked = stub(linkManager, 'hasLinkedSource').returns(true)
+            const game = (global as any).Game
+            runLinkStrategy(1400)
+            expect(createRebalancer.lastCall.args[3]).to.equal(MAX_CARRY_WITH_LINKS)
+            game.creeps.r = {
+                ...game.creeps.h,
+                name: 'r',
+                memory: { home: 'W1N1', tasks: [], role: 'rebalancer' },
+            }
+            const run = () => {
+                createRebalancer.resetHistory()
+                TimeCache.clearAll()
+                const memory = {
+                    rebalancerControl: { target: 2, ticks: 0, sourceWait: 0, rebalancerIdle: 0 },
+                }
+                ;(global as any).Memory.rooms.W1N1 = memory
+                const room = {
+                    name: 'W1N1',
+                    energyAvailable: 2300,
+                    energyCapacityAvailable: 2300,
+                    memory,
+                    find: () => [],
+                }
+                linkStrategy({ room } as unknown as StructureSpawn)
+                return createRebalancer
+            }
+            expect(run().called).to.equal(false)
+            linked.returns(false)
+            expect(run().lastCall.args[3]).to.equal(MAX_CARRY)
         })
 
         it('spawns a replacement for one about to die, so 3 for a while', () => {

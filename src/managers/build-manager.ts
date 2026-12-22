@@ -37,10 +37,14 @@ import {
     makeConstructionSite,
     makeSpawnConstructionSite,
 } from 'utils/room'
-import { findLinkAheadOfTurn, getLinkBuildOrder } from 'managers/link-manager'
+import {
+    findLinkAheadOfTurn,
+    getLinkBuildOrder,
+    getNextLink,
+    isControllerLinkAllowed,
+} from 'managers/link-manager'
 import { canSpendSurplus } from 'storage-pacing'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
-import { isControllerLinkAllowed } from 'utils/controller-container'
 import { profile, wrap } from 'utils/profiling'
 import { isUnbuildableNextToExit } from 'stamps/exits'
 import { Position } from 'types'
@@ -245,16 +249,19 @@ export default class BuildManager {
         }
 
         if (this.canBuildLinks()) {
-            // Destroy any container where a link can be built now. The controller's stays until then.
-            const allowed = LINK_COUNTS[this.controllerLevel] || 0
-            for (const linkPos of getLinkBuildOrder(this.room).slice(0, allowed)) {
-                const container = this.room
-                    .lookForAt(LOOK_STRUCTURES, linkPos.x, linkPos.y)
+            // A container on the next link's tile has to go first. The controller's is in use until
+            // then.
+            const next = getNextLink(this.room)
+            const container =
+                next &&
+                this.room
+                    .lookForAt(LOOK_STRUCTURES, next.x, next.y)
                     .find((s) => s.structureType === STRUCTURE_CONTAINER)
-                if (container) {
-                    Logger.warning('ensureNonWallSite:link:container-exists', this.room.name)
-                    container.destroy()
-                }
+            if (container) {
+                Logger.warning('ensureNonWallSite:link:container-exists', this.room.name)
+                container.destroy()
+                // The link's site can go up once the game has removed it
+                return false
             }
             return this.buildNextStructure(STRUCTURE_LINK)
         }

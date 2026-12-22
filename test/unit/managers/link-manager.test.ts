@@ -7,6 +7,8 @@ import LinkManager, {
     findLinkAheadOfTurn,
     getLinkBuildOrder,
     isAtLinkedSource,
+    isControllerLinkAllowed,
+    isControllerLinkNext,
 } from '../../../src/managers/link-manager'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -41,28 +43,56 @@ describe('link planning', () => {
         savedRoomPosition = g.RoomPosition
         g.RoomPosition = TestRoomPosition
         built = []
-        links = stub(ConstructionFeatures, 'getCalculatedLinks').returns({
+        links = stub(ConstructionFeatures, 'getCalculatedLinks')
+        plan(controller)
+    })
+
+    const plan = (controllerLink: { x: number; y: number }) =>
+        links.returns({
             storage,
-            controller,
+            controller: controllerLink,
             sourceContainers: [
                 { source: 'a', container: { x: 31, y: 25 }, link: near },
                 { source: 'b', container: { x: 46, y: 25 }, link: far },
             ],
         } as any)
-    })
 
     afterEach(() => {
         links.restore()
         g.RoomPosition = savedRoomPosition
     })
 
-    it('builds the controller link third, and the nearer source last', () => {
+    it('builds the storage link first, then the farthest from it', () => {
         expect(getLinkBuildOrder(room)).to.deep.equal([storage, far, controller, near])
+        plan({ x: 2, y: 25 })
+        expect(getLinkBuildOrder(room)).to.deep.equal([storage, { x: 2, y: 25 }, far, near])
+        plan({ x: 24, y: 24 })
+        expect(getLinkBuildOrder(room)).to.deep.equal([storage, far, near, { x: 24, y: 24 }])
     })
 
-    it('counts a source link already built as the first, so none has to move', () => {
+    it('counts a link already built as the first, so none has to move', () => {
         built = [storage, near]
-        expect(getLinkBuildOrder(room)).to.deep.equal([storage, near, controller, far])
+        expect(getLinkBuildOrder(room)).to.deep.equal([storage, near, far, controller])
+    })
+
+    it('has the controller wait for its link as long as its distance says', () => {
+        const allowedAt = (level: number) =>
+            isControllerLinkAllowed(Object.assign(Object.create(room), { controller: { level } }))
+        expect([4, 5, 6, 7].map(allowedAt)).to.deep.equal([false, false, true, true])
+        plan({ x: 2, y: 25 })
+        expect([4, 5, 6, 7].map(allowedAt)).to.deep.equal([false, true, true, true])
+        plan({ x: 24, y: 24 })
+        expect([4, 5, 6, 7].map(allowedAt)).to.deep.equal([false, false, false, true])
+    })
+
+    it('keeps the controller container until its link is the next one', () => {
+        plan({ x: 2, y: 25 })
+        const atFive = Object.assign(Object.create(room), { controller: { level: 5 } })
+        expect(isControllerLinkNext(atFive)).to.equal(false)
+        built = [storage]
+        expect(isControllerLinkNext(atFive)).to.equal(true)
+        built = [storage, { x: 2, y: 25 }]
+        expect(isControllerLinkNext(atFive)).to.equal(false)
     })
 
     describe('a link ahead of its turn', () => {
@@ -71,9 +101,14 @@ describe('link planning', () => {
             return found && { link: { x: found.link.pos.x, y: found.link.pos.y }, ...found.missing }
         }
 
-        it('is the nearer source link while the controller link is missing', () => {
+        it('is the nearest one while the storage link is missing', () => {
+            built = [controller, near, far]
+            expect(ahead(3)).to.deep.equal({ link: near, ...storage })
+        })
+
+        it('is none while the controller link is missing: a container stands in for it', () => {
             built = [storage, near, far]
-            expect(ahead(3)).to.deep.equal({ link: near, ...controller })
+            expect(ahead(3)).to.equal(null)
         })
 
         it('is none while the room may build another link', () => {
@@ -161,8 +196,19 @@ describe('LinkManager feeding the controller link from the storage', () => {
     it('leaves the storage its energy below the target', () => {
         stored = 100000
         const storageLink = makeLink(450)
-        new LinkManager(storageLink, makeLink(300), []).run()
+        new LinkManager(storageLink, makeLink(300), [makeLink(0)]).run()
         expect(storageLink.transferEnergy.called).to.equal(false)
+    })
+
+    it('feeds it down to the floor when no source has a link', () => {
+        stored = 60000
+        const storageLink = makeLink(450)
+        new LinkManager(storageLink, makeLink(300), []).run()
+        expect(storageLink.transferEnergy.called).to.equal(true)
+        stored = 50000
+        const atFloor = makeLink(450)
+        new LinkManager(atFloor, makeLink(300), []).run()
+        expect(atFloor.transferEnergy.called).to.equal(false)
     })
 
     it('waits while the controller link has plenty, or the storage link cools down', () => {

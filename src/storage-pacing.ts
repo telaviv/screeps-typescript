@@ -61,6 +61,13 @@ export function storageFloor(room: Room): number {
     return STORAGE_FLOOR[room.controller?.level ?? 0] ?? 0
 }
 
+/** Whether the room's storage holds more than the floor, so it has energy for optional spending */
+export function isAboveStorageFloor(room: Room): boolean {
+    return (
+        !!room.storage && room.storage.store.getUsedCapacity(RESOURCE_ENERGY) > storageFloor(room)
+    )
+}
+
 /** Whether the room's storage holds at least the target, above which spending is not limited */
 export function isAboveStorageTarget(room: Room): boolean {
     const target = storageFloor(room) * STORAGE_TARGET_MULTIPLIER

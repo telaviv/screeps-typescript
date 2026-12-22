@@ -167,7 +167,7 @@ export class RebalancerCreep {
 }
 
 /** CARRY parts of a rebalancer that brings in the energy of all sources */
-const MAX_CARRY = 12
+export const MAX_CARRY = 12
 /**
  * CARRY parts in a base on links, which bring in part of the energy: the rebalancers there were
  * about 40% full with 12, so this leaves room for more than they usually carry

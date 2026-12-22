@@ -111,6 +111,8 @@ describe('upgraders in rooms with links', () => {
             Object.assign(room, {
                 energyAvailable: 2300,
                 energyCapacityAvailable: 2300,
+                controller: { level: 6 },
+                storage: { store: { getUsedCapacity: () => 60000 } },
                 find: () => [],
             })
             spawn = { id: 'spawn', name: 'Spawn1', room, spawning: null, spawnCreep } as any

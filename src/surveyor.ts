@@ -38,7 +38,7 @@ import BUNKER from 'stamps/bunker'
 import { Mine } from 'managers/mine-manager'
 import { SubscriptionEvent } from 'pub-sub/constants'
 import { destroyMovementStructures } from 'construction-movement'
-import { isControllerLinkAllowed } from 'utils/controller-container'
+import { isControllerLinkNext } from 'managers/link-manager'
 import { publish } from 'pub-sub/pub-sub'
 
 import { PREFERENCE_WORKER } from 'roles/logistics-constants'
@@ -626,7 +626,7 @@ export function calculateBuildingDiff(
             }
             // if there's a container temporarily replacing a link, don't worry about it
             const links = getCalculatedLinks(room)
-            if (links && !isControllerLinkAllowed(room)) {
+            if (links && !isControllerLinkNext(room)) {
                 const controllerLink = links.controller
                 if (
                     controllerLink.x === builtStructure.pos.x &&
@@ -870,9 +870,9 @@ function clearInvalidConstructionSites(room: Room, features: ConstructionFeature
                 continue // This is a valid virtual storage container
             }
 
-            // Special case: allow virtual controller link containers (before RCL 6)
+            // Special case: allow virtual controller link containers (until the link's turn)
             const links = getCalculatedLinks(room)
-            if (links && !isControllerLinkAllowed(room)) {
+            if (links && !isControllerLinkNext(room)) {
                 const controllerLink = links.controller
                 if (
                     controllerLink &&

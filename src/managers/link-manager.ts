@@ -1,8 +1,8 @@
 import * as Logger from 'utils/logger'
 import { Position } from 'types'
 import { getCalculatedLinks } from 'construction-features'
-import { isAboveStorageTarget } from 'storage-pacing'
-import { getLinks } from 'utils/room'
+import { isAboveStorageFloor, isAboveStorageTarget } from 'storage-pacing'
+import { LINK_COUNTS, getLinks } from 'utils/room'
 import sortBy from 'lodash/sortBy'
 
 /** The storage tops up the controller link when it holds less than this */
@@ -77,10 +77,20 @@ export function areSourcesLinked(room: Room): boolean {
     )
 }
 
+/** Whether at least one source of a room has its link built */
+export function hasLinkedSource(room: Room): boolean {
+    const links = getCalculatedLinks(room)
+    return (
+        links !== null &&
+        links.sourceContainers.some(({ container }) => isLinkedSourceContainer(room, container))
+    )
+}
+
 /**
- * The order a room's links are built in: the storage's, one source's, the controller's, then the
- * other source's, which a rebalancer serves until then. The first source is the one that already
- * has its link, or else the one farther from the storage, as it is the longer way to carry.
+ * The order a room's links are built in: the storage's, as every other link works with it, then
+ * the ones farthest from the storage, as each saves creeps the walk. Links already built stay
+ * ahead of the missing ones, so that none has to move. Until its link is built, a source is served
+ * by a rebalancer and the controller by a controller hauler.
  */
 export function getLinkBuildOrder(room: Room): Position[] {
     const links = getCalculatedLinks(room)
@@ -88,14 +98,40 @@ export function getLinkBuildOrder(room: Room): Position[] {
         return []
     }
     const { storage, controller } = links
-    const [first, ...others] = sortBy(
-        links.sourceContainers.map(({ link }) => link),
+    const others = sortBy(
+        [controller, ...links.sourceContainers.map(({ link }) => link)],
         [
             (link) => (getLinkFromPosition(room, link) ? 0 : 1),
             (link) => -Math.max(Math.abs(link.x - storage.x), Math.abs(link.y - storage.y)),
         ],
     )
-    return [storage, first, controller, ...others]
+    return [storage, ...others]
+}
+
+/** The positions, in build order, of the links the controller level allows */
+function getAllowedLinks(room: Room): Position[] {
+    return getLinkBuildOrder(room).slice(0, LINK_COUNTS[room.controller?.level ?? 0])
+}
+
+/** The position of the link to build next, or undefined if all that are allowed are built */
+export function getNextLink(room: Room): Position | undefined {
+    return getAllowedLinks(room).find((pos) => !getLinkFromPosition(room, pos))
+}
+
+function isControllerLink(room: Room, pos: Position): boolean {
+    const controller = getCalculatedLinks(room)?.controller
+    return controller?.x === pos.x && controller.y === pos.y
+}
+
+/** Whether the controller's link is among those the controller level allows */
+export function isControllerLinkAllowed(room: Room): boolean {
+    return getAllowedLinks(room).some((pos) => isControllerLink(room, pos))
+}
+
+/** Whether the controller's link is the one to build next */
+export function isControllerLinkNext(room: Room): boolean {
+    const next = getNextLink(room)
+    return next !== undefined && isControllerLink(room, next)
 }
 
 /**
@@ -206,14 +242,16 @@ export default class LinkManager {
 
     /**
      * Whether the storage should send energy to the controller link: the link runs low while the
-     * storage is above its target. Below the target, upgrading gets only what the sources send.
+     * storage is above its target. Below the target, upgrading gets only what the sources send. If
+     * no source has a link to send with, the storage feeds it down to its floor.
      */
     public get isFeedingController(): boolean {
         return (
             this.storageLink !== null &&
             this.controllerLink !== null &&
             this.controllerLink.store.getUsedCapacity(RESOURCE_ENERGY) < CONTROLLER_LINK_REFILL &&
-            isAboveStorageTarget(this.storageLink.room)
+            (isAboveStorageTarget(this.storageLink.room) ||
+                (this.sourceLinks.length === 0 && isAboveStorageFloor(this.storageLink.room)))
         )
     }
 
