@@ -360,12 +360,10 @@ describe('creeps for mines', () => {
             expect(builder().noSuicide).to.equal(true)
         })
 
-        it('lets a harvester that can carry energy build its own container', () => {
+        it('sends a builder for a container whose harvester can carry energy too', () => {
             sites = [site(STRUCTURE_CONTAINER, 3500)]
-            expect(manager().hasEnoughConstructionParts()).to.equal(false)
-            // Still on its way: addCreep puts it in the base
             addHarvester({ [WORK]: 6, [CARRY]: 1 })
-            expect(manager().hasEnoughConstructionParts()).to.equal(true)
+            expect(manager().getMissingBuildParts()).to.equal(4)
         })
 
         it('asks for a bigger crew when there is a lot to build', () => {

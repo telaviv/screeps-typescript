@@ -90,7 +90,7 @@ export class HarvesterCreep {
 
     /**
      * Main harvester behavior loop.
-     * Moves to position, harvests, builds or repairs container, and transfers to link.
+     * Moves to position, harvests, repairs container, and transfers to link.
      */
     @profile
     public run(): void {
@@ -113,12 +113,8 @@ export class HarvesterCreep {
             this.repairContainer()
         }
 
-        // A creep cannot harvest and build in the same tick. Without a container the energy is
-        // dropped and decays, so building it comes first.
-        const containerSite = this.getContainerSite()
-        if (containerSite && this.hasEnergyForBuildTick()) {
-            this.creep.build(containerSite)
-        } else if (this.isHarvestTick()) {
+        // A missing container is left to builders: a creep cannot harvest and build in the same tick
+        if (this.isHarvestTick()) {
             this.harvestSource()
         }
 
@@ -275,26 +271,6 @@ export class HarvesterCreep {
         }
         return (
             (container.hitsMax - container.hits) / (100 * this.creep.getActiveBodyparts(WORK)) >= 1
-        )
-    }
-
-    /** Gets the construction site of a missing container at the harvest position, if any */
-    private getContainerSite(): ConstructionSite | null {
-        if (this.creep.getActiveBodyparts(CARRY) === 0 || this.container) {
-            return null
-        }
-        const site = this.harvestPos
-            .lookFor(LOOK_CONSTRUCTION_SITES)
-            .find((s) => s.my && s.structureType === STRUCTURE_CONTAINER)
-        return site ?? null
-    }
-
-    /** Checks for enough energy to build at full power, so that few harvest ticks are lost */
-    private hasEnergyForBuildTick(): boolean {
-        const buildCost = this.creep.getActiveBodyparts(WORK) * BUILD_POWER
-        return (
-            this.creep.store.getUsedCapacity(RESOURCE_ENERGY) >=
-            Math.min(buildCost, this.creep.store.getCapacity())
         )
     }
 

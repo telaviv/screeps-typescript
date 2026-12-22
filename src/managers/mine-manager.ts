@@ -663,9 +663,7 @@ export class MineManager {
             return 0
         }
         const progressLeft = sum(
-            getMyConstructionSites(this.room)
-                .filter((site) => !this.isBuiltByHarvester(site))
-                .map((site) => site.progressTotal - site.progress),
+            getMyConstructionSites(this.room).map((site) => site.progressTotal - site.progress),
         )
         const partsNeeded = Math.min(
             Math.ceil(progressLeft / PROGRESS_PER_BUILD_PART),
@@ -673,20 +671,6 @@ export class MineManager {
         )
         const parts = sum(builders.map((creep) => creep.getActiveBodyparts(WORK)))
         return Math.max(partsNeeded - parts, 0)
-    }
-
-    /** Harvesters that can carry energy build the container they stand on */
-    private isBuiltByHarvester(site: ConstructionSite): boolean {
-        return (
-            site.structureType === STRUCTURE_CONTAINER &&
-            getAllHarvesters().some(
-                (creep) =>
-                    creep.memory.pos.roomName === this.roomName &&
-                    creep.memory.pos.x === site.pos.x &&
-                    creep.memory.pos.y === site.pos.y &&
-                    creep.getActiveBodyparts(CARRY) > 0,
-            )
-        )
     }
 
     public getRepairers(): LogisticsCreep[] {
