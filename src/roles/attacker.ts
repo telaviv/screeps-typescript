@@ -3,6 +3,8 @@ import { followCreep, moveToRoom, moveWithinRoom } from 'utils/travel'
 import { getCreeps, goHome, recycle, wander } from 'utils/creep'
 import { fromBodyPlan } from 'utils/parts'
 import { getHostileConstructionSites, getInjuredCreeps } from 'utils/room'
+import { HostileRecorder } from 'hostiles'
+import { parkOffRoad } from 'utils/parking'
 import { wrap } from 'utils/profiling'
 
 const ROLE = 'attack'
@@ -356,11 +358,16 @@ const roleAttacker = {
     },
 
     /**
-     * Cleans up the attacker when no targets remain.
+     * Cleans up the attacker when no targets remain. While a player may come back, the base wants
+     * its defenders: one that recycled itself would only be spawned again.
      * @param creep - The attacker creep
      */
     cleanup(creep: Creep): void {
         if (creep.room.name === creep.memory.home) {
+            if (new HostileRecorder(creep.room.name).playerThreat()) {
+                parkOffRoad(creep)
+                return
+            }
             recycle(creep)
             return
         }

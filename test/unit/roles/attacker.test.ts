@@ -2,6 +2,8 @@ import { expect } from 'chai'
 import * as sinon from 'sinon'
 import roleAttacker, { Attacker, calculateParts } from '../../../src/roles/attacker'
 import { filter } from 'lodash'
+import * as creepUtils from '../../../src/utils/creep'
+import * as parking from '../../../src/utils/parking'
 import * as travel from '../../../src/utils/travel'
 
 describe('attacker', () => {
@@ -17,6 +19,30 @@ describe('attacker', () => {
             expect(err).to.equal(ERR_NO_BODYPART)
             expect(creep.heal.calledOnceWith(creep)).to.equal(true)
             expect(creep.attack.called).to.equal(false)
+        })
+    })
+
+    describe('cleanup() at home', () => {
+        afterEach(() => sinon.restore())
+
+        it('waits off the road while a player may come back, then recycles itself', () => {
+            const parts = [[RANGED_ATTACK, ATTACK]]
+            const hostiles = { 1000: { time: 1000, parts, player: true } }
+            ;(global as any).Memory = { rooms: { W1N1: { hostiles } } }
+            ;(global as any).Game = { ...(global as any).Game, time: 1600 }
+            const park = sinon.stub(parking, 'parkOffRoad')
+            const recycle = sinon.stub(creepUtils, 'recycle')
+            const creep = {
+                memory: { role: 'attack', roomName: 'W1N1', home: 'W1N1' },
+                room: { name: 'W1N1' },
+            } as unknown as Creep
+            roleAttacker.cleanup(creep)
+            expect(park.calledOnceWith(creep)).to.equal(true)
+            expect(recycle.called).to.equal(false)
+
+            Game.time = 2001
+            roleAttacker.cleanup(creep)
+            expect(recycle.calledOnceWith(creep)).to.equal(true)
         })
     })
 

@@ -78,6 +78,7 @@ Key features:
 -   Attacks enemy structures and creeps
 -   Used in war operations and room claiming
 -   Targets invader cores and hostile spawns
+-   Waits at home while a player that attacked may come back, then recycles itself
 
 ### healer.ts
 
