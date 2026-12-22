@@ -103,6 +103,26 @@ describe('trading for the labs', () => {
         expect(tradeForLabs(room)).to.equal(false)
     })
 
+    it('buys what it needs for a batch to sell before the budget has the credits', () => {
+        // No usual prices, so no deals
+        market.getHistory = () => ({})
+        orders = [offer('sell', 'ZK', 90)]
+        setBatch({ ZK: 100 })
+        ;(global as any).Memory.labFunds.budget = 1000
+        expect(tradeForLabs(room)).to.equal(false)
+        room.memory.labBatch.isForSale = true
+        tradeForLabs(room)
+        expect(deal.args).to.deep.equal([['sell-ZK-90', 1000, 'W1N1']])
+        expect(getBudget()).to.equal(1000 - 90000)
+        // Nothing else is bought until that is paid back
+        orders = [offer('sell', 'GH', 2000)]
+        room.memory.labPlan.buysHydride = true
+        expect(tradeForLabs(room)).to.equal(false)
+        orders = [offer('sell', 'ZK', 90)]
+        market.credits = CREDIT_RESERVE
+        expect(tradeForLabs(room)).to.equal(false)
+    })
+
     it('buys only what the terminal has the energy to transport', () => {
         orders = [offer('sell', 'ZK', 90)]
         setBatch({ ZK: 100 })

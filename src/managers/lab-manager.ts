@@ -14,6 +14,7 @@ import { getLabs, getMineral } from 'utils/room'
 import { getBudget } from 'managers/lab-funds'
 import { getCreeps } from 'utils/creep'
 import { isAboveStorageTarget } from 'storage-pacing'
+import sumBy from 'lodash/sumBy'
 import { wrap } from 'utils/profiling'
 
 type LabId = Id<StructureLab>
@@ -29,6 +30,8 @@ export interface LabBatch {
     lastReaction: number
     /** The most to pay for the inputs that are bought */
     maxPrices: Partial<Record<ResourceConstant, number>>
+    /** Whether it is made to earn credits: its inputs may then be bought before the budget has them */
+    isForSale?: boolean
 }
 
 declare global {
@@ -248,6 +251,7 @@ function startBatch(room: Room, trio: LabTrio): void {
     // The next upgrader comes first: only then may the labs earn credits instead
     const isMaking =
         plan.make &&
+        (!plan.earn || canPayInputs(room, plan.make)) &&
         (stock < hydridePerUpgrader || (stock < hydrideTarget && plan.earnShare <= 0.5))
     const way = isMaking ? plan.make : plan.earn
     room.memory.labPlan = {
@@ -274,8 +278,19 @@ function startBatch(room: Room, trio: LabTrio): void {
         labs: assignLabs(room, trio, step.resource),
         lastReaction: Game.time,
         maxPrices,
+        isForSale: !isMaking,
     }
     Logger.info('labs:batch:start', room.name, step.resource, 'for', way.resource, plan.boosts)
+}
+
+/** Whether the budget is enough for what the next step of a way still needs */
+function canPayInputs(room: Room, way: Way): boolean {
+    const step = findNextStep(room, way)
+    const cost = sumBy(step.from as Way[], (input) => {
+        const missing = findBatchSize(step.resource) - countStock(room, input.resource)
+        return input.from === 'buy' ? Math.max(missing, 0) * input.credits : 0
+    })
+    return cost === 0 || cost <= getBudget()
 }
 
 /** WORK parts of the room's biggest upgrader: the next one is likely to have as many */

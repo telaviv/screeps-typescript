@@ -223,6 +223,16 @@ describe('lab-manager', () => {
             expect(game.market.credits).to.be.above(12000000)
         }).timeout(20000)
 
+        it('goes on boosting after its own hydrogen has run out', () => {
+            const { boosts, game } = simulateLabs({
+                market: makeRealMarket(1),
+                ticks: 30000,
+                hydrogenLeft: 0,
+            })
+            expect(boosts.slice(-10).filter((parts) => parts > 0).length).to.be.above(3)
+            expect(game.market.credits).to.be.above(12000000)
+        }).timeout(20000)
+
         it('leaves no hydride unused at a boost when the hauler has hardly any time', () => {
             const { missed } = simulateLabs({
                 market: makeFixedMarket(market),

@@ -39,27 +39,33 @@ export function tradeForLabs(room: Room): boolean {
         return true
     }
     const missing = plan.hydrideTarget - countStock(room, HYDRIDE)
-    if (
-        plan.buysHydride &&
-        buy(room, HYDRIDE, missing, plan.maxHydridePrice, true, plan.keepCredits)
-    ) {
+    const credits = getBudget() - plan.keepCredits
+    if (plan.buysHydride && buy(room, HYDRIDE, missing, plan.maxHydridePrice, credits, true)) {
         return true
     }
     return plan.hydrideTarget > 0 && BOOST_GOODS.some((resource) => buyDeal(room, resource))
 }
 
-/** Buys what the batch needs, and one batch ahead: the labs do not have to wait for the next one */
-function buyInputs(room: Room, { product, left, maxPrices }: LabBatch): boolean {
+/**
+ * Buys what the batch needs, and one batch ahead: the labs do not have to wait for the next one.
+ * For a batch to sell it may use spare credits, because the sale pays them back. With only the
+ * budget, a base that has spent it all could never earn again.
+ */
+function buyInputs(room: Room, { product, left, maxPrices, isForSale }: LabBatch): boolean {
+    const credits = isForSale ? getSpareCredits() : getBudget()
     return (Object.keys(maxPrices) as ResourceConstant[]).some((input) => {
         const missing = left + findBatchSize(product) - countStock(room, input)
-        return buy(room, input, missing, maxPrices[input] ?? 0, true)
+        return buy(room, input, missing, maxPrices[input] ?? 0, credits, true)
     })
 }
 
 function buyDeal(room: Room, resource: ResourceConstant): boolean {
     const missing = DEAL_STOCK - countStock(room, resource)
     const average = averageOverDays(resource, DEAL_DAYS)
-    return average !== null && buy(room, resource, missing, average * DEAL_PRICE, false)
+    return (
+        average !== null &&
+        buy(room, resource, missing, average * DEAL_PRICE, getSpareCredits(), false)
+    )
 }
 
 /** Sells compounds that the plan does not need to the best buyer, unless that makes a loss */
@@ -89,16 +95,16 @@ function sellCompounds(room: Room, keep: ResourceConstant[]): boolean {
 }
 
 /**
- * Buys from the cheapest offer. Everyday buying stays within the budget less
- * keepCredits, deals do not need to.
+ * Buys from the cheapest offer for at most the credits given. Everyday buying is taken off the
+ * budget, deals are not.
  */
 function buy(
     room: Room,
     resource: ResourceConstant,
     missing: number,
     maxPrice: number,
+    credits: number,
     isEveryday: boolean,
-    keepCredits = 0,
 ): boolean {
     if (missing < MIN_DEAL_AMOUNT) {
         return false
@@ -107,8 +113,7 @@ function buy(
     if (!order || order.price > maxPrice) {
         return false
     }
-    const credits = isEveryday ? Math.max(getBudget() - keepCredits, 0) : getSpareCredits()
-    const amount = Math.min(missing, order.amount, Math.floor(credits / order.price))
+    const amount = Math.min(missing, order.amount, Math.floor(Math.max(credits, 0) / order.price))
     const bought = deal(room, order, amount)
     if (isEveryday) {
         spendBudget(bought * order.price)

@@ -73,6 +73,9 @@ export const makeRoom = (labs: any[]): any => ({
     find: () => labs,
 })
 
+/** Hydrogen in a full deposit of density 3, as in W57S37 */
+export const DEPOSIT_SIZE = 70000
+
 /** Runs a base with labs against a market. Returns how each upgrader was boosted. */
 export function simulateLabs(opts: {
     market: MarketModel
@@ -80,6 +83,8 @@ export function simulateLabs(opts: {
     credits?: number
     /** Hydrogen the base mines a tick */
     hydrogen?: number
+    /** Hydrogen left in the deposit, which refills MINERAL_REGEN_TIME after it runs out */
+    hydrogenLeft?: number
     /** The hauler has other work for up to this many ticks after a trip, half of the time */
     maxWait?: number
     /** Decides how long, so that every run with it is the same */
@@ -140,7 +145,9 @@ export function simulateLabs(opts: {
     stub(CreepUtils, 'getCreeps').callsFake((role) =>
         role === 'static-upgrader' ? upgraders : role === 'energy-hauler' ? [hauler] : [],
     )
-    stub(roomUtils, 'getMineral').returns({ mineralType: 'H', mineralAmount: 50000 } as any)
+    const deposit = { mineralType: 'H', mineralAmount: opts.hydrogenLeft ?? Infinity }
+    let refillTime = game.time + MINERAL_REGEN_TIME
+    stub(roomUtils, 'getMineral').returns(deposit as any)
     stub(roomUtils, 'findMyRooms').returns([room])
 
     const boosts: number[] = []
@@ -156,7 +163,14 @@ export function simulateLabs(opts: {
         market.tick(game.time)
         // Hydrogen beyond what the labs keep is sold
         const { store } = room.terminal
-        store.H += opts.hydrogen ?? 0.7
+        if (deposit.mineralAmount > 0) {
+            const mined = Math.min(opts.hydrogen ?? 0.7, deposit.mineralAmount)
+            store.H += mined
+            deposit.mineralAmount -= mined
+            refillTime = game.time + MINERAL_REGEN_TIME
+        } else if (game.time >= refillTime) {
+            deposit.mineralAmount = DEPOSIT_SIZE
+        }
         if (store.H > 1500) {
             store.H -= 500
             const price = market.hydrogenPrice()

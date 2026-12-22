@@ -1,7 +1,9 @@
 /**
  * The credits the labs may spend. The everyday budget is what sales bring in, plus what was not
- * spent of it before. All credits above CREDIT_RESERVE may only go to deals far below the usual
- * price. Pixels and CPU unlocks are never sold for this.
+ * spent of it before. What is needed to make something to sell is bought even without a budget,
+ * which is then below 0 until the sales have made up for it. Other than that, all credits above
+ * CREDIT_RESERVE may only go to deals far below the usual price. Pixels and CPU unlocks are never
+ * sold for this.
  */
 
 declare global {
