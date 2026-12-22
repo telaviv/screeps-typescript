@@ -60,7 +60,7 @@ import { minAttackerCost } from 'roles/attacker'
 import roleClaimer from 'roles/claim'
 import roleHarvester from 'roles/harvester'
 import roleHealer from 'roles/healer'
-import roleRebalancer from 'roles/rebalancer'
+import roleRebalancer, { MAX_CARRY_WITH_LINKS } from 'roles/rebalancer'
 import roleRemoteHauler from 'roles/remote-hauler'
 import roleScout from 'roles/scout'
 import roleStaticLinkHauler from 'roles/static-link-hauler'
@@ -394,7 +394,7 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         hasStorage &&
         !areSourcesLinked(room)
     ) {
-        roleRebalancer.create(spawn, capacity, roomQuery.allRoadsBuilt())
+        roleRebalancer.create(spawn, capacity, roomQuery.allRoadsBuilt(), MAX_CARRY_WITH_LINKS)
         return
     }
 
@@ -442,12 +442,16 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    if (roleStaticUpgrader.isNeeded(room) && roleStaticUpgrader.canCreate(spawn, capacity)) {
-        roleStaticUpgrader.create(spawn, room.name, capacity)
+    // With plenty of energy stored, a full-size upgrader is worth waiting for: its spot takes only
+    // one, so a small one would upgrade less for all its life
+    const upgraderCapacity = isAboveStorageTarget(room) ? room.energyCapacityAvailable : capacity
+    const canCreateUpgrader = roleStaticUpgrader.canCreate(spawn, upgraderCapacity)
+    if (roleStaticUpgrader.isNeeded(room) && canCreateUpgrader) {
+        roleStaticUpgrader.create(spawn, room.name, upgraderCapacity)
         return
     }
 
-    if (needsMobileUpgrader(roomQuery, roleStaticUpgrader.canCreate(spawn, capacity))) {
+    if (needsMobileUpgrader(roomQuery, canCreateUpgrader)) {
         RoleLogistics.createCreep(spawn, TASK_UPGRADING, { capacity })
         return
     }

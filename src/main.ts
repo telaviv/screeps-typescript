@@ -39,6 +39,7 @@ import { LogisticsCreep } from 'roles/logistics-constants'
 import { MatrixCacheManager } from 'matrix-cache'
 import RoleLogistics from 'roles/logistics'
 import { ScoutManager } from 'managers/scout-manager'
+import { runLabs } from 'managers/lab-manager'
 import { runMarket } from 'managers/market-manager'
 import { World } from 'utils/world'
 import { assignMines } from 'managers/mine-manager'
@@ -262,6 +263,7 @@ function runMyRoomUnmeasured(room: Room): void {
     ensureSafeMode(room)
 
     profiledRunLinks(room)
+    runLabs(room)
     const structures: Structure[] = room.find(FIND_MY_STRUCTURES, {
         filter: (s) => {
             return s.structureType === STRUCTURE_TOWER || s.structureType === STRUCTURE_SPAWN

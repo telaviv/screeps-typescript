@@ -1,7 +1,12 @@
 import { expect } from 'chai'
-import { SinonStub, stub } from 'sinon'
+import { SinonStub, restore, stub } from 'sinon'
+import * as labManager from '../../../src/managers/lab-manager'
+import * as roomUtils from '../../../src/utils/room'
 import {
+    CREDIT_RESERVE,
+    MAX_BUY_PRICE,
     MIN_ORDER_AMOUNT,
+    buyForLabs,
     findMarketPrice,
     sellFromTerminal,
 } from '../../../src/managers/market-manager'
@@ -43,6 +48,65 @@ describe('market-manager', () => {
             cancelOrder: stub().returns(OK),
         }
         ;(global as any).Game = { ...(global as any).Game, market, time: 100 }
+    })
+
+    describe('buyForLabs', () => {
+        let deal: SinonStub
+        let offers: any[]
+        let room: any
+
+        beforeEach(() => {
+            deal = stub().returns(OK)
+            offers = [
+                { id: 'dear', price: 120, amount: 5000, roomName: 'W1N1' },
+                { id: 'cheap', price: 90, amount: 5000, roomName: 'W1N1' },
+                { id: 'scrap', price: 10, amount: 99, roomName: 'W1N1' },
+            ]
+            Object.assign(market, {
+                credits: CREDIT_RESERVE + 1000000,
+                deal,
+                getAllOrders: () => offers,
+                calcTransactionCost: (amount: number) => amount,
+            })
+            room = { name: 'W57S37', terminal: { cooldown: 0, store: { energy: 2000 } } }
+            stub(labManager, 'isMakingCompounds').returns(true)
+            stub(labManager, 'findAmountToBuy').callsFake((_, input) => (input === 'ZK' ? 700 : 0))
+            stub(roomUtils, 'getMineral').returns(null as any)
+        })
+
+        afterEach(() => restore())
+
+        it('takes the cheapest offer that is worth a deal', () => {
+            expect(buyForLabs(room)).to.equal(true)
+            expect(deal.args).to.deep.equal([['cheap', 700, 'W57S37']])
+        })
+
+        it('keeps the credit reserve', () => {
+            market.credits = CREDIT_RESERVE + 90 * 200
+            buyForLabs(room)
+            expect(deal.firstCall.args[1]).to.equal(200)
+            market.credits = CREDIT_RESERVE - 1
+            expect(buyForLabs(room)).to.equal(false)
+        })
+
+        it('does not pay more than its limit', () => {
+            offers = [{ id: 'x', price: MAX_BUY_PRICE.ZK + 1, amount: 5000, roomName: 'W1N1' }]
+            expect(buyForLabs(room)).to.equal(false)
+        })
+
+        it('needs the energy for transport', () => {
+            room.terminal.store.energy = 699
+            expect(buyForLabs(room)).to.equal(false)
+        })
+
+        it('does not buy a mineral it can still mine', () => {
+            ;(labManager.findAmountToBuy as SinonStub).callsFake((_, i) => (i === 'H' ? 700 : 0))
+            const mineral = { mineralType: 'H', mineralAmount: 1000 }
+            ;(roomUtils.getMineral as SinonStub).returns(mineral)
+            expect(buyForLabs(room)).to.equal(false)
+            mineral.mineralAmount = 0
+            expect(buyForLabs(room)).to.equal(true)
+        })
     })
 
     describe('findMarketPrice', () => {

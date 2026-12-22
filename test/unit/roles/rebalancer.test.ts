@@ -17,7 +17,10 @@ import * as TaskRunner from '../../../src/tasks/runner'
 import * as CreepUtils from '../../../src/utils/creep'
 import * as LinkManagerModule from '../../../src/managers/link-manager'
 import { WithdrawObject } from '../../../src/tasks/withdraw/object'
-import roleRebalancer, { RebalancerCreep } from '../../../src/roles/rebalancer'
+import roleRebalancer, {
+    MAX_CARRY_WITH_LINKS,
+    RebalancerCreep,
+} from '../../../src/roles/rebalancer'
 
 describe('RebalancerCreep with a full storage', () => {
     const fullStorage = { id: 'storage1', store: { getFreeCapacity: () => 0 } }
@@ -164,7 +167,7 @@ describe('rebalancer deliveries', () => {
 })
 
 describe('rebalancer body', () => {
-    const bodyFor = (roadsBuilt: boolean): BodyPartConstant[] => {
+    const bodyFor = (roadsBuilt: boolean, maxCarry?: number): BodyPartConstant[] => {
         let body: BodyPartConstant[] = []
         const spawn = {
             room: { name: 'W1N1', energyAvailable: 1300 },
@@ -173,7 +176,7 @@ describe('rebalancer body', () => {
                 return OK
             },
         }
-        roleRebalancer.create(spawn as unknown as StructureSpawn, 1300, roadsBuilt)
+        roleRebalancer.create(spawn as unknown as StructureSpawn, 1300, roadsBuilt, maxCarry)
         return body
     }
     const count = (body: BodyPartConstant[], type: BodyPartConstant) =>
@@ -183,6 +186,12 @@ describe('rebalancer body', () => {
         const body = bodyFor(true)
         expect(count(body, CARRY)).to.equal(12)
         expect(count(body, MOVE)).to.equal(6)
+    })
+
+    it('is smaller in a base on links', () => {
+        const body = bodyFor(true, MAX_CARRY_WITH_LINKS)
+        expect(count(body, CARRY)).to.equal(8)
+        expect(count(body, MOVE)).to.equal(4)
     })
 
     it('has a MOVE for each CARRY before the roads are built', () => {

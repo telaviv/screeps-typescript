@@ -5,6 +5,7 @@ import * as TransferTask from 'tasks/transfer'
 import * as WithdrawTask from 'tasks/withdraw'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
 import { addMineralWithdrawTask, mineralsToCollect } from 'tasks/mineral-withdraw'
+import { LabJob, findLabJob } from 'managers/lab-manager'
 import { getTowers } from 'utils/room'
 import { recordHaulerIdle } from 'energy-hauler-control'
 import { LogisticsCreep } from './logistics-constants'
@@ -42,6 +43,8 @@ export interface EnergyHauler extends ResourceCreep {
 interface EnergyHaulerMemory extends ResourceCreepMemory {
     role: 'energy-hauler'
     home: string
+    /** What it is carrying for the labs */
+    labJob?: LabJob
 }
 
 export function isEnergyHauler(creep: Creep): creep is EnergyHauler {
@@ -81,9 +84,13 @@ export class EnergyHaulerCreep {
         if (
             this.creep.room.name === this.creep.memory.home &&
             this.creep.memory.tasks.length === 0 &&
+            !this.creep.memory.labJob &&
             this.isRoomFilled()
         ) {
             recordHaulerIdle(this.creep.room)
+        }
+        if (this.haulForLabs()) {
+            return
         }
         // Before the idle check, which would leave a hauler waiting halfway through a mineral trip
         if (this.haulMinerals()) {
@@ -239,6 +246,70 @@ export class EnergyHaulerCreep {
         }
         this.runTask()
         return true
+    }
+
+    /**
+     * Carries what the labs need, or what has to leave them, whenever there is no energy to
+     * deliver. One hauler does it at a time. Returns true if the hauler is busy with that.
+     */
+    @profile
+    private haulForLabs(): boolean {
+        const { memory, room } = this.creep
+        if (!memory.labJob) {
+            if (
+                memory.tasks.length > 0 ||
+                room.name !== memory.home ||
+                carriedMineral(this.creep) ||
+                (this.creep.ticksToLive ?? 0) < MIN_TICKS_FOR_MINERALS ||
+                getCreeps(ROLE, room).some((creep) => (creep as EnergyHauler).memory.labJob) ||
+                TransferTask.hasUnclaimedDemand(room)
+            ) {
+                return false
+            }
+            const job = findLabJob(room)
+            if (!job) {
+                return false
+            }
+            memory.labJob = job
+        }
+        this.runLabJob(memory.labJob)
+        return true
+    }
+
+    /** What is left in its store after a job goes to the storage, as minerals do */
+    private runLabJob(job: LabJob): void {
+        const { store } = this.creep
+        const other = (Object.keys(store) as ResourceConstant[]).find(
+            (resource) => resource !== job.resource && store[resource] > 0,
+        )
+        if (other) {
+            this.moveToStorage(other)
+            return
+        }
+        const carried = store.getUsedCapacity(job.resource)
+        const load = Math.min(job.amount, store.getCapacity())
+        if (carried >= load) {
+            job.loaded = true
+        }
+        const target = Game.getObjectById(job.loaded ? job.to : job.from)
+        if (!target) {
+            delete this.creep.memory.labJob
+            return
+        }
+        this.creep.say('🚚🧪')
+        const err = job.loaded
+            ? this.creep.transfer(target, job.resource, Math.min(carried, job.amount))
+            : this.creep.withdraw(target, job.resource, load - carried)
+        if (err === ERR_NOT_IN_RANGE) {
+            moveWithinRoom(this.creep, { pos: target.pos, range: 1 })
+        } else if (err === OK && !job.loaded) {
+            job.loaded = true
+        } else {
+            if (err !== OK) {
+                Logger.warning('energy-hauler:lab-job:failed', this.creep.name, job, err)
+            }
+            delete this.creep.memory.labJob
+        }
     }
 
     /** Whether the container has enough minerals to fill the hauler, or 1500 for a big one */

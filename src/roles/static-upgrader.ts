@@ -8,10 +8,12 @@ import { Position } from 'types'
 import autoIncrement from 'utils/autoincrement'
 import { fromBodyPlanSafe } from 'utils/parts'
 import { getTotalWithdrawableResources } from 'tasks/withdraw'
+import { findBoostLab } from 'managers/lab-manager'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
 import { hasNoEnergy } from 'utils/energy-harvesting'
 import { isAboveStorageTarget } from 'storage-pacing'
 import { getCreeps, moveToStationaryPoint } from 'utils/creep'
+import { moveWithinRoom } from 'utils/travel'
 import { PRESPAWN_MARGIN } from 'roles/energy-hauler'
 import times from 'lodash/times'
 import { wrap } from 'utils/profiling'
@@ -54,7 +56,7 @@ export class StaticUpgraderCreep {
         }
         this.recordTrip()
         if (!this.isAtPosition()) {
-            if (!this.isWaitingForSpot()) {
+            if (!this.getBoosted() && !this.isWaitingForSpot()) {
                 this.moveToPosition()
             }
             return
@@ -68,6 +70,22 @@ export class StaticUpgraderCreep {
         if (!hasNoEnergy(this.creep)) {
             this.upgradeController()
         }
+    }
+
+    /** A new upgrader stops at a lab with boosts on its way. Returns true while it does. */
+    getBoosted(): boolean {
+        const lab = findBoostLab(this.creep)
+        if (!lab) {
+            return false
+        }
+        const err = lab.boostCreep(this.creep)
+        if (err === ERR_NOT_IN_RANGE) {
+            moveWithinRoom(this.creep, { pos: lab.pos, range: 1 })
+        } else if (err !== OK) {
+            Logger.error('static-upgrader:boost:failed', this.creep.name, err)
+            return false
+        }
+        return true
     }
 
     /**

@@ -166,6 +166,14 @@ export class RebalancerCreep {
     }
 }
 
+/** CARRY parts of a rebalancer that brings in the energy of all sources */
+const MAX_CARRY = 12
+/**
+ * CARRY parts in a base on links, which bring in part of the energy: the rebalancers there were
+ * about 40% full with 12, so this leaves room for more than they usually carry
+ */
+export const MAX_CARRY_WITH_LINKS = 8
+
 const roleRebalancer = {
     run: wrap((creep: Rebalancer) => {
         const rebalancer = new RebalancerCreep(creep)
@@ -173,17 +181,22 @@ const roleRebalancer = {
     }, 'roleRebalancer:run'),
 
     /**
-     * Creates a rebalancer of up to 12 CARRY parts. Once the room's roads are built it needs only
-     * one MOVE for every two CARRY, as energy haulers do.
+     * Creates a rebalancer of up to maxCarry CARRY parts. Once the room's roads are built it needs
+     * only one MOVE for every two CARRY, as energy haulers do.
      */
-    create(spawn: StructureSpawn, capacity?: number, roadsBuilt = false): number {
+    create(
+        spawn: StructureSpawn,
+        capacity?: number,
+        roadsBuilt = false,
+        maxCarry = MAX_CARRY,
+    ): number {
         if (!capacity) {
             capacity = spawn.room.energyAvailable
         }
         const name = `${ROLE}:${spawn.room.name}:${Game.time}`
         const body = roadsBuilt
-            ? fromBodyPlan(capacity, [CARRY, CARRY, MOVE], { maxCopies: 6 })
-            : fromBodyPlan(capacity, [CARRY, MOVE], { maxCopies: 12 })
+            ? fromBodyPlan(capacity, [CARRY, CARRY, MOVE], { maxCopies: maxCarry / 2 })
+            : fromBodyPlan(capacity, [CARRY, MOVE], { maxCopies: maxCarry })
         return spawn.spawnCreep(body, name, {
             memory: {
                 role: ROLE,

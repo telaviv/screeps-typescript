@@ -1,0 +1,119 @@
+import { expect } from 'chai'
+import { SinonStub, restore, stub } from 'sinon'
+
+import * as CreepUtils from '../../../src/utils/creep'
+import * as TransferTask from '../../../src/tasks/transfer'
+import * as labManager from '../../../src/managers/lab-manager'
+import * as travel from '../../../src/utils/travel'
+import { EnergyHaulerCreep } from '../../../src/roles/energy-hauler'
+import { StaticUpgraderCreep } from '../../../src/roles/static-upgrader'
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+describe('energy hauler carrying for the labs', () => {
+    let creep: any
+    let held: Record<string, number>
+    let haulers: any[]
+    let demand: SinonStub
+    let move: SinonStub
+
+    const haul = () => (new EnergyHaulerCreep(creep) as any).haulForLabs()
+
+    beforeEach(() => {
+        held = {}
+        const store = Object.defineProperties(held, {
+            getUsedCapacity: { value: (r: string) => held[r] ?? 0 },
+            getCapacity: { value: () => 1500 },
+        })
+        creep = {
+            name: 'hauler',
+            ticksToLive: 1000,
+            memory: { role: 'energy-hauler', home: 'W1N1', tasks: [] },
+            room: { name: 'W1N1', storage: { id: 'storage', pos: {} } },
+            store,
+            say: () => OK,
+            withdraw: stub().callsFake((_, resource: string, amount: number) => {
+                held[resource] = (held[resource] ?? 0) + amount
+                return OK
+            }),
+            transfer: stub().callsFake((_, resource: string) => {
+                delete held[resource]
+                return OK
+            }),
+        }
+        haulers = [creep]
+        ;(global as any).Game = { ...(global as any).Game, getObjectById: (id: string) => ({ id }) }
+        stub(CreepUtils, 'getCreeps').callsFake(() => haulers)
+        demand = stub(TransferTask, 'hasUnclaimedDemand').returns(false)
+        move = stub(travel, 'moveWithinRoom').returns(OK)
+        stub(labManager, 'findLabJob').callsFake(
+            () => ({ resource: 'ZK', amount: 500, from: 'terminal', to: 'lab' } as any),
+        )
+    })
+
+    afterEach(() => restore())
+
+    it('puts its energy away, then takes and delivers what the lab needs', () => {
+        held.energy = 700
+        expect(haul()).to.equal(true)
+        expect(creep.transfer.lastCall.args.slice(1)).to.deep.equal(['energy'])
+        haul()
+        expect(creep.withdraw.lastCall.args).to.deep.equal([{ id: 'terminal' }, 'ZK', 500])
+        haul()
+        expect(creep.transfer.lastCall.args).to.deep.equal([{ id: 'lab' }, 'ZK', 500])
+        expect(creep.memory.labJob).to.equal(undefined)
+    })
+
+    it('walks to what it cannot reach yet and keeps the job', () => {
+        creep.withdraw = stub().returns(ERR_NOT_IN_RANGE)
+        haul()
+        expect(move.called).to.equal(true)
+        expect(creep.memory.labJob.loaded).to.equal(undefined)
+    })
+
+    it('gives the job up when someone else took what it came for', () => {
+        creep.withdraw = stub().returns(ERR_NOT_ENOUGH_RESOURCES)
+        haul()
+        expect(creep.memory.labJob).to.equal(undefined)
+    })
+
+    it('leaves it while energy is wanted or another hauler does it', () => {
+        demand.returns(true)
+        expect(haul()).to.equal(false)
+        demand.returns(false)
+        haulers.push({ memory: { labJob: {} } })
+        expect(haul()).to.equal(false)
+    })
+})
+
+describe('static upgrader on its way past the labs', () => {
+    afterEach(() => restore())
+
+    const passLab = (boost: number, lab = true) => {
+        const boostCreep = stub().returns(boost)
+        stub(labManager, 'findBoostLab').returns(lab ? ({ pos: {}, boostCreep } as any) : null)
+        const toLab = stub(travel, 'moveWithinRoom').returns(OK)
+        const toSpot = stub(CreepUtils, 'moveToStationaryPoint').returns(OK)
+        ;(global as any).RoomPosition = class {
+            lookFor = () => []
+        }
+        new StaticUpgraderCreep({
+            name: 'upgrader',
+            ticksToLive: 1490,
+            room: { name: 'W1N1' },
+            pos: { isEqualTo: () => false, inRangeTo: () => false },
+            memory: { role: 'static-upgrader', pos: { x: 1, y: 1 } },
+        } as any).run()
+        return { toLab: toLab.called, toSpot: toSpot.called }
+    }
+
+    it('goes to the lab first', () => {
+        expect(passLab(ERR_NOT_IN_RANGE)).to.deep.equal({ toLab: true, toSpot: false })
+    })
+
+    it('goes on to its spot when there is no boost, or it fails', () => {
+        expect(passLab(OK, false)).to.deep.equal({ toLab: false, toSpot: true })
+        restore()
+        expect(passLab(ERR_NOT_FOUND)).to.deep.equal({ toLab: false, toSpot: true })
+    })
+})

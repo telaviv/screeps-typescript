@@ -196,6 +196,28 @@ describe('creeps for mines', () => {
         expect(firstSpawned()).to.not.be.oneOf(['harvester', 'remote-hauler', 'claimer'])
     })
 
+    describe('replacing the static upgrader at limited capacity', () => {
+        const upgraderCapacity = (stored: number) => {
+            base.storage = { store: { getUsedCapacity: () => stored } }
+            base.energyAvailable = 1800
+            ;(strategyUtils.shouldOperateAtLimitedCapacity as SinonStub).returns(true)
+            ;(roleStaticUpgrader.canCreate as SinonStub).returns(true)
+            stub(roleStaticUpgrader, 'isNeeded').returns(true)
+            const create = stub(roleStaticUpgrader, 'create').returns(ERR_NOT_ENOUGH_ENERGY)
+            // Nothing else may take the energy it waits for
+            expect(firstSpawned()).to.equal(undefined)
+            return create.firstCall.args[2]
+        }
+
+        it('waits for a full-size one above the storage target', () => {
+            expect(upgraderCapacity(150000)).to.equal(2300)
+        })
+
+        it('takes the energy there is below it', () => {
+            expect(upgraderCapacity(149999)).to.equal(1800)
+        })
+    })
+
     describe('with a mineral to harvest', () => {
         let createMineralHarvester: SinonStub
 
