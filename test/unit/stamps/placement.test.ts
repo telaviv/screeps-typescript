@@ -9,6 +9,7 @@ import {
     isValidRoomPosition,
     placeBunker,
 } from '../../../src/stamps/placement'
+import { calculateLinks } from '../../../src/stamps/links'
 import { calculateStationaryPoints } from '../../../src/stamps/stationary-points'
 import { Position } from '../../../src/types'
 
@@ -94,6 +95,39 @@ describe('Bunker Placement', () => {
             const container = points.sources.source0
             expect(Math.abs(container.x - 23)).to.be.at.most(1)
             expect(Math.abs(container.y - 26)).to.be.at.most(1)
+        })
+    })
+
+    describe('placeBunker with W46S39 fixture', () => {
+        // The best-scoring spot leaves one open tile next to the controller at (5, 20): a place
+        // for the upgrader, but none for the link.
+        const fixture = JSON.parse(
+            fs.readFileSync(path.join(__dirname, '../../fixtures/terrain/W46S39.json'), 'utf8'),
+        ) as TerrainFixture & { mineral: Position }
+        const terrain = new MockRoomTerrain(fixture.terrain)
+        const sources = fixture.sources.map((pos, i) => ({ id: `source${i}`, ...pos }))
+
+        it('leaves places for the controller link and its upgrader', () => {
+            const { controller, mineral } = fixture
+            const { success, buildings } = placeBunker({
+                terrain,
+                roomName: fixture.roomName,
+                sources,
+                controller,
+                mineral,
+                stamp: bunkerStamp,
+            })
+            expect(success).to.be.true
+            const points = calculateStationaryPoints(
+                terrain,
+                buildings,
+                sources,
+                controller,
+                mineral,
+            )
+            const { upgrader } = calculateLinks(terrain, buildings, points, sources, controller)
+            expect(Math.abs(upgrader.x - controller.x)).to.be.at.most(3)
+            expect(Math.abs(upgrader.y - controller.y)).to.be.at.most(3)
         })
     })
 

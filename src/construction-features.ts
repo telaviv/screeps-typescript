@@ -16,8 +16,6 @@ export const CONSTRUCTION_FEATURES_V3_VERSION = '1.0.32'
 export const CONSTRUCTION_FEATURES_VERSION = '1.0.2'
 /** Current version of stationary points data structure */
 export const STATIONARY_POINTS_VERSION = '1.2.1'
-/** Current version of links data structure */
-export const LINKS_VERSION = '1.0.0'
 
 /** Tracks structures that need to be moved from one position to another */
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions

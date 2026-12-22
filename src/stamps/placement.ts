@@ -7,6 +7,8 @@ import { Position } from '../types'
 import { Stamp, StampMetadata } from './types'
 import { getStampMetadata } from './utils'
 import { isUnbuildableNextToExit } from './exits'
+import { hasRoomForLinks } from './links'
+import { calculateStationaryPoints } from './stationary-points'
 
 export { isUnbuildableNextToExit }
 
@@ -270,7 +272,8 @@ function freeTilesAround(
 
 /**
  * Whether a bunker layout leaves each source its own free tile for a container,
- * and a free tile next to the mineral and the controller.
+ * and a free tile next to the mineral and the controller. The links outside of the bunker need
+ * places too.
  */
 function leavesWorkTiles(
     terrain: Pick<RoomTerrain, 'get'>,
@@ -298,7 +301,15 @@ function leavesWorkTiles(
         return false
     }
     const others = mineral ? [controller, mineral] : [controller]
-    return others.every((pos) => freeTilesAround(terrain, blocked, pos).length > 0)
+    if (others.some((pos) => freeTilesAround(terrain, blocked, pos).length === 0)) {
+        return false
+    }
+    if (!mineral) {
+        return true
+    }
+    const named = sources.map(({ x, y }, i) => ({ id: `${i}`, x, y }))
+    const points = calculateStationaryPoints(terrain, buildings, named, controller, mineral)
+    return hasRoomForLinks(terrain, buildings, points, named, controller)
 }
 
 /**

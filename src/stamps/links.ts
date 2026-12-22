@@ -1,9 +1,11 @@
-import { LINKS_VERSION } from '../construction-features'
 import { Position } from '../types'
 import { findReachable, getNeighbors, getRange, isAtEdge, toKey } from './tiles'
 import { hasBlockingStructure, StationaryPointsResult } from './stationary-points'
 import { isUnbuildableNextToExit } from './exits'
 import sortBy from 'lodash/sortBy'
+
+/** Version of the links stored with a room's construction features */
+export const LINKS_VERSION = '1.0.0'
 
 /**
  * Result of links calculation
@@ -66,7 +68,7 @@ const WALKABLE_STRUCTURES: string[] = [STRUCTURE_ROAD, STRUCTURE_RAMPART, STRUCT
  * the controller, then the one closest to the storage. As a link is an obstacle, it goes nowhere
  * it would cut off part of the room, if there is another choice. The upgrader takes the tile with
  * the longest walk from the storage, out of the way of the others and of the hauler that fills a
- * container in place of the link.
+ * container in place of the link. Returns null if there is no place for both.
  */
 function findControllerLink(
     terrain: Pick<RoomTerrain, 'get'>,
@@ -75,7 +77,7 @@ function findControllerLink(
     controller: Position,
     storageLink: Position,
     taken: Position[],
-): { link: Position; upgrader: Position } {
+): { link: Position; upgrader: Position } | null {
     const obstacles = new Set([controller, ...taken].map(toKey))
     for (const [structureType, positions] of bunkerBuildings.entries()) {
         if (!WALKABLE_STRUCTURES.includes(structureType)) {
@@ -113,12 +115,71 @@ function findControllerLink(
         reachable.length - 1
     const link = candidates.find(cutsNothingOff) ?? candidates[0]
     if (!link) {
-        throw new Error(
-            `No available position for controller link near controller at (${controller.x}, ${controller.y})`,
-        )
+        return null
     }
     const spots = getSpots(link)
     return { link, upgrader: spots[spots.length - 1] }
+}
+
+/** Where the containers of a base stand: next to each source, and next to the mineral */
+function getContainers(points: StationaryPointsResult, sources: { id: string }[]): Position[] {
+    return [...sources.map(({ id }) => points.sources[id]), points.mineral]
+}
+
+/**
+ * Finds a tile for the link next to each source's container, if possible next to other containers
+ * too. Returns null if one of them has no place.
+ */
+function findSourceLinks(
+    terrain: Pick<RoomTerrain, 'get'>,
+    bunkerBuildings: Map<string, Position[]>,
+    points: StationaryPointsResult,
+    sources: { id: string }[],
+): LinksResult['sourceContainers'] | null {
+    const containers = getContainers(points, sources)
+    const found: LinksResult['sourceContainers'] = []
+    for (const { id } of sources) {
+        const container = points.sources[id]
+        const available = getNeighbors(container).filter(
+            (pos) =>
+                terrain.get(pos.x, pos.y) !== TERRAIN_MASK_WALL &&
+                !found.some((other) => positionsEqual(other.link, pos)) &&
+                !containers.some((other) => positionsEqual(other, pos)) &&
+                !hasBlockingStructure(bunkerBuildings, pos.x, pos.y),
+        )
+        if (available.length === 0) {
+            return null
+        }
+        const link = sortByAdjacentContainers(available, containers)[0]
+        found.push({ source: id, container, link })
+    }
+    return found
+}
+
+/**
+ * Whether a bunker leaves places for the links outside of it: one next to each source's container,
+ * and one near the controller with a tile next to it for the upgrader. calculateLinks fails where
+ * it does not, so a bunker is not placed there.
+ */
+export function hasRoomForLinks(
+    terrain: Pick<RoomTerrain, 'get'>,
+    bunkerBuildings: Map<string, Position[]>,
+    points: StationaryPointsResult,
+    sources: { id: string }[],
+    controller: Position,
+): boolean {
+    const sourceLinks = findSourceLinks(terrain, bunkerBuildings, points, sources)
+    return (
+        sourceLinks !== null &&
+        findControllerLink(
+            terrain,
+            bunkerBuildings,
+            points.storageLink,
+            controller,
+            bunkerBuildings.get('link')?.[0] ?? points.storageLink,
+            [...sourceLinks.map(({ link }) => link), ...getContainers(points, sources)],
+        ) !== null
+    )
 }
 
 /**
@@ -151,53 +212,17 @@ export function calculateLinks(
 
     const storagePos = storage[0]
 
-    // Get all container positions
-    const allContainers = sources.map((s) => stationaryPoints.sources[s.id])
-    allContainers.push(stationaryPoints.mineral)
-
-    // Calculate source container links
-    const sourceContainerLinks: {
-        source: string
-        container: Position
-        link: Position
-    }[] = []
-
-    const placedLinks: Position[] = []
-
-    for (const source of sources) {
-        const containerPos = stationaryPoints.sources[source.id]
-        if (!containerPos) {
-            throw new Error(`Container position not found for source ${source.id}`)
-        }
-
-        // Find neighbors of container that are walkable and not blocked
-        const containerNeighbors = getNeighbors(containerPos)
-        const availablePositions = containerNeighbors.filter((pos) => {
-            return (
-                terrain.get(pos.x, pos.y) !== TERRAIN_MASK_WALL &&
-                !placedLinks.some((l) => positionsEqual(l, pos)) &&
-                !allContainers.some((c) => positionsEqual(c, pos)) &&
-                !hasBlockingStructure(bunkerBuildings, pos.x, pos.y)
-            )
-        })
-
-        if (availablePositions.length === 0) {
-            throw new Error(
-                `No available position for link adjacent to source container at (${containerPos.x}, ${containerPos.y})`,
-            )
-        }
-
-        // Prefer positions adjacent to multiple containers
-        const sortedByContainers = sortByAdjacentContainers(availablePositions, allContainers)
-        const linkPos = sortedByContainers[0]
-
-        placedLinks.push(linkPos)
-        sourceContainerLinks.push({
-            source: source.id,
-            container: containerPos,
-            link: linkPos,
-        })
+    const allContainers = getContainers(stationaryPoints, sources)
+    const sourceContainerLinks = findSourceLinks(
+        terrain,
+        bunkerBuildings,
+        stationaryPoints,
+        sources,
+    )
+    if (!sourceContainerLinks) {
+        throw new Error('No available position for a link next to a source container')
     }
+    const placedLinks = sourceContainerLinks.map(({ link }) => link)
 
     // Storage link should already be in bunker buildings from the stamp
     // Note: The bunker stamp places the storage link 2 positions north of storage,
@@ -230,7 +255,7 @@ export function calculateLinks(
         placedLinks.push(storageLink)
     }
 
-    const { link: controllerLink, upgrader } = findControllerLink(
+    const controllerPlace = findControllerLink(
         terrain,
         bunkerBuildings,
         stationaryPoints.storageLink,
@@ -238,6 +263,12 @@ export function calculateLinks(
         storageLink,
         [...placedLinks, ...allContainers],
     )
+    if (!controllerPlace) {
+        throw new Error(
+            `No available position for controller link near controller at (${controller.x}, ${controller.y})`,
+        )
+    }
+    const { link: controllerLink, upgrader } = controllerPlace
     placedLinks.push(controllerLink)
 
     // Add all calculated links to bunker buildings
