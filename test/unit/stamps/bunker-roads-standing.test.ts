@@ -71,4 +71,39 @@ describe('bunker roads and the tiles creeps stand on', () => {
             ),
         ).to.equal(true)
     })
+
+    describe('to the controller link', () => {
+        const link = { x: 40, y: 25 }
+        const upgrader = { x: 39, y: 25 }
+        const isNear = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+            Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) === 1
+        const roadsOn = (ground: typeof terrain) =>
+            calculateBunkerRoads(
+                ground,
+                new Map([['link', [link]]]),
+                start,
+                [source],
+                link,
+                mineral,
+                [upgrader],
+            )
+
+        it('ends beside the link, for the hauler that fills the container there', () => {
+            const roads = roadsOn(terrain)
+            expect(roads.some((p) => isNear(p, link))).to.equal(true)
+            expect(keys(roads)).to.not.include('39,25')
+            expect(keys(roads)).to.not.include('40,25')
+        })
+
+        it('ends beside the upgrader when that has the only tile next to the link', () => {
+            const roads = roadsOn({
+                get: (x, y) =>
+                    isNear({ x, y }, link) && !(x === upgrader.x && y === upgrader.y)
+                        ? 1
+                        : terrain.get(x, y),
+            })
+            expect(roads.some((p) => isNear(p, link))).to.equal(false)
+            expect(roads.some((p) => isNear(p, upgrader))).to.equal(true)
+        })
+    })
 })

@@ -65,6 +65,7 @@ describe('controller hauler', () => {
             withdraw: stub().returns(err),
             transfer: stub().returns(err),
             suicide: stub().returns(OK),
+            say: stub().returns(OK),
         }
         new ControllerHaulerCreep(creep).run()
         return creep
@@ -74,6 +75,11 @@ describe('controller hauler', () => {
         expect(run().withdraw.calledWith(room.storage, RESOURCE_ENERGY)).to.equal(true)
         run({ near: false })
         expect(move.firstCall.args[1].pos).to.equal(room.storage.pos)
+    })
+
+    it('shows whether it is getting energy or bringing it', () => {
+        expect(run().say.calledOnceWith('🤖⚡')).to.equal(true)
+        expect(run({ energy: 500 }).say.calledOnceWith('🤖🚚')).to.equal(true)
     })
 
     it('waits while the storage has no more than its floor', () => {

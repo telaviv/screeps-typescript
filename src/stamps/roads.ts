@@ -9,7 +9,7 @@ import { Position } from '../types'
 /**
  * Calculates additional road positions from bunker to external features
  *
- * Paths from storage link stationary point to sources, controller, and mineral stationary point
+ * Paths from storage link stationary point to sources, controller link, and mineral stationary point
  * Avoids placing roads on bunker structures
  * Prefers existing road positions for subsequent paths
  *
@@ -17,7 +17,7 @@ import { Position } from '../types'
  * @param bunkerBuildings Map of structure type to positions (must include existing roads from stamp)
  * @param startPos Storage link stationary point position (where the hauler stands)
  * @param sources Array of source positions
- * @param controller Controller position
+ * @param controllerLink Controller link position
  * @param mineralStationaryPoint Mineral stationary point (container position where harvester/hauler stands)
  * @param standingPoints Where creeps stand for good, like the harvesters by the sources: roads go
  * around them, as a road through one is blocked
@@ -28,7 +28,7 @@ export function calculateBunkerRoads(
     bunkerBuildings: Map<string, Position[]>,
     startPos: Position,
     sources: Position[],
-    controller: Position,
+    controllerLink: Position,
     mineralStationaryPoint: Position,
     standingPoints: Position[] = [],
 ): Position[] {
@@ -113,9 +113,16 @@ export function calculateBunkerRoads(
         costCallback = withPreferred(withObstacles(baseCost, obstacles), preferredCosts)
     }
 
-    // Path to controller from accessible start (range: 1 for adjacent)
-    const controllerPath = findPath(startPos, endPoint(controller), costCallback, { range: 1 })
-    addPath(controllerPath)
+    // Path to the controller link's tile, less that tile: the controller hauler has to get next to
+    // the container that stands there until the link is built, not just next to the upgrader. If
+    // the upgrader takes the only tile beside it, the road ends next to the upgrader.
+    const pathToLink = findPath(startPos, controllerLink, (x, y) =>
+        x === controllerLink.x && y === controllerLink.y ? 1 : costCallback(x, y),
+    )
+    addPath(
+        pathToLink?.slice(0, -1) ??
+            findPath(startPos, endPoint(controllerLink), costCallback, { range: 1 }),
+    )
     costCallback = withPreferred(withObstacles(baseCost, obstacles), preferredCosts)
 
     // Path to mineral stationary point (container position); road ends on that tile

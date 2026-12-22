@@ -53,8 +53,10 @@ export class ControllerHaulerCreep {
             return
         }
         if (hasNoEnergy(this.creep)) {
+            this.creep.say('🤖⚡')
             this.takeEnergy(home, home.storage, container)
         } else {
+            this.creep.say('🤖🚚')
             this.fill(container)
         }
     }
