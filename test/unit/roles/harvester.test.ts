@@ -2,7 +2,8 @@ import { SinonStub, restore, stub } from 'sinon'
 import { expect } from 'chai'
 
 import * as CreepUtils from '../../../src/utils/creep'
-import roleHarvester from '../../../src/roles/harvester'
+import * as spawnUtils from '../../../src/utils/spawn'
+import roleHarvester, { calculateParts } from '../../../src/roles/harvester'
 
 const ROOM = 'W57S36'
 
@@ -132,5 +133,52 @@ describe('harvester arriving before the old one dies', () => {
 
     it('does not wait for another creep passing over it', () => {
         expect(moves(true, ['energy-hauler'])).to.equal(true)
+    })
+})
+
+describe('harvester body', () => {
+    const countParts = (capacity: number, { roadsBuilt = false, inMine = true } = {}) => {
+        const parts = calculateParts(capacity, roadsBuilt, inMine)
+        return [WORK, CARRY, MOVE].map((type) => parts.filter((part) => part === type).length)
+    }
+
+    it('can repair its container in a mine from the extensions of RCL 2 on', () => {
+        for (let capacity = 550; capacity <= 1300; capacity += 50) {
+            expect(countParts(capacity)[1], `${capacity} energy`).to.equal(1)
+            expect(
+                countParts(capacity, { roadsBuilt: true })[1],
+                `${capacity} energy, roads`,
+            ).to.equal(1)
+        }
+    })
+
+    it('grows with the extensions', () => {
+        expect(countParts(550)).to.deep.equal([3, 1, 3])
+        expect(countParts(650)).to.deep.equal([4, 1, 4])
+        expect(countParts(800)).to.deep.equal([5, 1, 5])
+        expect(countParts(800, { roadsBuilt: true })).to.deep.equal([6, 1, 3])
+    })
+
+    it('has no CARRY part for a new base that another base helps', () => {
+        const spawnCreep = stub(spawnUtils, 'spawnCreep').returns(OK)
+        const spawn = { room: { name: 'W57S37', energyAvailable: 800 } } as any
+        const pos = { x: 1, y: 1, roomName: 'W57S41' } as any
+        const countCarry = () => spawnCreep.lastCall.args[1].filter((part) => part === CARRY).length
+
+        roleHarvester.create(spawn, 'source' as any, pos, { rescue: true })
+        expect(countCarry()).to.equal(0)
+        roleHarvester.create(spawn, 'source' as any, pos, { capacity: 800, inMine: true })
+        expect(countCarry()).to.equal(1)
+        restore()
+    })
+
+    it('keeps its WORK parts in a base', () => {
+        expect(countParts(600, { inMine: false })).to.deep.equal([4, 0, 4])
+        expect(countParts(800, { inMine: false })).to.deep.equal([5, 0, 5])
+        expect(countParts(950, { inMine: false })).to.deep.equal([6, 1, 6])
+    })
+
+    it('is all WORK and MOVE when there is hardly any energy', () => {
+        expect(countParts(300)).to.deep.equal([2, 0, 2])
     })
 })

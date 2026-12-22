@@ -591,7 +591,7 @@ function createMineHarvester(
     }
     // Does not depend on the energy available now: one that is too small wastes the whole mine
     const capacity = Math.min(MINE_HARVESTER_CAPACITY, spawn.room.energyCapacityAvailable)
-    roleHarvester.create(spawn, target.source, target.pos, { capacity, roadsBuilt })
+    roleHarvester.create(spawn, target.source, target.pos, { capacity, roadsBuilt, inMine: true })
     return true
 }
 

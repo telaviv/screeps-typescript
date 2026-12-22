@@ -40,6 +40,13 @@ const BODY_PLANS = [
     { [MOVE]: 1, [WORK]: 1 },
 ]
 
+/**
+ * Body plans for a mine's harvesters: from 3 WORK up they all have a CARRY part, to repair the
+ * container they stand on. It decays five times faster than one in a base, which also has others
+ * to repair it.
+ */
+const MINE_BODY_PLANS = BODY_PLANS.map((plan) => (plan[WORK] >= 3 ? { ...plan, [CARRY]: 1 } : plan))
+
 /** Harvester creep with typed memory */
 export interface Harvester extends ResourceCreep {
     memory: HarvesterMemory
@@ -352,6 +359,8 @@ interface CreateOpts {
     rescue?: boolean
     capacity?: number
     roadsBuilt?: boolean
+    /** For a mine, not a base. A new base also gets harvesters from other rooms. */
+    inMine?: boolean
 }
 
 /** Role module for harvester creeps */
@@ -384,7 +393,7 @@ const roleHarvester = {
         } else if (opts.rescue) {
             capacity = Math.max(300, spawn.room.energyAvailable)
         }
-        const parts = calculateParts(capacity, opts.roadsBuilt ?? false)
+        const parts = calculateParts(capacity, opts.roadsBuilt ?? false, opts.inMine ?? false)
         const err = spawnCreep(spawn, parts, ROLE, spawn.room.name, {
             memory: {
                 role: ROLE,
@@ -404,9 +413,14 @@ const roleHarvester = {
  * Calculates body parts for a harvester based on energy capacity.
  * @param capacity - Available energy capacity
  * @param roadsBuilt - If true, reduces MOVE parts for road travel
+ * @param inMine - Whether it will work in a mine, not in a base
  */
-export function calculateParts(capacity: number, roadsBuilt: boolean): BodyPartConstant[] {
-    for (let plan of BODY_PLANS) {
+export function calculateParts(
+    capacity: number,
+    roadsBuilt: boolean,
+    inMine: boolean,
+): BodyPartConstant[] {
+    for (let plan of inMine ? MINE_BODY_PLANS : BODY_PLANS) {
         if (roadsBuilt) {
             plan = { ...plan, [MOVE]: Math.ceil(plan[MOVE] / 2) }
         }

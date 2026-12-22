@@ -420,6 +420,15 @@ describe('creeps for mines', () => {
         expect(spawnCreep.firstCall.args[2].memory.roomName).to.equal(next.name)
     })
 
+    it('sends harvesters that can repair their container, however small', () => {
+        reserve(ME, 3000)
+        creeps = {}
+        addCreep('harvester', { pos: { x: 5, y: 5, roomName: BASE }, source: 'base' })
+        base.energyCapacityAvailable = 550
+        expect(firstSpawned()).to.equal('harvester')
+        expect(spawnCreep.firstCall.args[0]).to.include(CARRY)
+    })
+
     it('waits for the invader core to be destroyed before sending a claimer', () => {
         reserve('Invader', 4998)
         structures = [{ structureType: STRUCTURE_INVADER_CORE, hits: 1, hitsMax: 1 }]
