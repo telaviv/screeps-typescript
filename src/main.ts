@@ -40,6 +40,7 @@ import { MatrixCacheManager } from 'matrix-cache'
 import RoleLogistics from 'roles/logistics'
 import { ScoutManager } from 'managers/scout-manager'
 import { runLabs } from 'managers/lab-manager'
+import { runLabTrades } from 'managers/lab-trades'
 import { runMarket } from 'managers/market-manager'
 import { World } from 'utils/world'
 import { assignMines } from 'managers/mine-manager'
@@ -429,6 +430,7 @@ const initialize = wrap(() => {
     profiledScoutSubscriptions()
     runEmpire()
     runMarket()
+    runLabTrades()
     if (Game.time % 11 === 0) {
         runSurvey()
     }
