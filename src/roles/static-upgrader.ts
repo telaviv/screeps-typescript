@@ -124,9 +124,10 @@ export class StaticUpgraderCreep {
     }
 
     getEnergy(): void {
-        const source = Game.getObjectById<StructureLink | StructureContainer>(
-            this.creep.memory.sourceId,
-        )
+        // The container it was spawned for may have made way for the link since
+        const source =
+            Game.getObjectById<StructureLink | StructureContainer>(this.creep.memory.sourceId) ??
+            getVirtualControllerLink(this.creep.room.name)
         if (!source) {
             Logger.warning(
                 'static-upgrader:get-energy:source-not-found',

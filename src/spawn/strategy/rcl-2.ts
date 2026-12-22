@@ -54,10 +54,12 @@ import {
 import { getStationaryPoints } from 'construction-features'
 import { energyHaulerTarget, MIN_ENERGY_HAULERS } from 'energy-hauler-control'
 import { rebalancerTarget } from 'rebalancer-control'
-import { getStorageStructures, getVirtualControllerLink } from 'utils/virtual-storage'
+import { canFeedController, getControllerContainer } from 'utils/controller-container'
+import { getStorageStructures } from 'utils/virtual-storage'
 import hash from 'utils/hash'
 import { minAttackerCost } from 'roles/attacker'
 import roleClaimer from 'roles/claim'
+import roleControllerHauler from 'roles/controller-hauler'
 import roleHarvester from 'roles/harvester'
 import roleHealer from 'roles/healer'
 import roleRebalancer, { MAX_CARRY_WITH_LINKS } from 'roles/rebalancer'
@@ -205,7 +207,8 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    if (roomQuery.getLogisticsCreepCount({ preference: TASK_UPGRADING }) < UPGRADERS_COUNT) {
+    const hasStaticUpgrading = canUseStaticUpgrader(spawn, capacity)
+    if (needsMobileUpgrader(roomQuery, hasStaticUpgrading)) {
         RoleLogistics.createCreep(spawn, TASK_UPGRADING, { capacity })
         return
     }
@@ -230,17 +233,14 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    // Spawn static upgrader if virtual controller link container is full
-    const virtualControllerLink = getVirtualControllerLink(room.name)
-    if (
-        virtualControllerLink &&
-        virtualControllerLink.structureType === STRUCTURE_CONTAINER &&
-        virtualControllerLink.store.getFreeCapacity(RESOURCE_ENERGY) === 0 &&
-        roleStaticUpgrader.isNeeded(room) &&
-        roleStaticUpgrader.canCreate(spawn, capacity)
-    ) {
-        roleStaticUpgrader.create(spawn, room.name, capacity)
-        return
+    if (hasStaticUpgrading) {
+        if (createNeededControllerHauler(spawn, capacity, roomQuery)) {
+            return
+        }
+        if (roleStaticUpgrader.isNeeded(room)) {
+            roleStaticUpgrader.create(spawn, room.name, capacity)
+            return
+        }
     }
 
     const warDepartment = new WarDepartment(spawn.room)
@@ -335,7 +335,8 @@ export function isMasonUrgent(room: Room): boolean {
 
 /**
  * Checks if the room needs an upgrader that fetches its own energy. A static upgrader takes
- * energy from the controller link, which is the third link built (RCL 6). Until then upgrading
+ * energy from the controller link, which is the third link built (RCL 6), or from the container
+ * that stands in for it once the room has a storage. Without either, upgrading
  * would be left to general workers, who only do it once every rampart is above the fragile
  * limit. That limit rises from 20k to 100k hits at RCL 6, so they may never get to it.
  */
@@ -345,6 +346,32 @@ export function needsMobileUpgrader(roomQuery: RoomQuery, canCreateStatic: boole
         roomQuery.getCreepCount('static-upgrader') === 0 &&
         roomQuery.getLogisticsCreepCount({ preference: TASK_UPGRADING }) < UPGRADERS_COUNT
     )
+}
+
+/**
+ * Whether a static upgrader would get energy at its spot: from the controller link, or from the
+ * container standing in for it while the storage has energy to spare.
+ */
+function canUseStaticUpgrader(spawn: StructureSpawn, capacity: number): boolean {
+    const { room } = spawn
+    return (
+        roleStaticUpgrader.canCreate(spawn, capacity) &&
+        (getControllerContainer(room) === null || canFeedController(room))
+    )
+}
+
+/** Spawns a hauler for the controller's container if it needs one. Returns false if it does not. */
+function createNeededControllerHauler(
+    spawn: StructureSpawn,
+    capacity: number,
+    roomQuery: RoomQuery,
+): boolean {
+    const { room } = spawn
+    if (!canFeedController(room) || countLasting(getCreeps('controller-hauler', room)) > 0) {
+        return false
+    }
+    roleControllerHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
+    return true
 }
 
 /**
@@ -445,7 +472,10 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
     // With plenty of energy stored, a full-size upgrader is worth waiting for: its spot takes only
     // one, so a small one would upgrade less for all its life
     const upgraderCapacity = isAboveStorageTarget(room) ? room.energyCapacityAvailable : capacity
-    const canCreateUpgrader = roleStaticUpgrader.canCreate(spawn, upgraderCapacity)
+    const canCreateUpgrader = canUseStaticUpgrader(spawn, upgraderCapacity)
+    if (canCreateUpgrader && createNeededControllerHauler(spawn, capacity, roomQuery)) {
+        return
+    }
     if (roleStaticUpgrader.isNeeded(room) && canCreateUpgrader) {
         roleStaticUpgrader.create(spawn, room.name, upgraderCapacity)
         return

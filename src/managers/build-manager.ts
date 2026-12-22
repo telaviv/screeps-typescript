@@ -38,6 +38,9 @@ import {
     makeSpawnConstructionSite,
 } from 'utils/room'
 import { findLinkAheadOfTurn, getLinkBuildOrder } from 'managers/link-manager'
+import { canSpendSurplus } from 'storage-pacing'
+import { getVirtualControllerLink } from 'utils/virtual-storage'
+import { isControllerLinkAllowed } from 'utils/controller-container'
 import { profile, wrap } from 'utils/profiling'
 import { isUnbuildableNextToExit } from 'stamps/exits'
 import { Position } from 'types'
@@ -212,12 +215,6 @@ export default class BuildManager {
             return this.buildVirtualStorageContainer()
         }
 
-        /**
-        if (this.canBuildVirtualControllerLinkContainer()) {
-            return this.buildVirtualControllerLinkContainer()
-        }
-        */
-
         if (this.canBuildImportantExtension()) {
             return this.buildNextStructure(STRUCTURE_EXTENSION)
         }
@@ -248,17 +245,15 @@ export default class BuildManager {
         }
 
         if (this.canBuildLinks()) {
-            // Destroy any container at link positions before building
-            const linkPositions = this.constructionFeatures[STRUCTURE_LINK]
-            if (linkPositions) {
-                for (const linkPos of linkPositions) {
-                    const container = this.room
-                        .lookForAt(LOOK_STRUCTURES, linkPos.x, linkPos.y)
-                        .find((s) => s.structureType === STRUCTURE_CONTAINER)
-                    if (container) {
-                        Logger.warning('ensureNonWallSite:link:container-exists', this.room.name)
-                        container.destroy()
-                    }
+            // Destroy any container where a link can be built now. The controller's stays until then.
+            const allowed = LINK_COUNTS[this.controllerLevel] || 0
+            for (const linkPos of getLinkBuildOrder(this.room).slice(0, allowed)) {
+                const container = this.room
+                    .lookForAt(LOOK_STRUCTURES, linkPos.x, linkPos.y)
+                    .find((s) => s.structureType === STRUCTURE_CONTAINER)
+                if (container) {
+                    Logger.warning('ensureNonWallSite:link:container-exists', this.room.name)
+                    container.destroy()
                 }
             }
             return this.buildNextStructure(STRUCTURE_LINK)
@@ -285,6 +280,10 @@ export default class BuildManager {
 
         if (this.canBuildExtension()) {
             return this.buildNextStructure(STRUCTURE_EXTENSION)
+        }
+
+        if (this.canBuildControllerContainer()) {
+            return this.buildControllerContainer()
         }
 
         if (this.canBuildLab()) {
@@ -334,7 +333,6 @@ export default class BuildManager {
             this.canBuildTower() ||
             this.canBuildSourceContainer() ||
             this.canBuildVirtualStorageContainer() ||
-            // this.canBuildVirtualControllerLinkContainer() ||
             this.canBuildStorage() ||
             this.canBuildLinks() ||
             this.canBuildRoad()
@@ -484,44 +482,29 @@ export default class BuildManager {
         )
     }
 
-    /** Checks if a temporary controller link container is needed (before RCL 5) */
-    private canBuildVirtualControllerLinkContainer(): boolean {
-        if ((this.room.controller?.level ?? 0) >= 5) {
-            return false
-        }
-        const links = getCalculatedLinks(this.room)
-        if (!links || !links.controller) {
-            return false
-        }
-        const controllerLink = links.controller
-        const existingContainers = getContainers(this.room)
-        const existingLinks = getLinks(this.room)
-        // Check if there's already a container or link at this position
-        const hasStructureAtPosition =
-            existingContainers.some(
-                (container) =>
-                    container.pos.x === controllerLink.x && container.pos.y === controllerLink.y,
-            ) ||
-            existingLinks.some(
-                (link) => link.pos.x === controllerLink.x && link.pos.y === controllerLink.y,
-            )
-        return !hasStructureAtPosition
+    /**
+     * Whether to build the container that stands in for the controller link: until that link can be
+     * built, in a room that has a storage to fill it from and energy to spare
+     */
+    private canBuildControllerContainer(): boolean {
+        return (
+            !!this.room.storage &&
+            !isControllerLinkAllowed(this.room) &&
+            getCalculatedLinks(this.room) !== null &&
+            getVirtualControllerLink(this.room.name) === null &&
+            canSpendSurplus(this.room)
+        )
     }
 
-    /** Builds a temporary container at the controller link position */
-    private buildVirtualControllerLinkContainer(): boolean {
+    /** Builds the container that stands in for the controller link */
+    private buildControllerContainer(): boolean {
         const links = getCalculatedLinks(this.room)
-        if (!links || !links.controller) {
-            Logger.warning('buildVirtualControllerLinkContainer:no-links', this.room.name)
+        if (!links) {
             return false
         }
-        const controllerLink = links.controller
-        return (
-            makeConstructionSite(
-                new RoomPosition(controllerLink.x, controllerLink.y, this.room.name),
-                STRUCTURE_CONTAINER,
-            ) === OK
-        )
+        const { x, y } = links.controller
+        const pos = new RoomPosition(x, y, this.room.name)
+        return makeConstructionSite(pos, STRUCTURE_CONTAINER) === OK
     }
 
     /** Checks if a mineral container needs to be built (disabled) */

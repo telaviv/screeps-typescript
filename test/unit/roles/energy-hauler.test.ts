@@ -58,9 +58,9 @@ describe('EnergyHaulerCreep.deliverEnergy', () => {
         expect(makeRequest.firstCall.args[1]).to.equal(undefined)
     })
 
-    it('fills the controller container once those are full', () => {
+    it('leaves the controller container to the controller hauler', () => {
         deliver()
-        expect(requestsFor(controllerContainer)).to.equal(1)
+        expect(requestsFor(controllerContainer)).to.equal(0)
     })
 
     it('keeps its energy for the next delivery while energy is abundant', () => {

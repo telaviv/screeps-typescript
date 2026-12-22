@@ -24,6 +24,7 @@ import roleRebalancer, { Rebalancer } from 'roles/rebalancer'
 import roleRemoteHauler, { RemoteHauler } from 'roles/remote-hauler'
 import roleRemoteUpgrade, { RemoteWorker } from 'roles/remote-worker'
 import roleScout, { Scout } from 'roles/scout'
+import roleControllerHauler, { ControllerHauler } from 'roles/controller-hauler'
 import roleStaticLinkHauler, { StaticLinkHauler } from 'roles/static-link-hauler'
 import roleStaticUpgrader, { StaticUpgrader } from 'roles/static-upgrader'
 import roleWrecker, { Wrecker } from 'roles/wrecker'
@@ -379,6 +380,8 @@ function runCreepRole(creep: Creep): void {
         roleStaticUpgrader.run(creep as StaticUpgrader)
     } else if (creep.memory.role === 'healer') {
         roleHealer.run(creep as Healer)
+    } else if (creep.memory.role === 'controller-hauler') {
+        roleControllerHauler.run(creep as ControllerHauler)
     } else if (creep.memory.role === 'rebalancer') {
         roleRebalancer.run(creep as Rebalancer)
     } else if (creep.memory.role === 'energy-hauler') {

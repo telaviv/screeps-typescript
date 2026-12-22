@@ -85,7 +85,8 @@ export function getVirtualControllerLink(
  *
  * This is important because virtual containers serve specialized roles:
  * - Virtual storage container: Temporary storage before RCL 4, managed by rebalancer
- * - Virtual controller link container: Temporary controller link before RCL 5, filled by rebalancer
+ * - Virtual controller link container: Temporary controller link before RCL 6, filled by the
+ *   controller hauler
  *
  * These containers should not be treated as regular containers (e.g., for rebalancer idle positioning)
  * to avoid creating circular dependencies where the rebalancer tries to collect from the same

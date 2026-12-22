@@ -6,7 +6,7 @@ import { mprofile, profile } from 'utils/profiling'
 import * as TimeCache from 'utils/time-cache'
 import autoIncrement from 'utils/autoincrement'
 import { getAllTasks, removeUnqueuedTasks } from 'tasks/utils'
-import { isStorageStructure } from 'utils/virtual-storage'
+import { getVirtualControllerLink, isStorageStructure } from 'utils/virtual-storage'
 import { getUsedCapacity } from 'utils/store'
 import { isWithdrawTask } from './utils'
 
@@ -96,13 +96,15 @@ export class WithdrawObject {
             opts?.excludeContainers ?? false
         }`
         return TimeCache.get(cacheKey, () => {
+            // Only for the static upgrader: a controller hauler has to bring all that is in it
+            const controllerContainer = getVirtualControllerLink(room.name)
             const structures = room.find<StructureContainer | StructureStorage>(FIND_STRUCTURES, {
                 filter: (r) => {
                     const types: (STRUCTURE_CONTAINER | STRUCTURE_STORAGE)[] = [STRUCTURE_STORAGE]
                     if (!opts?.excludeContainers) {
                         types.push(STRUCTURE_CONTAINER)
                     }
-                    if (!includes(types, r.structureType)) {
+                    if (!includes(types, r.structureType) || r.id === controllerContainer?.id) {
                         return false
                     }
                     if (opts?.excludeVirtualStorage && isStorageStructure(r)) {

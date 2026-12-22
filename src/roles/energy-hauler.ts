@@ -419,21 +419,13 @@ export class EnergyHaulerCreep {
     }
 
     /**
-     * Fills the towers, extensions and spawns, then the controller's container. With none of
-     * those to fill it keeps the energy for the next delivery while energy is abundant, unless
-     * minerals need the space. Otherwise the energy goes back to the storage, for others to use.
+     * Fills the towers, extensions and spawns. With none of those to fill it keeps the energy for
+     * the next delivery while energy is abundant, unless minerals need the space. Otherwise the
+     * energy goes back to the storage, for others to use.
      */
     @profile
     deliverEnergy(): void {
         if (TransferTask.makeRequest(this.creep)) {
-            return
-        }
-        const virtualControllerLink = getVirtualControllerLink(this.creep.memory.home)
-        if (
-            virtualControllerLink &&
-            virtualControllerLink.structureType === STRUCTURE_CONTAINER &&
-            TransferTask.makeRequest(this.creep, { structure: virtualControllerLink })
-        ) {
             return
         }
         if (this.isEnergyAbundant()) {

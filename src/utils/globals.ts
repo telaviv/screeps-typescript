@@ -524,6 +524,8 @@ function debugSpawn(roomName: string) {
         'logistics',
         'mason',
         'rebalancer',
+        'controller-hauler',
+        'static-upgrader',
         'scout',
         'attack',
         'healer',

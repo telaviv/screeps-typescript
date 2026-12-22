@@ -14,6 +14,7 @@ import { RoomManager } from '../../../src/managers/room-manager'
 import RoomQuery from '../../../src/spawn/room-query'
 import SourcesManager from '../../../src/managers/sources-manager'
 import WarDepartment, { WarStatus } from '../../../src/war-department'
+import roleControllerHauler from '../../../src/roles/controller-hauler'
 import roleStaticLinkHauler from '../../../src/roles/static-link-hauler'
 import roleStaticUpgrader from '../../../src/roles/static-upgrader'
 import { clearAll } from '../../../src/utils/time-cache'
@@ -174,6 +175,59 @@ describe('upgraders in rooms with links', () => {
             firstSpawned()
             expect(create.called).to.equal(true)
             expect(spawnCreep.called).to.equal(false)
+        })
+
+        describe('with a container standing in for the controller link', () => {
+            let stored: number
+            let createHauler: SinonStub
+            let createUpgrader: SinonStub
+
+            beforeEach(() => {
+                stored = 20000
+                Object.assign(room, {
+                    controller: { level: 4 },
+                    storage: { store: { getUsedCapacity: () => stored } },
+                })
+                stub(virtualStorage, 'getStorageStructures').returns([room.storage] as any)
+                stub(virtualStorage, 'getVirtualControllerLink').returns({
+                    structureType: STRUCTURE_CONTAINER,
+                } as any)
+                canCreateStatic.returns(true)
+                createHauler = stub(roleControllerHauler, 'create').returns(OK)
+                createUpgrader = stub(roleStaticUpgrader, 'create').returns(OK)
+                addCreep('logistics', PREFERENCE_WORKER)
+                addCreep('rebalancer')
+            })
+
+            for (const links of [0, 2]) {
+                describe(`and ${links} links`, () => {
+                    beforeEach(() => {
+                        ;(RoomQuery.prototype.linkCount as unknown as SinonStub).returns(links)
+                    })
+
+                    it('spawns the hauler first', () => {
+                        firstSpawned()
+                        expect(createHauler.called).to.equal(true)
+                        expect(createUpgrader.called).to.equal(false)
+                        expect(spawnCreep.called).to.equal(false)
+                    })
+
+                    it('then the static upgrader instead of a mobile one', () => {
+                        addCreep('controller-hauler')
+                        firstSpawned()
+                        expect(createHauler.called).to.equal(false)
+                        expect(createUpgrader.called).to.equal(true)
+                        expect(spawnCreep.called).to.equal(false)
+                    })
+
+                    it('falls back to a mobile upgrader below the storage floor', () => {
+                        stored = 9000
+                        expect(firstSpawned()).to.equal(TASK_UPGRADING)
+                        expect(createHauler.called).to.equal(false)
+                        expect(createUpgrader.called).to.equal(false)
+                    })
+                })
+            }
         })
 
         /** Adds a static upgrader that took 300 ticks to walk to its spot */

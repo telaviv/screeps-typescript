@@ -127,6 +127,7 @@ describe('swarm strategy: the 2nd energy hauler', () => {
         game.creeps.r = creep('r', { role: 'rebalancer' })
         TimeCache.clearAll()
         stub(virtualStorage, 'getStorageStructures').returns([{ id: 'storage1' }] as any)
+        stub(roleStaticUpgrader, 'canCreate').returns(false)
         const createRebalancer = stub(roleRebalancer, 'create').returns(OK)
         const room = {
             name: 'W1N1',

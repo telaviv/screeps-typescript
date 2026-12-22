@@ -1,0 +1,143 @@
+import { expect } from 'chai'
+import { SinonStub, restore, stub } from 'sinon'
+
+import * as Parking from '../../../src/utils/parking'
+import * as Travel from '../../../src/utils/travel'
+import * as VirtualStorage from '../../../src/utils/virtual-storage'
+import roleControllerHauler, { ControllerHaulerCreep } from '../../../src/roles/controller-hauler'
+import { StaticUpgraderCreep } from '../../../src/roles/static-upgrader'
+import { WithdrawObject } from '../../../src/tasks/withdraw/object'
+import { clearAll } from '../../../src/utils/time-cache'
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+describe('controller hauler', () => {
+    let stored: number
+    let free: number
+    let container: any
+    let room: any
+    let park: SinonStub
+    let move: SinonStub
+
+    beforeEach(() => {
+        stored = 20000
+        free = 2000
+        container = {
+            id: 'container',
+            structureType: STRUCTURE_CONTAINER,
+            pos: { x: 37, y: 23 },
+            store: { getFreeCapacity: () => free },
+        }
+        room = {
+            name: 'W1N1',
+            memory: {},
+            energyCapacityAvailable: 1300,
+            controller: { level: 4, my: true },
+            storage: {
+                pos: { x: 21, y: 12, getRangeTo: () => 16 },
+                store: { getUsedCapacity: () => stored },
+            },
+        }
+        ;(global as any).Game = {
+            time: 1,
+            cpu: { getUsed: () => 0 },
+            creeps: {},
+            rooms: { W1N1: room },
+            getObjectById: () => null,
+        }
+        clearAll()
+        stub(VirtualStorage, 'getVirtualControllerLink').callsFake(() => container)
+        park = stub(Parking, 'parkOffRoad').returns(true)
+        move = stub(Travel, 'moveWithinRoom').returns(OK)
+    })
+
+    afterEach(() => restore())
+
+    const run = (opts: { energy?: number; near?: boolean; ttl?: number } = {}) => {
+        const err = opts.near === false ? ERR_NOT_IN_RANGE : OK
+        const creep: any = {
+            name: 'hauler',
+            room,
+            ticksToLive: opts.ttl ?? 1000,
+            pos: { x: 25, y: 25, inRangeTo: () => opts.near !== false },
+            store: { getUsedCapacity: () => opts.energy ?? 0 },
+            memory: { home: 'W1N1', tasks: [] },
+            withdraw: stub().returns(err),
+            transfer: stub().returns(err),
+            suicide: stub().returns(OK),
+        }
+        new ControllerHaulerCreep(creep).run()
+        return creep
+    }
+
+    it('loads up at the storage', () => {
+        expect(run().withdraw.calledWith(room.storage, RESOURCE_ENERGY)).to.equal(true)
+        run({ near: false })
+        expect(move.firstCall.args[1].pos).to.equal(room.storage.pos)
+    })
+
+    it('waits while the storage has no more than its floor', () => {
+        stored = 10000
+        const creep = run()
+        expect(creep.withdraw.called).to.equal(false)
+        expect(park.called).to.equal(true)
+    })
+
+    it('brings its load to the container', () => {
+        expect(run({ energy: 500 }).transfer.calledWith(container, RESOURCE_ENERGY)).to.equal(true)
+        run({ energy: 500, near: false })
+        expect(move.firstCall.args[1].pos).to.equal(container.pos)
+    })
+
+    it('waits near the container until its whole load fits', () => {
+        free = 499
+        const creep = run({ energy: 500 })
+        expect(creep.transfer.called).to.equal(false)
+        expect(park.called).to.equal(true)
+    })
+
+    it('ends when a link has replaced the container', () => {
+        container.structureType = STRUCTURE_LINK
+        expect(run({ energy: 500 }).suicide.called).to.equal(true)
+    })
+
+    it('does not start a trip it cannot finish', () => {
+        const creep = run({ ttl: 40 })
+        expect(creep.withdraw.called).to.equal(false)
+        expect(creep.suicide.called).to.equal(true)
+    })
+
+    it('carries what the upgrader uses over the distance', () => {
+        const spawnCreep = stub().returns(OK)
+        const carry = () =>
+            spawnCreep.lastCall.args[0].filter((part: BodyPartConstant) => part === CARRY).length
+        // 10 energy a tick over 48 ticks
+        roleControllerHauler.create({ room, spawnCreep } as any, 1300, true)
+        expect(carry()).to.equal(10)
+        expect(spawnCreep.lastCall.args[0].length).to.equal(15)
+        room.storage.pos.getRangeTo = () => 7
+        roleControllerHauler.create({ room, spawnCreep } as any, 1300, false)
+        expect(carry()).to.equal(5)
+    })
+
+    it('has the container to itself: nobody else takes energy from it', () => {
+        const others = { id: 'other', structureType: STRUCTURE_CONTAINER }
+        room.find = (type: number, opts?: any) =>
+            type === FIND_STRUCTURES ? [container, others].filter(opts.filter) : []
+        const get = stub(WithdrawObject, 'get').callsFake((id: any) => id)
+        expect(WithdrawObject.getTargetsInRoom(room)).to.deep.equal(['other'])
+        get.restore()
+    })
+
+    it('leaves an upgrader that goes on to use the link', () => {
+        container = { structureType: STRUCTURE_LINK, store: { getUsedCapacity: () => 800 } }
+        const creep: any = {
+            name: 'upgrader',
+            room,
+            memory: { sourceId: 'gone' },
+            withdraw: stub().returns(OK),
+        }
+        new StaticUpgraderCreep(creep).getEnergy()
+        expect(creep.withdraw.calledWith(container)).to.equal(true)
+    })
+})

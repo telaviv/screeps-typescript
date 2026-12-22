@@ -127,6 +127,16 @@ Key features:
 -   Moves energy between storage structures
 -   Balances energy across the room
 
+### controller-hauler.ts
+
+**Purpose**: Feeds the container that stands in for the controller link until RCL 6.
+
+Key features:
+
+-   Carries energy from the storage to that container, and does nothing else
+-   Sized to bring as much as the static upgrader uses over the distance between them
+-   Waits while the storage is below its floor
+
 ### static-link-hauler.ts
 
 **Purpose**: Creeps that manage link-to-storage transfers.
