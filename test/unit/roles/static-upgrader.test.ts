@@ -1,7 +1,8 @@
 import { expect } from 'chai'
-import { SinonStub, stub } from 'sinon'
+import { SinonStub, restore, stub } from 'sinon'
 
 import * as CreepUtils from '../../../src/utils/creep'
+import * as UpgraderSpots from '../../../src/utils/upgrader-spots'
 import { StaticUpgraderCreep, calculateParts } from '../../../src/roles/static-upgrader'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -34,6 +35,9 @@ describe('static upgrader body', () => {
 })
 
 describe('StaticUpgraderCreep', () => {
+    beforeEach(() => stub(UpgraderSpots, 'getUpgraderSpots').returns([{ x: 1, y: 1 }]))
+    afterEach(() => restore())
+
     const run = (energy: number, linkEnergy = 500, stored?: number) => {
         const link = { store: { getUsedCapacity: () => linkEnergy } }
         const creep: any = {
@@ -42,6 +46,7 @@ describe('StaticUpgraderCreep', () => {
             room: {
                 name: 'W1N1',
                 controller: { level: 6 },
+                lookForAt: () => [],
                 storage: stored && { store: { getUsedCapacity: () => stored } },
             },
             pos: { isEqualTo: () => true, inRangeTo: () => true },
@@ -86,21 +91,26 @@ describe('StaticUpgraderCreep on its way', () => {
 
     beforeEach(() => {
         move = stub(CreepUtils, 'moveToStationaryPoint').returns(OK)
+        stub(UpgraderSpots, 'getUpgraderSpots').returns([{ x: 1, y: 1 }])
     })
 
-    afterEach(() => move.restore())
+    afterEach(() => restore())
 
     const walk = (opts: { near: boolean; ticksToLive: number; there?: string; trip?: number }) => {
-        ;(global as any).RoomPosition = class {
-            lookFor = () => (opts.there ? [{ my: true, memory: { role: opts.there } }] : [])
-        }
+        ;(global as any).RoomPosition = class {}
         const memory: any = { role: 'static-upgrader', pos: { x: 1, y: 1 }, tripTicks: opts.trip }
         new StaticUpgraderCreep({
             name: 'upgrader',
             spawning: false,
             ticksToLive: opts.ticksToLive,
-            room: { name: 'W1N1' },
-            pos: { isEqualTo: () => false, inRangeTo: () => opts.near },
+            room: {
+                name: 'W1N1',
+                lookForAt: () => (opts.there ? [{ name: opts.there }] : []),
+            },
+            pos: {
+                isEqualTo: () => false,
+                inRangeTo: (_x: number, _y: number, range: number) => opts.near && range >= 1,
+            },
             memory,
         } as any).run()
         return { moved: move.called, tripTicks: memory.tripTicks }
@@ -112,7 +122,7 @@ describe('StaticUpgraderCreep on its way', () => {
     })
 
     it('waits beside the old upgrader, without counting the wait', () => {
-        const waiting = { near: true, ticksToLive: 1100, there: 'static-upgrader', trip: 300 }
+        const waiting = { near: true, ticksToLive: 1100, there: 'old upgrader', trip: 300 }
         expect(walk(waiting)).to.deep.equal({ moved: false, tripTicks: 300 })
     })
 

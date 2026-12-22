@@ -1,4 +1,5 @@
 import each from 'lodash/each'
+import partition from 'lodash/partition'
 import semverGte from 'semver/functions/gte'
 
 import * as Logger from 'utils/logger'
@@ -271,13 +272,13 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
         sourcesArray,
         controllerPosition,
     )
-    stationaryPoints.controllerLink = linksResult.upgrader
 
     // Calculate ramparts
     const rampartPositions = calculateRamparts(
         terrain,
         placementResult.buildings,
         stationaryPoints,
+        linksResult.controller,
         sourcesArray.map((s) => ({ x: s.x, y: s.y })),
         controllerPosition,
         mineralPosition,
@@ -296,7 +297,7 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
         linksResult.controller,
         stationaryPoints.mineral,
         // The mineral's road ends on its stationary point, so that one is not in the way
-        [...Object.values(stationaryPoints.sources), stationaryPoints.controllerLink],
+        [...Object.values(stationaryPoints.sources), linksResult.upgrader],
     )
 
     // Combine stamp roads with additional calculated roads
@@ -316,7 +317,7 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
     const baseStationaryPoints: Position[] = [
         ...Object.values(stationaryPoints.sources),
         stationaryPoints.mineral,
-        stationaryPoints.controllerLink,
+        linksResult.upgrader,
     ]
     const mineRoadResults = calculateMineRoads(
         roomName,
@@ -366,7 +367,7 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
         version: STATIONARY_POINTS_VERSION,
         sources: stationaryPoints.sources,
         mineral: stationaryPoints.mineral,
-        controllerLink: stationaryPoints.controllerLink,
+        controllerLink: linksResult.upgrader,
         storageLink: stationaryPoints.storageLink,
     }
 
@@ -717,14 +718,19 @@ export function calculateBuildingDiff(
 }
 
 /**
- * Assigns construction features to rooms that need updates.
+ * Assigns construction features to a room that needs an update. Our own rooms go first: with new
+ * rules every scouted room needs one, and only one room is planned each time.
  * Only runs when CPU bucket is sufficient.
  */
-const assignRoomFeatures = Profiling.wrap(() => {
+export const assignRoomFeatures = Profiling.wrap(() => {
     if (Game.cpu.bucket <= MIN_SURVEY_CPU) {
         return
     }
-    for (const [name, memory] of Object.entries(Memory.rooms)) {
+    const [owned, others] = partition(
+        Object.entries(Memory.rooms),
+        ([name]) => Game.rooms[name]?.controller?.my,
+    )
+    for (const [name, memory] of [...owned, ...others]) {
         if (
             memory.scout &&
             semverGte(memory.scout.version, '1.1.0') &&

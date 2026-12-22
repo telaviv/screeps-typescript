@@ -182,13 +182,15 @@ function categorizeRamparts(
  * Creates a comprehensive rampart network:
  * 1. Starts with bunker stamp ramparts
  * 2. Adds ramparts at sources, mineral, controller
- * 3. Adds ramparts at stationary points (harvesters, link haulers)
+ * 3. Adds ramparts at stationary points (harvesters, link haulers) and the controller link, which
+ *    the upgraders stand around
  * 4. Adds ramparts at all 8 neighbors of above (excluding walls, including structures)
  * 5. Categorizes by priority: edges → structures → others
  *
  * @param terrain Room terrain data
  * @param bunkerBuildings Map of structure type to positions
  * @param stationaryPoints Calculated stationary points
+ * @param controllerLink Controller link position
  * @param sources Array of source positions
  * @param controller Controller position
  * @param mineral Mineral position
@@ -198,6 +200,7 @@ export function calculateRamparts(
     terrain: Pick<RoomTerrain, 'get'>,
     bunkerBuildings: Map<string, Position[]>,
     stationaryPoints: StationaryPointsResult,
+    controllerLink: Position,
     sources: Position[],
     controller: Position,
     mineral: Position,
@@ -209,12 +212,9 @@ export function calculateRamparts(
     // Add bunker ramparts
     bunkerRamparts.forEach((pos) => rampartSet.add(`${pos.x},${pos.y}`))
 
-    // Collect all stationary positions
-    const stationaryPositions: Position[] = []
+    // Collect all stationary positions, and the link upgraders stand around
+    const stationaryPositions: Position[] = [controllerLink]
 
-    if (stationaryPoints.controllerLink) {
-        stationaryPositions.push(stationaryPoints.controllerLink)
-    }
     if (stationaryPoints.storageLink) {
         stationaryPositions.push(stationaryPoints.storageLink)
     }

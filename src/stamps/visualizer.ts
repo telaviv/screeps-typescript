@@ -85,11 +85,6 @@ export function visualizeBunkerPlacement(
             stationaryPointsSet.add(key)
             stationaryPointTypes.set(key, 'mineral-harvester')
         }
-        if (sp.controllerLink) {
-            const key = `${sp.controllerLink.x},${sp.controllerLink.y}`
-            stationaryPointsSet.add(key)
-            stationaryPointTypes.set(key, 'controller-upgrader')
-        }
         if (sp.storageLink) {
             const key = `${sp.storageLink.x},${sp.storageLink.y}`
             stationaryPointsSet.add(key)
@@ -101,6 +96,8 @@ export function visualizeBunkerPlacement(
     const linkPositions = new Set<string>()
     if (options?.links) {
         const l = options.links
+        stationaryPointsSet.add(`${l.upgrader.x},${l.upgrader.y}`)
+        stationaryPointTypes.set(`${l.upgrader.x},${l.upgrader.y}`, 'controller-upgrader')
         linkPositions.add(`${l.controller.x},${l.controller.y}`)
         linkPositions.add(`${l.storage.x},${l.storage.y}`)
         l.sourceContainers.forEach((sc) => {

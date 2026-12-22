@@ -5,6 +5,7 @@ import { Scout, isScout } from 'roles/scout'
 import { moveTo, moveToRoom } from './travel'
 import { Harvester } from 'roles/harvester'
 import { MatrixCacheManager } from 'matrix-cache'
+import { Position } from 'types'
 import { getSpawns } from 'utils/room'
 import { isTravelTask } from 'tasks/travel/utils'
 import { randomElement } from './utilities'
@@ -58,21 +59,35 @@ declare global {
     }
 }
 
-export const moveToStationaryPoint = wrap((pos: RoomPosition, creep: Creep): MoveToReturnCode => {
-    const moveCount = creep.getActiveBodyparts(MOVE)
-    const totalCount = creep.body.length
-    const roadPreferred = moveCount / totalCount < 0.5
+/**
+ * Moves a creep onto the tile it works from. Others walk around such tiles: the ones in `open` it
+ * may cross, the ones in `taken` it may not.
+ */
+export const moveToStationaryPoint = wrap(
+    (
+        pos: RoomPosition,
+        creep: Creep,
+        open: Position[] = [],
+        taken: Position[] = [],
+    ): MoveToReturnCode => {
+        const moveCount = creep.getActiveBodyparts(MOVE)
+        const totalCount = creep.body.length
+        const roadPreferred = moveCount / totalCount < 0.5
 
-    const matrix = MatrixCacheManager.getTravelMatrix(creep.room.name, roadPreferred).clone()
-    matrix.set(pos.x, pos.y, 0)
-    const callback = (roomName: string): CostMatrix | boolean => {
-        if (roomName === pos.roomName) {
-            return matrix
+        const matrix = MatrixCacheManager.getTravelMatrix(creep.room.name, roadPreferred).clone()
+        open.forEach(({ x, y }) => matrix.set(x, y, 0))
+        taken.forEach(({ x, y }) => matrix.set(x, y, 255))
+        matrix.set(pos.x, pos.y, 0)
+        const callback = (roomName: string): CostMatrix | boolean => {
+            if (roomName === pos.roomName) {
+                return matrix
+            }
+            return false
         }
-        return false
-    }
-    return moveTo(creep, { pos, range: 0 }, { roomCallback: callback, priority: 10 })
-}, 'creep:moveWithinRoom')
+        return moveTo(creep, { pos, range: 0 }, { roomCallback: callback, priority: 10 })
+    },
+    'creep:moveWithinRoom',
+)
 
 export function goHome(creep: Creep): void {
     if (creep.memory.home) {

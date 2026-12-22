@@ -4,15 +4,14 @@ import { Position } from '../types'
 
 /**
  * Result of stationary points calculation
- * Defines where static creeps should stand (harvesters, link hauler, upgrader)
+ * Defines where static creeps should stand (harvesters, link hauler). The upgrader's place comes
+ * with the controller link, see calculateLinks.
  */
 export interface StationaryPointsResult {
     /** Where harvesters stand at each source (typically at container position) */
     sources: { [sourceId: string]: Position }
     /** Where mineral harvester stands (at container position next to mineral) */
     mineral: Position
-    /** Where controller upgrader stands (next to controller link) */
-    controllerLink: Position
     /** Where storage link hauler stands (from bunker stamp) */
     storageLink: Position
 }
@@ -153,7 +152,6 @@ function findSourceContainer(
  * Determines where static creeps should stand:
  * - Source harvesters: at container positions next to sources
  * - Mineral harvester: at container position next to mineral
- * - Controller upgrader: next to controller link
  * - Storage link hauler: from bunker stamp
  *
  * @param terrain Room terrain data
@@ -225,24 +223,6 @@ export function calculateStationaryPoints(
     }
     const mineralPoint = sortByCentroidDistance(availableMineralPositions, centroid)[0]
 
-    // Find controller upgrader position (next to controller)
-    // Note: Controller link will be placed by the links module, we just need to find where the upgrader stands
-    const controllerNeighbors = getNeighbors(controller.x, controller.y)
-    const availableControllerPositions = controllerNeighbors.filter(
-        (pos) =>
-            isWalkable(terrain, pos.x, pos.y) &&
-            !hasBlockingStructure(bunkerBuildings, pos.x, pos.y),
-    )
-
-    if (availableControllerPositions.length === 0) {
-        throw new Error(
-            `Could not find stationary position next to controller at (${controller.x}, ${controller.y})`,
-        )
-    }
-
-    // Pick the one closest to centroid
-    const controllerLinkPoint = sortByCentroidDistance(availableControllerPositions, centroid)[0]
-
     // Get storage link hauler position from bunker stamp
     // The bunker stamp specifies this position in stationaryPoints
     if (!storagePos) {
@@ -270,7 +250,6 @@ export function calculateStationaryPoints(
     return {
         sources: sourcePoints,
         mineral: mineralPoint,
-        controllerLink: controllerLinkPoint,
         storageLink: storageLinkPoint,
     }
 }

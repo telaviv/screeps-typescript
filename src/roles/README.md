@@ -159,6 +159,9 @@ Key features:
 -   Upgrades every tick, refilling before it runs out
 -   Its replacement is spawned early, by the time the walk to the spot took, and waits beside it
 -   Mostly WORK parts; no bigger than one source can feed while the storage is below its target
+-   With a controller link, a room keeps one for each time its storage holds its target, as far as
+    the link can feed them and there are spots inside the walls (`utils/upgrader-spots.ts`)
+-   Fills the deepest spot first and moves up when one dies, so that nobody is shut out
 
 ## Shared Files
 

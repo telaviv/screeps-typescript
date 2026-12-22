@@ -156,18 +156,18 @@ export function countStock(room: Room, resource: ResourceConstant): number {
 }
 
 /**
- * Whether the product lab is lent out to boost the next upgrader: from shortly before it is
- * spawned until it is boosted, if there is hydride for it.
+ * Whether the product lab is lent out to boost an upgrader, if there is hydride for it: while a
+ * new one has not been boosted yet, and shortly before the room is left without any. With several
+ * upgraders one is due so often that waiting for each would leave the labs little time to work.
  */
 function isBoosting(room: Room): boolean {
     const upgraders = getCreeps('static-upgrader', room)
     return (
         upgraders.length > 0 &&
-        upgraders.every(
-            (creep) =>
-                isStillToBoost(creep) ||
-                (creep.ticksToLive ?? CREEP_LIFE_TIME) < UPGRADER_DUE_TICKS,
-        ) &&
+        (upgraders.some(isStillToBoost) ||
+            upgraders.every(
+                (creep) => (creep.ticksToLive ?? CREEP_LIFE_TIME) < UPGRADER_DUE_TICKS,
+            )) &&
         countStock(room, HYDRIDE) >= MIN_BOOSTED_PARTS * LAB_BOOST_MINERAL
     )
 }

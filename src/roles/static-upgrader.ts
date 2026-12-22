@@ -1,5 +1,6 @@
 import * as Logger from 'utils/logger'
 import {
+    getCalculatedLinks,
     isStationaryBase,
     getStationaryPoints,
     getStationaryPointsBase,
@@ -8,12 +9,14 @@ import { Position } from 'types'
 import autoIncrement from 'utils/autoincrement'
 import { fromBodyPlanSafe } from 'utils/parts'
 import { findBoostLab } from 'managers/lab-manager'
+import { getUpgraderSpots } from 'utils/upgrader-spots'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
 import { hasNoEnergy } from 'utils/energy-harvesting'
-import { isAboveStorageTarget, isWorkTick } from 'storage-pacing'
+import { isAboveStorageTarget, isWorkTick, storageTarget } from 'storage-pacing'
 import { getCreeps, moveToStationaryPoint } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
 import { PRESPAWN_MARGIN } from 'roles/energy-hauler'
+import partition from 'lodash/partition'
 import times from 'lodash/times'
 import { wrap } from 'utils/profiling'
 
@@ -28,7 +31,7 @@ interface StaticUpgraderMemory extends CreepMemory {
     pos: Position
     sourceId: Id<StructureLink | StructureContainer>
     sinkId: Id<StructureController>
-    /** Ticks it took to reach its spot, so its replacement can set out that much earlier */
+    /** Ticks it took to reach a spot, so its replacement can set out that much earlier */
     tripTicks?: number
 }
 
@@ -39,24 +42,33 @@ export class StaticUpgraderCreep {
         this.creep = creep
     }
 
-    get pos(): RoomPosition {
-        // god help us if the creep is in the wrong room
-        return new RoomPosition(
-            this.creep.memory.pos.x,
-            this.creep.memory.pos.y,
-            this.creep.room.name,
-        )
+    /** The room's spots with those other creeps stand on, the deepest first */
+    getSpots(): { pos: Position; isTaken: boolean }[] {
+        const { room, memory, name } = this.creep
+        const spots = getUpgraderSpots(room)
+        return (spots.length > 0 ? spots : [memory.pos]).map((pos) => ({
+            pos,
+            isTaken: room.lookForAt(LOOK_CREEPS, pos.x, pos.y).some((creep) => creep.name !== name),
+        }))
     }
 
     run(): void {
         if (this.creep.spawning) {
             return
         }
-        this.recordTrip()
-        if (!this.isAtPosition()) {
-            if (!this.getBoosted() && !this.isWaitingForSpot()) {
-                this.moveToPosition()
-            }
+        const spots = this.getSpots()
+        // Without a free spot it waits at the one nearest to the storage for an old upgrader to die
+        const target = spots.find(({ isTaken }) => !isTaken) ?? spots[spots.length - 1]
+        this.recordTrip(target.pos)
+        const isInSpot = spots.some(({ pos }) => this.creep.pos.isEqualTo(pos.x, pos.y))
+        if (!isInSpot && this.getBoosted()) {
+            return
+        }
+        // It moves on when a deeper spot is free, so that new upgraders can reach the ones behind it
+        if (!this.creep.pos.inRangeTo(target.pos.x, target.pos.y, target.isTaken ? 1 : 0)) {
+            this.moveTo(target.pos, spots)
+        }
+        if (!isInSpot) {
             return
         }
 
@@ -90,34 +102,27 @@ export class StaticUpgraderCreep {
      * Notes how long the walk took, once. It ends next to the spot, not on it, so that waiting for
      * the old upgrader to die does not count.
      */
-    recordTrip(): void {
+    recordTrip(spot: Position): void {
         if (
             this.creep.memory.tripTicks === undefined &&
             this.creep.ticksToLive !== undefined &&
-            this.creep.pos.inRangeTo(this.pos, 1)
+            this.creep.pos.inRangeTo(spot.x, spot.y, 1)
         ) {
             this.creep.memory.tripTicks = CREEP_LIFE_TIME - this.creep.ticksToLive
         }
     }
 
-    /** Whether it is next to its spot while the upgrader it replaces still stands there */
-    isWaitingForSpot(): boolean {
-        return (
-            this.creep.pos.inRangeTo(this.pos, 1) &&
-            this.pos
-                .lookFor(LOOK_CREEPS)
-                .some((creep) => creep.my && creep.memory.role === this.creep.memory.role)
+    moveTo(spot: Position, spots: { pos: Position; isTaken: boolean }[]): void {
+        const [taken, open] = partition(spots, ({ isTaken }) => isTaken)
+        const err = moveToStationaryPoint(
+            new RoomPosition(spot.x, spot.y, this.creep.room.name),
+            this.creep,
+            open.map(({ pos }) => pos),
+            taken.map(({ pos }) => pos),
         )
-    }
-
-    isAtPosition(): boolean {
-        return this.creep.pos.isEqualTo(this.pos)
-    }
-
-    moveToPosition(): void {
-        const err = moveToStationaryPoint(this.pos, this.creep)
+        // There is no path for a moment while the upgrader in front moves up
         if (err !== OK && err !== ERR_TIRED) {
-            Logger.error('harvester:moveToHarvestPos:failure', this.creep.name, this.pos, err)
+            Logger.warning('static-upgrader:move:failed', this.creep.name, spot.x, spot.y, err)
         }
     }
 
@@ -183,6 +188,12 @@ const roleStaticUpgrader = {
         return getCreeps(ROLE, room).every((creep) => this.isDying(creep))
     },
 
+    /** Whether the room has fewer lasting upgraders than it has the energy for */
+    isExtraNeeded(room: Room): boolean {
+        const lasting = getCreeps(ROLE, room).filter((creep) => !this.isDying(creep))
+        return lasting.length < countWantedUpgraders(room)
+    },
+
     canCreate(spawn: StructureSpawn, capacity: number): boolean {
         const parts = calculateParts(capacity, spawn.room)
         const memory = this.getMemory(spawn.room)
@@ -239,6 +250,40 @@ const roleStaticUpgrader = {
         }
         return points.storageLink
     },
+}
+
+/**
+ * How many upgraders a room keeps: one, and with a controller link one for each time the storage
+ * holds its target, as far as there are spots and the storage's link can feed them. At RCL 8 the
+ * controller takes no more than one gives it.
+ */
+export function countWantedUpgraders(room: Room): number {
+    const controllerLink = getVirtualControllerLink(room.name)
+    const links = getCalculatedLinks(room)
+    if (
+        !room.storage ||
+        !links ||
+        controllerLink?.structureType !== STRUCTURE_LINK ||
+        room.controller?.level === 8 ||
+        !isAboveStorageTarget(room)
+    ) {
+        return 1
+    }
+    const { storage, controller } = links
+    const distance = Math.max(
+        Math.abs(storage.x - controller.x),
+        Math.abs(storage.y - controller.y),
+    )
+    const sentPerTick = (LINK_CAPACITY * (1 - LINK_LOSS_RATIO)) / (LINK_COOLDOWN * distance)
+    const body = calculateParts(room.energyCapacityAvailable, room) ?? []
+    const usedPerTick = body.filter((part) => part === WORK).length * UPGRADE_CONTROLLER_POWER
+    const stored = room.storage.store.getUsedCapacity(RESOURCE_ENERGY)
+    const count = Math.min(
+        Math.floor(stored / storageTarget(room)),
+        getUpgraderSpots(room).length,
+        Math.floor(sentPerTick / usedPerTick),
+    )
+    return Math.max(count, 1)
 }
 
 /** WORK parts in one copy of the body plan */

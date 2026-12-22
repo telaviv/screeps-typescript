@@ -2,6 +2,7 @@ import { expect } from 'chai'
 import { SinonStub, restore, stub } from 'sinon'
 
 import * as CreepUtils from '../../../src/utils/creep'
+import * as UpgraderSpots from '../../../src/utils/upgrader-spots'
 import * as TransferTask from '../../../src/tasks/transfer'
 import * as labManager from '../../../src/managers/lab-manager'
 import * as travel from '../../../src/utils/travel'
@@ -103,13 +104,12 @@ describe('static upgrader on its way past the labs', () => {
         stub(labManager, 'findBoostLab').returns(lab ? ({ pos: {}, boostCreep } as any) : null)
         const toLab = stub(travel, 'moveWithinRoom').returns(OK)
         const toSpot = stub(CreepUtils, 'moveToStationaryPoint').returns(OK)
-        ;(global as any).RoomPosition = class {
-            lookFor = () => []
-        }
+        stub(UpgraderSpots, 'getUpgraderSpots').returns([{ x: 1, y: 1 }])
+        ;(global as any).RoomPosition = class {}
         new StaticUpgraderCreep({
             name: 'upgrader',
             ticksToLive: 1490,
-            room: { name: 'W1N1' },
+            room: { name: 'W1N1', lookForAt: () => [] },
             pos: { isEqualTo: () => false, inRangeTo: () => false },
             memory: { role: 'static-upgrader', pos: { x: 1, y: 1 } },
         } as any).run()

@@ -78,7 +78,7 @@ describe('swarm strategy: the 2nd energy hauler', () => {
     })
 
     describe('in a base on links', () => {
-        const runLinkStrategy = (secondHaulerTicks: number) => {
+        const runLinkStrategy = (secondHaulerTicks: number, canCreateUpgrader = false) => {
             const game = (global as any).Game
             game.creeps.h2 = { ...game.creeps.h, name: 'h2', ticksToLive: secondHaulerTicks }
             game.creeps.w = {
@@ -90,7 +90,7 @@ describe('swarm strategy: the 2nd energy hauler', () => {
             stub(RoomManager.prototype, 'canClaimRoom').returns(false)
             stub(RoomManager.prototype, 'getScoutRoomTasks').returns([])
             stub(roleStaticLinkHauler, 'canCreate').returns(false)
-            stub(roleStaticUpgrader, 'canCreate').returns(false)
+            stub(roleStaticUpgrader, 'canCreate').returns(canCreateUpgrader)
             const room = {
                 name: 'W1N1',
                 energyAvailable: 2300,
@@ -141,6 +141,18 @@ describe('swarm strategy: the 2nd energy hauler', () => {
             expect(run().called).to.equal(false)
             linked.returns(false)
             expect(run().lastCall.args[3]).to.equal(MAX_CARRY)
+        })
+
+        it('spawns an extra static upgrader rather than latent workers', () => {
+            const createUpgrader = stub(roleStaticUpgrader, 'create').returns(OK)
+            stub(roleStaticUpgrader, 'isExtraNeeded').returns(true)
+            stub(roleStaticUpgrader, 'isNeeded').returns(false)
+            stub(strategyUtils, 'isLatentWorkerDue').returns(true)
+            stub(linkManager, 'hasLinkedSource').returns(true)
+            stub(linkManager.default, 'hasControllerLink').returns(true)
+            runLinkStrategy(1400, true)
+            expect(createUpgrader.calledOnce).to.equal(true)
+            expect(createWorker.called).to.equal(false)
         })
 
         it('spawns a replacement for one about to die, so 3 for a while', () => {

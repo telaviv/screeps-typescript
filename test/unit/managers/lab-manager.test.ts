@@ -136,6 +136,18 @@ describe('lab-manager', () => {
         expect(labs[2].store.G).to.equal(5)
     })
 
+    it('keeps reacting while one of several upgraders is due, until the new one comes', () => {
+        stubCreeps()
+        setBatch('G')
+        fillForGhodium()
+        room.terminal.store.GH = 600
+        upgraders = [makeUpgrader(room, 200, 20), makeUpgrader(room, 900, 20)]
+        runLabs(room)
+        expect(labs[2].store.G).to.equal(5)
+        upgraders.push(makeUpgrader(room, 1490))
+        expect(findLabJob(room)).to.include({ resource: 'G', from: 'c', to: 'storage' })
+    })
+
     describe('what a boost needs', () => {
         beforeEach(() => {
             stubCreeps()

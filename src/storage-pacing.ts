@@ -100,9 +100,14 @@ export function isWorkTick(room: Room): boolean {
     return Game.time % getWorkInterval(room) === 0
 }
 
+/** Stored energy above which optional spending is not limited */
+export function storageTarget(room: Room): number {
+    return storageFloor(room) * STORAGE_TARGET_MULTIPLIER
+}
+
 /** Whether the room's storage holds at least the target, above which spending is not limited */
 export function isAboveStorageTarget(room: Room): boolean {
-    const target = storageFloor(room) * STORAGE_TARGET_MULTIPLIER
+    const target = storageTarget(room)
     return (
         target > 0 &&
         !!room.storage &&

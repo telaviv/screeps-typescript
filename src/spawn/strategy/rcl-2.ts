@@ -556,6 +556,12 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
+    // Better than latent workers: about three times the upgrading for the same spawn time
+    if (canCreateUpgrader && roleStaticUpgrader.isExtraNeeded(room)) {
+        roleStaticUpgrader.create(spawn, room.name, upgraderCapacity)
+        return
+    }
+
     createLatentWorkers(spawn, capacity)
 }, 'rcl-2:link-strategy')
 

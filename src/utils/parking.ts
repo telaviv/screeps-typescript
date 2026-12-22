@@ -1,4 +1,5 @@
 import { getStationaryPointsBase } from 'construction-features'
+import { getUpgraderSpots } from 'utils/upgrader-spots'
 import { moveWithinRoom } from 'utils/travel'
 
 /** How far an idle creep looks for a tile to park on */
@@ -41,6 +42,7 @@ export function findParkingSpot(creep: Creep): RoomPosition | null {
             ...Object.values(points.sources),
             points.mineral,
             points.controllerLink,
+            ...getUpgraderSpots(creep.room),
             points.storageLink,
         ]) {
             blocked.add(`${point.x},${point.y}`)
