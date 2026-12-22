@@ -8,16 +8,25 @@ import {
     CONTROL_WINDOW,
     nextTarget,
     rebalancerTarget,
+    recordRebalancerDelivery,
     recordRebalancerIdle,
     recordRebalancerTick,
 } from '../../src/rebalancer-control'
 
 describe('rebalancer control', () => {
-    const control = (target: number, sourceWait: number, rebalancerIdle: number) => ({
+    const control = (
+        target: number,
+        sourceWait: number,
+        rebalancerIdle: number,
+        deliveries = 0,
+        loadShare = 0,
+    ) => ({
         target,
         ticks: 1500,
         sourceWait,
         rebalancerIdle,
+        deliveries,
+        loadShare,
     })
 
     it('adds a rebalancer when energy waits at the sources, up to 2', () => {
@@ -30,6 +39,16 @@ describe('rebalancer control', () => {
         expect(nextTarget(control(2, 0, 1500))).to.equal(1)
         expect(nextTarget(control(2, 0, 1499))).to.equal(2)
         expect(nextTarget(control(1, 0, 3000))).to.equal(1)
+    })
+
+    it('drops a rebalancer when they run less than half full, down to 1', () => {
+        expect(nextTarget(control(2, 0, 0, 40, 19))).to.equal(1)
+        expect(nextTarget(control(1, 0, 0, 40, 19))).to.equal(1)
+        expect(nextTarget(control(2, 0, 0, 40, 20))).to.equal(2)
+    })
+
+    it('keeps it while energy waits at the sources, however full they run', () => {
+        expect(nextTarget(control(2, 151, 0, 40, 10))).to.equal(2)
     })
 
     describe('counting', () => {
@@ -100,6 +119,16 @@ describe('rebalancer control', () => {
             }
             expect(rebalancerTarget(room)).to.equal(2)
             expect(room.memory.rebalancerControl.ticks).to.equal(0)
+        })
+
+        it('counts how full a rebalancer sets out, on numbers saved before that too', () => {
+            const saved = { target: 2, ticks: 9, sourceWait: 3, rebalancerIdle: 1 }
+            room.memory.rebalancerControl = saved
+            const creep = { store: { getUsedCapacity: () => 150, getCapacity: () => 600 } } as any
+            recordRebalancerDelivery(room, creep)
+            recordRebalancerDelivery(room, creep)
+            const expected = { ...saved, deliveries: 2, loadShare: 0.5 }
+            expect(room.memory.rebalancerControl).to.deep.equal(expected)
         })
 
         it('counts idle rebalancers', () => {

@@ -15,7 +15,7 @@ import { areSourcesLinked, isAtLinkedSource } from 'managers/link-manager'
 import { fromBodyPlan } from 'utils/parts'
 import { moveOffExitTile } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
-import { recordRebalancerIdle } from 'rebalancer-control'
+import { recordRebalancerDelivery, recordRebalancerIdle } from 'rebalancer-control'
 import { topUpNearby } from 'utils/top-up'
 
 const ROLE = 'rebalancer'
@@ -134,6 +134,10 @@ export class RebalancerCreep {
             (s) => s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
         )
         if (virtualStorage && TransferTask.makeRequest(this.creep, { structure: virtualStorage })) {
+            const home = Game.rooms[this.creep.memory.home]
+            if (home) {
+                recordRebalancerDelivery(home, this.creep)
+            }
             return
         }
         if (TransferTask.makeRequest(this.creep)) {

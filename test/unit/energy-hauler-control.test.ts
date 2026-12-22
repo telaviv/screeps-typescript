@@ -1,4 +1,8 @@
 import { expect } from 'chai'
+import { restore, stub } from 'sinon'
+
+import * as creepUtils from '../../src/utils/creep'
+import * as virtualStorage from '../../src/utils/virtual-storage'
 
 import {
     CONTROL_WINDOW,
@@ -9,10 +13,23 @@ import {
 } from '../../src/energy-hauler-control'
 
 describe('energy hauler control', () => {
-    const control = (target: number, spawnWait: number, haulerIdle: number) => ({
+    let stored: number
+
+    beforeEach(() => {
+        stored = 1000
+        stub(creepUtils, 'getCreeps').returns([{ store: { getCapacity: () => 300 } }] as any)
+        stub(virtualStorage, 'getStorageStructures').callsFake(
+            () => [{ store: { getUsedCapacity: () => stored } }] as any,
+        )
+    })
+
+    afterEach(() => restore())
+
+    const control = (target: number, spawnWait: number, haulerIdle: number, energyWait = 0) => ({
         target,
         ticks: 1500,
         spawnWait,
+        energyWait,
         haulerIdle,
     })
 
@@ -29,6 +46,32 @@ describe('energy hauler control', () => {
         expect(nextTarget(control(3, 0, 1500))).to.equal(2)
         expect(nextTarget(control(3, 0, 1499))).to.equal(3)
         expect(nextTarget(control(2, 0, 3000))).to.equal(2)
+    })
+
+    it('drops a hauler in a base short of energy, down to 2, however long the spawn waits', () => {
+        expect(nextTarget(control(3, 300, 0, 151))).to.equal(2)
+        expect(nextTarget(control(2, 300, 0, 151))).to.equal(2)
+        expect(nextTarget(control(3, 0, 0, 150))).to.equal(3)
+    })
+
+    it('blames the wait on energy while less than a hauler load is stored', () => {
+        const room = { memory: {}, energyAvailable: 300, energyCapacityAvailable: 650 } as Room
+        const idle = { spawning: null } as StructureSpawn
+        stored = 299
+        recordSpawnTick(room, [idle])
+        stored = 300
+        recordSpawnTick(room, [idle])
+        expect(room.memory.energyHaulerControl).to.deep.include({ spawnWait: 1, energyWait: 1 })
+    })
+
+    it('goes on with numbers saved before energy waits were counted', () => {
+        const room = { memory: {}, energyAvailable: 300, energyCapacityAvailable: 650 } as Room
+        const saved = { target: 3, ticks: 700, spawnWait: 500, haulerIdle: 4 }
+        room.memory.energyHaulerControl = saved as any
+        stored = 0
+        recordSpawnTick(room, [{ spawning: null } as StructureSpawn])
+        const expected = { ...saved, ticks: 701, energyWait: 1 }
+        expect(room.memory.energyHaulerControl).to.deep.equal(expected)
     })
 
     it('keeps the count when the spawn waits little and the haulers stay busy', () => {

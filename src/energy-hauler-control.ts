@@ -1,8 +1,13 @@
+import { getCreeps } from 'utils/creep'
+import { getStorageStructures } from 'utils/virtual-storage'
+
 /**
  * How many energy haulers a base keeps, between MIN_ENERGY_HAULERS and MAX_ENERGY_HAULERS, set by
  * feedback over windows of CONTROL_WINDOW ticks:
- * - one more when the spawn waited on the extensions to be refilled more than MAX_SPAWN_WAIT_SHARE
- *   of the window's ticks
+ * - one fewer when the spawn waited while less than a hauler's load was stored, for more than
+ *   MAX_ENERGY_WAIT_SHARE of the window's ticks: the base is short of energy, not of haulers
+ * - one more when the spawn waited on the extensions to be refilled, with energy stored to do it,
+ *   for more than MAX_SPAWN_WAIT_SHARE of the ticks
  * - one fewer when the haulers were idle, with nothing to refill, for a whole hauler's worth of
  *   the window: one is spare
  * A spawn that is idle with its extensions full is pausing on purpose, and is not waiting on the
@@ -20,8 +25,10 @@ export interface EnergyHaulerControl {
     target: number
     /** Ticks counted in the current window */
     ticks: number
-    /** Ticks a spawn was idle while the extensions were not full */
+    /** Ticks a spawn was idle while the extensions were not full, with energy stored to fill them */
     spawnWait: number
+    /** Ticks a spawn was idle while the extensions were not full, with too little stored */
+    energyWait: number
     /** Ticks, summed over the haulers, that a hauler had nothing to refill */
     haulerIdle: number
 }
@@ -31,17 +38,33 @@ export const MAX_ENERGY_HAULERS = 3
 export const CONTROL_WINDOW = 1500
 /** Share of the window's ticks the spawn may wait on refills before another hauler is added */
 export const MAX_SPAWN_WAIT_SHARE = 0.02
+/** Share of the window's ticks the spawn may wait on energy before a hauler is dropped */
+export const MAX_ENERGY_WAIT_SHARE = 0.1
 
 function getControl(room: Room): EnergyHaulerControl {
-    if (!room.memory.energyHaulerControl) {
-        room.memory.energyHaulerControl = {
-            target: MIN_ENERGY_HAULERS,
-            ticks: 0,
-            spawnWait: 0,
-            haulerIdle: 0,
-        }
+    const control = room.memory.energyHaulerControl
+    // Memory from before energyWait was counted lacks it
+    if (control?.energyWait !== undefined) {
+        return control
     }
-    return room.memory.energyHaulerControl
+    return (room.memory.energyHaulerControl = {
+        target: MIN_ENERGY_HAULERS,
+        ticks: 0,
+        spawnWait: 0,
+        haulerIdle: 0,
+        ...control,
+        energyWait: 0,
+    })
+}
+
+/** Whether the base has stored at least what one of its energy haulers carries */
+function hasLoadStored(room: Room): boolean {
+    const stored = getStorageStructures(room.name).reduce(
+        (total, structure) => total + structure.store.getUsedCapacity(RESOURCE_ENERGY),
+        0,
+    )
+    const loads = getCreeps('energy-hauler', room).map((creep) => creep.store.getCapacity())
+    return stored > 0 && stored >= Math.max(0, ...loads)
 }
 
 /** Energy haulers the base should keep */
@@ -60,12 +83,17 @@ export function recordSpawnTick(room: Room, spawns: StructureSpawn[]): void {
         room.energyAvailable < room.energyCapacityAvailable &&
         spawns.some((spawn) => !spawn.spawning)
     ) {
-        control.spawnWait++
+        if (hasLoadStored(room)) {
+            control.spawnWait++
+        } else {
+            control.energyWait++
+        }
     }
     if (control.ticks >= CONTROL_WINDOW) {
         control.target = nextTarget(control)
         control.ticks = 0
         control.spawnWait = 0
+        control.energyWait = 0
         control.haulerIdle = 0
     }
 }
@@ -77,6 +105,9 @@ export function recordHaulerIdle(room: Room): void {
 
 /** The target for the next window, from what the last one measured */
 export function nextTarget(control: EnergyHaulerControl): number {
+    if (control.energyWait > control.ticks * MAX_ENERGY_WAIT_SHARE) {
+        return Math.max(control.target - 1, MIN_ENERGY_HAULERS)
+    }
     if (control.spawnWait > control.ticks * MAX_SPAWN_WAIT_SHARE) {
         return Math.min(control.target + 1, MAX_ENERGY_HAULERS)
     }

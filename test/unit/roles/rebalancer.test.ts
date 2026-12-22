@@ -121,8 +121,12 @@ describe('rebalancer deliveries', () => {
 
     afterEach(() => stubs.forEach((s) => s.restore()))
 
-    it('brings its energy to the storage while it has room', () => {
-        new RebalancerCreep(creep() as any).rebalance()
+    it('brings its energy to the storage while it has room, and counts how full it is', () => {
+        const home: any = { name: 'W1N1', memory: {} }
+        ;(global as any).Game = { ...(global as any).Game, rooms: { W1N1: home } }
+        const store = { getUsedCapacity: () => 150, getCapacity: () => 600 }
+        new RebalancerCreep({ ...creep(), store } as any).rebalance()
+        expect(home.memory.rebalancerControl).to.deep.include({ deliveries: 1, loadShare: 0.25 })
         expect(transfer.calledOnce).to.equal(true)
         expect(transfer.firstCall.args[1].structure).to.equal(storage)
     })
