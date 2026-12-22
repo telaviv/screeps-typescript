@@ -57,6 +57,8 @@ export interface RemoteHaulerMemory extends ResourceCreepMemory {
     remote: string
     target: Id<Source> | null
     pickupTracker: Record<Id<Source>, boolean>
+    /** Set once it is full, until it drops off: repairing roads on the way home takes some energy */
+    isLoaded?: boolean
     /** Where the hauler stood last tick on its way to its target, to tell when it is stuck */
     stuckPos?: string
     /** Ticks in a row the hauler has stood at stuckPos on its way to its target */
@@ -159,6 +161,11 @@ export class RemoteHaulerCreep {
         }
 
         const freeCapacity = this.creep.store.getFreeCapacity()
+        if (freeCapacity === 0) {
+            this.memory.isLoaded = true
+            this.memory.target = null
+        }
+        const isDone = this.memory.isLoaded || this.allPickupsComplete()
         const isHome = this.creep.room.name === this.memory.home
         const isRemote = this.creep.room.name === this.memory.remote
         const target = this.memory.target
@@ -185,9 +192,9 @@ export class RemoteHaulerCreep {
             }
             this.goToRemote()
             return
-        } else if (isHome && (this.allPickupsComplete() || freeCapacity === 0)) {
+        } else if (isHome && isDone) {
             this.dropOff()
-        } else if (isRemote && (this.allPickupsComplete() || freeCapacity === 0)) {
+        } else if (isRemote && isDone) {
             this.goToHome()
         } else if (isHome && target) {
             // Creep drifted back to home with partial pickups and a remote target — head back.
@@ -407,6 +414,7 @@ export class RemoteHaulerCreep {
         for (const key in this.memory.pickupTracker) {
             this.memory.pickupTracker[key as Id<Source>] = false
         }
+        delete this.memory.isLoaded
     }
 
     getPickupTarget(id: Id<Source>): Resource<RESOURCE_ENERGY> | null {
