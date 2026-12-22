@@ -55,7 +55,7 @@ export function dangerOfCreeps(creeps: Creep[]): number {
 }
 
 /** Whether a creep belongs to a player rather than an NPC */
-function isPlayerCreep(creep: Creep): boolean {
+export function isPlayerCreep(creep: Creep): boolean {
     return !NPC_USERNAMES.includes(creep.owner.username)
 }
 

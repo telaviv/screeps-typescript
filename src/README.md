@@ -98,7 +98,7 @@ Handles military operations with status tracking:
 | `runMyRoom(room)`      | Per-room tick: links, towers, spawns, construction, mines |
 | `runCreep(name)`       | Dispatch creep to appropriate role handler                |
 | `clearCreepMemory()`   | Remove memory for dead creeps (every 500 ticks)           |
-| `ensureSafeMode(room)` | Activate safe mode when structures are destroyed          |
+| `ensureSafeMode(room)` | Activate safe mode when hostiles destroy key structures   |
 
 ### empire.ts
 

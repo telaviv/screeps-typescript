@@ -29,6 +29,7 @@ import roleStaticLinkHauler, { StaticLinkHauler } from 'roles/static-link-hauler
 import roleStaticUpgrader, { StaticUpgrader } from 'roles/static-upgrader'
 import roleWrecker, { Wrecker } from 'roles/wrecker'
 import survey, { isSurveyComplete } from './surveyor'
+import { ensureSafeMode } from './safe-mode'
 import { reportExpensiveTick, startTickProfile, trackProfiler, wrap } from 'utils/profiling'
 import updateStrategy, { StrategyPhase } from './strategy'
 import DefenseDepartment from 'defense-department'
@@ -52,7 +53,6 @@ import {
     getBuildManager,
     shouldRunEnsureConstructionSites,
 } from 'managers/build-manager'
-import { hasHostileCreeps } from 'utils/room'
 import { keepMemory, reuseMemory } from 'utils/memory-reuse'
 import { recordSpawnTick } from 'energy-hauler-control'
 import { recordRebalancerTick } from 'rebalancer-control'
@@ -317,31 +317,6 @@ function runMineUnmeasured(mineName: string): void {
     buildManager.ensureMineConstructionSites()
     handleMovementEventLog(room)
 }
-
-/**
- * Activates safe mode if a non-creep structure is destroyed by hostiles.
- * Monitors room event log for destruction events and triggers safe mode when needed.
- * @param room - The room to check for safe mode activation
- */
-const ensureSafeMode = wrap((room: Room) => {
-    if (!room.controller || !room.controller.safeModeAvailable) {
-        return
-    }
-    for (const event of room.getEventLog()) {
-        if (event.event === EVENT_OBJECT_DESTROYED) {
-            if (event.data.type !== 'creep') {
-                if (!hasHostileCreeps(room)) {
-                    continue
-                }
-                const err = room.controller.activateSafeMode()
-                Logger.error(
-                    `ensure safe mode for ${room.name}: ${event.data.type} destroyed.`,
-                    err,
-                )
-            }
-        }
-    }
-}, 'ensureSafeMode')
 
 /**
  * Dispatches a creep to its role-specific behavior handler.
