@@ -100,6 +100,38 @@ export function hasHealingAttacker(roomName: string): boolean {
     )
 }
 
+/** Whether a hostile creep or tower can damage the attacker this tick, from where they are now */
+function canBeHit(creep: Attacker): boolean {
+    const byCreep = creep.room
+        .find(FIND_HOSTILE_CREEPS)
+        .some(
+            (hostile) =>
+                (hostile.getActiveBodyparts(ATTACK) > 0 && creep.pos.isNearTo(hostile)) ||
+                (hostile.getActiveBodyparts(RANGED_ATTACK) > 0 && creep.pos.inRangeTo(hostile, 3)),
+        )
+    return (
+        byCreep ||
+        creep.room
+            .find(FIND_HOSTILE_STRUCTURES)
+            .some(
+                (structure) =>
+                    structure.structureType === STRUCTURE_TOWER &&
+                    structure.store[RESOURCE_ENERGY] >= TOWER_ENERGY_COST,
+            )
+    )
+}
+
+/**
+ * Heals the attacker if it is hurt or can be hit this tick: the game applies the damage of a tick
+ * before the healing, so a heal at full health makes up for it. Otherwise the intent would cost
+ * CPU for nothing. Not for a tick in which the attacker attacks: a heal cancels the attack.
+ */
+function healSelf(creep: Attacker): void {
+    if (creep.hits < creep.hitsMax || canBeHit(creep)) {
+        creep.heal(creep)
+    }
+}
+
 /** Role module for attacker combat creeps */
 const roleAttacker = {
     /**
@@ -111,7 +143,6 @@ const roleAttacker = {
             return
         }
         creep.notifyWhenAttacked(false)
-        // creep.heal(creep)
 
         if (creep.memory.asPair === true) {
             wander(creep)
@@ -202,7 +233,7 @@ const roleAttacker = {
                     result,
                 )
             }
-            creep.heal(creep)
+            healSelf(creep)
             return
         }
 
@@ -252,7 +283,7 @@ const roleAttacker = {
         if (roleAttacker.healInjured(creep)) {
             return
         }
-        creep.heal(creep)
+        healSelf(creep)
         roleAttacker.cleanup(creep)
     },
 
@@ -350,7 +381,9 @@ const roleAttacker = {
                 moveWithinRoom(creep, { pos: target.pos, range: 1 })
             }
         }
-        if (err !== OK && err !== ERR_NOT_IN_RANGE) {
+        if (err === ERR_NOT_IN_RANGE) {
+            healSelf(creep)
+        } else if (err !== OK) {
             creep.heal(creep)
             Logger.warning('attacker:attack:failed', creep.name, target, err)
         }

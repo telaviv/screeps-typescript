@@ -20,6 +20,47 @@ describe('attacker', () => {
             expect(creep.heal.calledOnceWith(creep)).to.equal(true)
             expect(creep.attack.called).to.equal(false)
         })
+
+        describe('on the way to its target', () => {
+            afterEach(() => sinon.restore())
+
+            /** Whether an unhurt attacker heals itself with a hostile creep at a range */
+            const heals = (part: BodyPartConstant, range: number, towerEnergy = 0): boolean => {
+                sinon.stub(travel, 'followCreep')
+                const hostile = {
+                    hits: 100,
+                    getActiveBodyparts: (type: BodyPartConstant) => (type === part ? 1 : 0),
+                }
+                const tower = { structureType: STRUCTURE_TOWER, store: { energy: towerEnergy } }
+                const creep = {
+                    hits: 100,
+                    hitsMax: 100,
+                    room: {
+                        find: (type: number) =>
+                            type === FIND_HOSTILE_CREEPS ? [hostile] : [tower],
+                    },
+                    pos: {
+                        isNearTo: () => range <= 1,
+                        inRangeTo: (_: unknown, distance: number) => range <= distance,
+                    },
+                    getActiveBodyparts: () => 1,
+                    attack: () => ERR_NOT_IN_RANGE,
+                    heal: sinon.stub(),
+                }
+                roleAttacker.attack(creep as unknown as Attacker, hostile as unknown as Creep)
+                sinon.restore()
+                return creep.heal.called
+            }
+
+            it('heals itself at full health only when it can be hit this tick', () => {
+                expect(heals(RANGED_ATTACK, 3)).to.equal(true)
+                expect(heals(RANGED_ATTACK, 4)).to.equal(false)
+                expect(heals(ATTACK, 1)).to.equal(true)
+                expect(heals(ATTACK, 2)).to.equal(false)
+                expect(heals(HEAL, 2)).to.equal(false)
+                expect(heals(HEAL, 9, 10)).to.equal(true)
+            })
+        })
     })
 
     describe('cleanup() at home', () => {
@@ -98,6 +139,17 @@ describe('attacker', () => {
                 roleAttacker.run(creep as unknown as Attacker)
                 expect(creep.heal.calledOnceWith(hurt)).to.equal(true)
                 expect(cleanup.called).to.equal(false)
+            })
+
+            it('heals itself only while it is hurt', () => {
+                sinon.stub(roleAttacker, 'cleanup')
+                const creep = Object.assign(setup([], 1), { hits: 100, hitsMax: 100 })
+                roleAttacker.run(creep as unknown as Attacker)
+                expect(creep.heal.called).to.equal(false)
+
+                creep.hits = 50
+                roleAttacker.run(creep as unknown as Attacker)
+                expect(creep.heal.calledOnceWith(creep)).to.equal(true)
             })
 
             it('goes home if it has no HEAL part', () => {
