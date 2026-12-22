@@ -57,6 +57,7 @@ describe('trading for the labs', () => {
                     hydrideTarget: 1200,
                     buysHydride: false,
                     maxHydridePrice: 2500,
+                    keepCredits: 0,
                     keep: [],
                 },
             },
@@ -118,6 +119,17 @@ describe('trading for the labs', () => {
         room.memory.labPlan.buysHydride = true
         tradeForLabs(room)
         expect(deal.args).to.deep.equal([['sell-GH-2000', 150, 'W1N1']])
+    })
+
+    it('buys hydride only with what the next batch does not need', () => {
+        orders = [offer('sell', 'GH', 1000)]
+        market.getHistory = () => ({})
+        Object.assign(room.memory.labPlan, { buysHydride: true, keepCredits: 100000 })
+        tradeForLabs(room)
+        expect(deal.lastCall.args[1]).to.equal(200)
+        room.memory.labPlan.keepCredits = 400000
+        ;(global as any).Memory.labFunds.budget = 300000
+        expect(tradeForLabs(room)).to.equal(false)
     })
 
     it('buys a stock of what is far below its usual price from spare credits', () => {

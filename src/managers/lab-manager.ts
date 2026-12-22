@@ -42,6 +42,8 @@ declare global {
             buysHydride: boolean
             /** The most to pay for a unit of hydride */
             maxHydridePrice: number
+            /** Part of the budget to keep for the next batch of hydride, which is cheaper to make */
+            keepCredits: number
             /** What the plan needs itself, so it is not for sale */
             keep: ResourceConstant[]
         }
@@ -254,6 +256,7 @@ function startBatch(room: Room, trio: LabTrio): void {
         hydrideTarget,
         buysHydride: plan.isBuying,
         maxHydridePrice,
+        keepCredits: (plan.make?.credits ?? 0) * BATCH_SIZE,
         keep: way ? listResources(way).slice(1) : [],
     }
     if (!way) {

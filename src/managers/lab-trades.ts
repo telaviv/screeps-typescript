@@ -39,7 +39,10 @@ export function tradeForLabs(room: Room): boolean {
         return true
     }
     const missing = plan.hydrideTarget - countStock(room, HYDRIDE)
-    if (plan.buysHydride && buy(room, HYDRIDE, missing, plan.maxHydridePrice, true)) {
+    if (
+        plan.buysHydride &&
+        buy(room, HYDRIDE, missing, plan.maxHydridePrice, true, plan.keepCredits)
+    ) {
         return true
     }
     return plan.hydrideTarget > 0 && BOOST_GOODS.some((resource) => buyDeal(room, resource))
@@ -85,13 +88,17 @@ function sellCompounds(room: Room, keep: ResourceConstant[]): boolean {
     })
 }
 
-/** Buys from the cheapest offer. Everyday buying stays within the budget, deals do not need to. */
+/**
+ * Buys from the cheapest offer. Everyday buying stays within the budget less
+ * keepCredits, deals do not need to.
+ */
 function buy(
     room: Room,
     resource: ResourceConstant,
     missing: number,
     maxPrice: number,
     isEveryday: boolean,
+    keepCredits = 0,
 ): boolean {
     if (missing < MIN_DEAL_AMOUNT) {
         return false
@@ -100,7 +107,7 @@ function buy(
     if (!order || order.price > maxPrice) {
         return false
     }
-    const credits = isEveryday ? getBudget() : getSpareCredits()
+    const credits = isEveryday ? Math.max(getBudget() - keepCredits, 0) : getSpareCredits()
     const amount = Math.min(missing, order.amount, Math.floor(credits / order.price))
     const bought = deal(room, order, amount)
     if (isEveryday) {
