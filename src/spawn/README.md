@@ -50,10 +50,11 @@ Spawn priority order (typical):
 
 1. **Harvesters**: If sources need harvesters
 2. **Energy Haulers**: If spawn structures need filling
-3. **Logistics**: General workers for building/upgrading
-4. **Masons**: Wall repair specialists
-5. **Remote operations**: Claimers, remote haulers, scouts
-6. **War creeps**: Attackers, healers for military operations
+3. **Mine defenders**: Attackers for mines with hostile creeps
+4. **Logistics**: General workers for building/upgrading
+5. **Masons**: Wall repair specialists
+6. **Remote operations**: Claimers, remote haulers, scouts
+7. **War creeps**: Attackers, healers for military operations
 
 ### strategy/create-war-creeps.ts
 

@@ -208,6 +208,10 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
+    if (Memory.miningEnabled && createDefendersForMines(spawn, roomQuery, capacity)) {
+        return
+    }
+
     const hasStaticUpgrading = canUseStaticUpgrader(spawn, capacity)
     if (needsMobileUpgrader(roomQuery, hasStaticUpgrading) && canSpawnUpgrader(room)) {
         RoleLogistics.createCreep(spawn, TASK_UPGRADING, { capacity })
@@ -246,11 +250,7 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
 
     const warDepartment = new WarDepartment(spawn.room)
     if (warDepartment.status !== WarStatus.NONE) {
-        if (
-            Memory.miningEnabled &&
-            (createDefendersForMines(spawn, roomQuery, capacity) ||
-                createHarvestersForMines(spawn, roomQuery))
-        ) {
+        if (Memory.miningEnabled && createHarvestersForMines(spawn, roomQuery)) {
             return
         }
         const err = createImportantWarCreeps(spawn, warDepartment)
@@ -466,13 +466,20 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
+    if (
+        roomQuery.allRoadsBuilt() &&
+        Memory.miningEnabled &&
+        createDefendersForMines(spawn, roomQuery, capacity)
+    ) {
+        return
+    }
+
     const warDepartment = new WarDepartment(spawn.room)
     if (warDepartment.status !== WarStatus.NONE) {
         if (
             roomQuery.allRoadsBuilt() &&
             Memory.miningEnabled &&
-            (createDefendersForMines(spawn, roomQuery, capacity) ||
-                createHarvestersForMines(spawn, roomQuery))
+            createHarvestersForMines(spawn, roomQuery)
         ) {
             return
         }
@@ -601,10 +608,10 @@ function createWorkersForMines(
 }
 
 /**
- * Sends attackers to a mine with hostiles, as many ATTACK parts as the hostiles call for. Called before the room helps
- * another one, like createHarvestersForMines, because hostile creeps kill the harvesters. A mine
- * where only an invader core stands waits: the core blocks the mine's income but threatens no
- * one, and the room's help, such as a spawn being rebuilt, comes first.
+ * Sends attackers to a mine with hostiles, as many ATTACK parts as the hostiles call for. Called
+ * right after the base's own harvesters and haulers, before anything for the other mines, because
+ * hostile creeps kill what works in the mine. A mine where only an invader core stands waits: the
+ * core blocks the mine's income but threatens no one.
  */
 export function createDefendersForMines(
     spawn: StructureSpawn,
