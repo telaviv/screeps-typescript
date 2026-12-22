@@ -18,12 +18,9 @@ const keys = (positions: { x: number; y: number }[]) => positions.map((p) => `${
 
 describe('calculateMineInternal', () => {
     it('puts the roads under the source route, and the container at its end', () => {
-        const result = calculateMineInternal(
-            MINE,
-            ENTRANCE,
-            { aaa: route([20, 49], [21, 48], [22, 47], [23, 46]) },
-            null,
-        )!
+        const result = calculateMineInternal(MINE, ENTRANCE, {
+            aaa: route([20, 49], [21, 48], [22, 47], [23, 46]),
+        })!
 
         assert.deepEqual(keys(result.features[STRUCTURE_ROAD]!), ['20,49', '21,48', '22,47'])
         assert.deepEqual(keys(result.features[STRUCTURE_CONTAINER]!), ['23,46'])
@@ -31,27 +28,11 @@ describe('calculateMineInternal', () => {
         assert.deepEqual(result.pickup['aaa' as Id<Source>], { x: 22, y: 47 })
     })
 
-    it('runs the controller road to the end of its route, next to the controller', () => {
-        const result = calculateMineInternal(
-            MINE,
-            ENTRANCE,
-            { aaa: route([20, 49], [20, 48], [20, 47]) },
-            route([20, 49], [19, 48], [18, 47], [17, 46]),
-        )!
-
-        assert.includeMembers(keys(result.features[STRUCTURE_ROAD]!), ['19,48', '18,47', '17,46'])
-    })
-
     it('plans each road tile once where routes share it', () => {
-        const result = calculateMineInternal(
-            MINE,
-            ENTRANCE,
-            {
-                aaa: route([20, 49], [20, 48], [19, 47], [18, 46]),
-                zzz: route([20, 49], [20, 48], [21, 47], [22, 46]),
-            },
-            null,
-        )!
+        const result = calculateMineInternal(MINE, ENTRANCE, {
+            aaa: route([20, 49], [20, 48], [19, 47], [18, 46]),
+            zzz: route([20, 49], [20, 48], [21, 47], [22, 46]),
+        })!
 
         const roads = keys(result.features[STRUCTURE_ROAD]!)
         assert.deepEqual(roads, ['20,49', '20,48', '19,47', '21,47'])
@@ -59,23 +40,18 @@ describe('calculateMineInternal', () => {
     })
 
     it('never plans a road under a container, where the miner stands', () => {
-        const result = calculateMineInternal(
-            MINE,
-            ENTRANCE,
-            { aaa: route([20, 49], [20, 48], [20, 47]) },
-            route([20, 49], [20, 48], [20, 47], [20, 46]),
-        )!
+        const result = calculateMineInternal(MINE, ENTRANCE, {
+            aaa: route([20, 49], [20, 48], [20, 47]),
+            zzz: route([20, 49], [20, 48], [20, 47], [20, 46]),
+        })!
 
         assert.notInclude(keys(result.features[STRUCTURE_ROAD]!), '20,47')
     })
 
     it('never plans a road on an edge other than the entrance', () => {
-        const result = calculateMineInternal(
-            MINE,
-            ENTRANCE,
-            { aaa: route([20, 49], [21, 49], [22, 48], [23, 47]) },
-            null,
-        )!
+        const result = calculateMineInternal(MINE, ENTRANCE, {
+            aaa: route([20, 49], [21, 49], [22, 48], [23, 47]),
+        })!
 
         assert.deepEqual(keys(result.features[STRUCTURE_ROAD]!), ['20,49', '22,48'])
     })
@@ -84,6 +60,6 @@ describe('calculateMineInternal', () => {
         // The error is logged, which reads Memory
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ;(global as any).Memory = {}
-        assert.isNull(calculateMineInternal(MINE, ENTRANCE, { aaa: route() }, null))
+        assert.isNull(calculateMineInternal(MINE, ENTRANCE, { aaa: route() }))
     })
 })

@@ -201,6 +201,29 @@ describe('calculateMineRoads', () => {
         )
     })
 
+    it('steps on exits only to cross into the mine', () => {
+        // Along the mine's west exits, only the first two columns are open
+        ;(global as any).Game.map.getRoomTerrain = (roomName: string) => ({
+            get: (x: number, y: number) =>
+                roomName === 'E53S29' && x >= 2 && x < 45 && y !== 15 && y < 40 ? 1 : 0,
+        })
+        const sourcePositions = { aaa: { x: 10, y: 14 }, zzz: { x: 4, y: 45 } }
+        ;(global as any).Memory.rooms.E53S29.scout.sourcePositions = sourcePositions
+
+        const [result] = calculateMineRoads(
+            'E52S29',
+            { x: 45, y: 15 },
+            [{ name: 'E53S29' }],
+            new Map(),
+        )
+
+        const exits = (path: { x: number; y: number; roomName: string }[]) =>
+            path.filter((p) => p.roomName === 'E53S29' && p.x === 0).length
+        assert.equal(exits(result.sourcePaths.aaa), 1)
+        assert.equal(exits(result.sourcePaths.zzz), 1)
+        assert.equal(exits(result.sourceToSourcePath!), 0)
+    })
+
     it('does not run mine roads through spots where base creeps stand for good', () => {
         // A road straight east from storage, as a road to a source would be, with a harvester's
         // spot on it
@@ -231,8 +254,6 @@ describe('calculateMineRoads', () => {
         for (const path of Object.values(result.sourcePaths)) {
             assert.isFalse(path.some(onSpot), 'no source path through the harvester spot')
         }
-        assert.isNotNull(result.controllerPath)
-        assert.isFalse(result.controllerPath!.some(onSpot), 'no controller path through it')
     })
 
     for (const [label, sources] of [

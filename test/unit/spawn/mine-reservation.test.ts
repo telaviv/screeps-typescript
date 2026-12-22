@@ -400,6 +400,8 @@ describe('creeps for mines', () => {
             addCreep('remote-hauler', { remote: MINE }, { [CARRY]: 30 })
             expect(firstSpawned()).to.equal('logistics')
             expect(builder().preference).to.equal(TASK_REPAIRING)
+            const body: BodyPartConstant[] = spawnCreep.firstCall.args[0]
+            expect(body.filter((part) => part === WORK).length).to.equal(3)
             addCreep('logistics', builder(), { [WORK]: 9 })
             spawnCreep.resetHistory()
             expect(firstSpawned()).to.equal('claimer')

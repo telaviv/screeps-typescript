@@ -28,12 +28,15 @@ describe('repairs skip structures marked for teardown', () => {
                     },
                 },
             },
-            find: (_type: number, opts: { filter: (s: Structure) => boolean }) =>
-                room.structures.filter(opts.filter),
+            // The room has no towers, which are looked for with an object as the filter
+            find: (_type: number, opts: { filter: unknown }) =>
+                typeof opts.filter === 'function' ? room.structures.filter(opts.filter) : [],
             structures: [],
         }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ;(global as any).Memory = { rooms: { W1N1: room.memory } }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        ;(global as any).Game = { time: 1, cpu: { getUsed: () => 0 } }
     })
 
     afterEach(() => {
@@ -58,6 +61,18 @@ describe('repairs skip structures marked for teardown', () => {
         expect(EnergySinkManager.canRepairNonWalls(room)).to.equal(false)
         room.structures = [structure(STRUCTURE_CONTAINER, 15, 17, 100, 250000)]
         expect(EnergySinkManager.canRepairNonWalls(room)).to.equal(true)
+    })
+
+    it('leaves roads in a mine to decay that are on no route', () => {
+        room.memory.constructionFeaturesV3 = {
+            version: '1.0.24',
+            type: 'mine',
+            features: { [STRUCTURE_ROAD]: [{ x: 5, y: 5 }] },
+        }
+        room.structures = [structure(STRUCTURE_ROAD, 6, 6, 100, 5000)]
+        expect(EnergySinkManager.canRepairNonWalls(room, 0.5)).to.equal(false)
+        room.structures = [structure(STRUCTURE_ROAD, 5, 5, 100, 5000)]
+        expect(EnergySinkManager.canRepairNonWalls(room, 0.5)).to.equal(true)
     })
 
     it('towers do not repair a road marked for teardown', () => {

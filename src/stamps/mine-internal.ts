@@ -20,23 +20,20 @@ function isBuildable(pos: Position, entrance: Position): boolean {
 }
 
 /**
- * Calculates roads and containers for a remote mining room from the routes creeps walk, so the
- * roads are always under them:
- * - each source route ends on the container, where the miner stands; the tile before it is where
- *   haulers stand to withdraw
- * - the controller route ends next to the controller, where claimers stand
+ * Calculates roads and containers for a remote mining room from the routes haulers walk, so the
+ * roads are always under them. Each route ends on the container, where the miner stands; the tile
+ * before it is where haulers stand to withdraw. There is no road to the controller: only claimers
+ * go there, which are as fast without one.
  *
  * @param mineName - Name of the mining room
  * @param entrancePosition - Position where the road enters from the base room
  * @param sourcePaths - Routes from base storage to each source's container, by source id
- * @param controllerPath - Route from base storage to the controller, if the room has one
  * @returns Features and stationary points for the mine, or null if a source route is missing
  */
 export function calculateMineInternal(
     mineName: string,
     entrancePosition: FlatRoomPosition,
     sourcePaths: Record<string, FlatRoomPosition[]>,
-    controllerPath: FlatRoomPosition[] | null,
 ): MineInternalResult | null {
     const roads: Position[] = []
     const containers: Position[] = []
@@ -61,10 +58,6 @@ export function calculateMineInternal(
         if (steps.length >= 2) {
             pickup[sourceId] = steps[steps.length - 2]
         }
-    }
-
-    if (controllerPath) {
-        roads.push(...inMine(controllerPath))
     }
 
     // No road under a container, where a miner stands, or on an edge, and each tile once

@@ -392,7 +392,6 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
             result.entrancePosition,
             result.sourcePaths,
             result.sourceToSourcePath,
-            result.controllerPath,
         )
     }
 
@@ -499,7 +498,6 @@ function pathToMinePathEntries(path: FlatRoomPosition[]): MinePathEntry[] {
  * @param entrancePosition - Position where the road enters the mining room
  * @param sourcePaths - Pre-calculated multi-room paths from base storageLink to each source
  * @param sourceToSourcePath - Pre-calculated path between the two source containers (or null)
- * @param controllerPath - Pre-calculated multi-room path from base storageLink to controller (or null)
  */
 function setMineConstructionFeaturesV3(
     mineName: string,
@@ -507,11 +505,10 @@ function setMineConstructionFeaturesV3(
     entrancePosition: Position,
     sourcePaths: Record<string, FlatRoomPosition[]>,
     sourceToSourcePath: FlatRoomPosition[] | null,
-    controllerPath: FlatRoomPosition[] | null,
 ): void {
     const flatPos = { x: entrancePosition.x, y: entrancePosition.y, roomName: mineName }
 
-    const ret = calculateMineInternal(mineName, flatPos, sourcePaths, controllerPath)
+    const ret = calculateMineInternal(mineName, flatPos, sourcePaths)
 
     if (!ret) {
         Logger.error('setMineConstructionFeaturesV3:failed', mineName)
@@ -552,10 +549,6 @@ function setMineConstructionFeaturesV3(
             const key = `source-${mineName}-${sortedIds[0]}:source-${mineName}-${sortedIds[1]}`
             minePaths[key] = pathToMinePathEntries(sourceToSourcePath)
         }
-    }
-
-    if (controllerPath && controllerPath.length > 0) {
-        minePaths[`storage:controller-${mineName}`] = pathToMinePathEntries(controllerPath)
     }
 
     const constructionFeaturesV3: ConstructionFeaturesV3 = {

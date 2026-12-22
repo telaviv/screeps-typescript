@@ -9,6 +9,7 @@ import {
     getStationaryPointsMine,
 } from 'construction-features'
 import { HostileRecorder, dangerOfCreeps } from 'hostiles'
+import EnergySinkManager from 'managers/energy-sink-manager'
 import roleAttacker, { hasHealingAttacker } from 'roles/attacker'
 import { calculateBuildingDiff, setConstructionFeaturesV3 } from '../surveyor'
 import { ClaimerMemory } from 'roles/claim'
@@ -639,10 +640,7 @@ export class MineManager {
         if (!this.room) {
             return false
         }
-        const structures = this.room
-            .find(FIND_STRUCTURES)
-            .find((structure) => structure.hits / structure.hitsMax < 0.5)
-        return !!structures
+        return EnergySinkManager.canRepairNonWalls(this.room, 0.5)
     }
 
     private hasHostiles(): boolean {

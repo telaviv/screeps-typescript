@@ -10,7 +10,7 @@ import { isUnbuildableNextToExit } from 'stamps/exits'
 /** Minimum version of construction features v3 considered valid */
 export const MIN_CONSTRUCTION_FEATURES_V3_VERSION = '1.0.24'
 /** Current version of construction features v3 data structure */
-export const CONSTRUCTION_FEATURES_V3_VERSION = '1.0.29'
+export const CONSTRUCTION_FEATURES_V3_VERSION = '1.0.30'
 
 /** Current version of construction features data structure */
 export const CONSTRUCTION_FEATURES_VERSION = '1.0.2'
@@ -88,7 +88,6 @@ export interface ConstructionFeaturesV3Mine {
      * Keys:
      *   `storage:source-<room>-<sourceId>` — base storageLink → mine source container
      *   `source-<room>-<id1>:source-<room>-<id2>` — container A → container B (ids sorted)
-     *   `storage:controller-<room>` — base storageLink → mine controller (range 1)
      * Values: MinePathEntry[] with pre-computed dx/dy/direction for direct use with moveByPath.
      *
      * Memory optimization note: the two `storage:source-<room>-<id>` paths share an identical
@@ -193,6 +192,19 @@ export function isMarkedForTeardown(structure: Structure): boolean {
     const moveFrom =
         featuresV3.movement[structure.structureType as BuildableStructureConstant]?.moveFrom ?? []
     return moveFrom.some(({ x, y }) => x === structure.pos.x && y === structure.pos.y)
+}
+
+/** Whether a structure is a road in a mine that is not on any route: it is left to decay */
+export function isUnplannedMineRoad(structure: Structure): boolean {
+    if (structure.structureType !== STRUCTURE_ROAD) {
+        return false
+    }
+    const featuresV3 = getConstructionFeaturesV3(structure.room)
+    if (featuresV3?.type !== 'mine' || !featuresV3.features) {
+        return false
+    }
+    const { x, y } = structure.pos
+    return !featuresV3.features[STRUCTURE_ROAD]?.some((pos) => pos.x === x && pos.y === y)
 }
 
 /**

@@ -739,7 +739,7 @@ const createMineWorkers = wrap(
             Logger.info('creating repairer', mineManager.name)
             RoleLogistics.createCreep(spawn, TASK_REPAIRING, {
                 home: mineManager.name,
-                capacity,
+                capacity: Math.min(capacity, MINE_REPAIRER_UNITS * LOGISTICS_UNIT_COST),
                 noRepairLimit: true,
             })
             return true
@@ -767,6 +767,9 @@ const createMineWorkers = wrap(
     },
     'rcl-2:create-mine-workers',
 )
+
+/** Size of a mine's repairer: haulers already repair most of the roads they walk on */
+const MINE_REPAIRER_UNITS = 3
 
 /** Lowest controller level whose room can afford a claimer (CLAIM + MOVE = 650 energy) */
 const MIN_RESERVING_RCL = 3

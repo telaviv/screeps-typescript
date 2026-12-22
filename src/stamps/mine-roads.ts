@@ -27,8 +27,24 @@ export interface MineRoadResult {
     sourcePaths: Record<string, FlatRoomPosition[]>
     /** Path between source containers within mine room (null if fewer than 2 sources) */
     sourceToSourcePath: FlatRoomPosition[] | null
-    /** Full multi-room path from base storageLink to mine controller (range 1), or null */
-    controllerPath: FlatRoomPosition[] | null
+}
+
+/** Extra cost of a tile on a room's edge */
+const EDGE_COST = 50
+
+/**
+ * Keeps routes off the edges of rooms, but for the one tile where they cross. A creep that steps
+ * on an exit is in the next room a tick later, so a route along the edge sends it back and forth.
+ */
+function addEdgeCost(cost: number, x: number, y: number): number {
+    const onEdge = x === 0 || x === 49 || y === 0 || y === 49
+    return onEdge && cost < 255 ? cost + EDGE_COST : cost
+}
+
+/** Costs inside a mine: its terrain, with the edges avoided */
+function createMineTerrainCost(mineName: string): CostCallback {
+    const getCost = createTerrainCostCallback(Game.map.getRoomTerrain(mineName))
+    return (x, y) => addEdgeCost(getCost(x, y), x, y)
 }
 
 interface SourcePathsResult {
@@ -111,7 +127,9 @@ function buildMineRoadCostCallback(
         sourceObstacles.add(`${mineName}:${key}`)
     }
 
-    let getCost: MultiRoomCostCallback = createMultiRoomTerrainCost()
+    const getTerrainCost = createMultiRoomTerrainCost()
+    let getCost: MultiRoomCostCallback = (roomName, x, y) =>
+        addEdgeCost(getTerrainCost(roomName, x, y), x, y)
     getCost = withMultiRoomPreferredPaths(getCost, roadPositions, 1)
     getCost = withMultiRoomObstacles(getCost, obstacles, 255)
     getCost = withMultiRoomObstacles(getCost, sourceObstacles, 255)
@@ -190,7 +208,7 @@ function calculateSourcePaths(
     // Remaining sources: route from entrance within mine room, share the base segment
     if (sourceEntries.length > 1) {
         const mineTerrainCost: CostCallback = withObstacles(
-            createTerrainCostCallback(Game.map.getRoomTerrain(mineName)),
+            createMineTerrainCost(mineName),
             getBigWallKeys(mineName),
         )
 
@@ -275,10 +293,7 @@ function calculateSourceToSourcePath(
         obstacles.add(`${stationary.x},${stationary.y}`)
     }
     const cost: CostCallback = withObstacles(
-        withPreferred(
-            createTerrainCostCallback(Game.map.getRoomTerrain(mineName)),
-            mineRoadPreferred,
-        ),
+        withPreferred(createMineTerrainCost(mineName), mineRoadPreferred),
         obstacles,
     )
     // findPath excludes the start node, so start from pickup1 and prepend it manually.
@@ -296,31 +311,6 @@ function calculateSourceToSourcePath(
 }
 
 /**
- * Calculates a multi-room path from the base storageLink to the mine controller (range 1).
- */
-function calculateControllerPath(
-    baseRoomName: string,
-    storage: Position,
-    mineName: string,
-    controllerPos: Position,
-    getCost: MultiRoomCostCallback,
-): FlatRoomPosition[] | null {
-    const path = findMultiRoomPath(
-        { roomName: baseRoomName, x: storage.x, y: storage.y },
-        { roomName: mineName, x: controllerPos.x, y: controllerPos.y },
-        getCost,
-        { range: 1 },
-    )
-
-    if (!path || path.length === 0) {
-        Logger.warning('calculateControllerPath:no-path', mineName)
-        return null
-    }
-
-    return path
-}
-
-/**
  * Orchestrates all path calculations for a single mine. Returns null if no
  * source paths could be found.
  */
@@ -330,7 +320,6 @@ function calculateMineRoad(
     mineName: string,
     baseBunkerBuildings: Map<string, Position[]>,
     sourceEntries: [string, Position][],
-    controllerPos: Position | undefined,
     baseStationaryPoints: Position[],
 ): MineRoadResult | null {
     const getCost = buildMineRoadCostCallback(
@@ -363,16 +352,13 @@ function calculateMineRoad(
         minerRoads,
         sourcePaths,
         sourceToSourcePath: calculateSourceToSourcePath(mineName, sourcePaths),
-        controllerPath: controllerPos
-            ? calculateControllerPath(baseRoomName, storage, mineName, controllerPos, getCost)
-            : null,
     }
 }
 
 /**
  * Calculates roads from base storage to remote mine sources using multi-room pathfinding.
  * Returns exit/entrance positions, road positions for the base room, and pre-calculated
- * paths for all remote hauler navigation (storage→source, source↔source, storage→controller).
+ * paths for all remote hauler navigation (storage→source, source↔source).
  *
  * @param baseRoomName - Name of the base (miner) room
  * @param storage - Position of storage link in base room (start of all paths)
@@ -408,7 +394,6 @@ export function calculateMineRoads(
             mine.name,
             baseBunkerBuildings,
             Object.entries(scout.sourcePositions),
-            scout.controllerPosition,
             baseStationaryPoints,
         )
 

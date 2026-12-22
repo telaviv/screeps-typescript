@@ -2,7 +2,7 @@
 
 import includes from 'lodash/includes'
 
-import { isMarkedForTeardown } from 'construction-features'
+import { isMarkedForTeardown, isUnplannedMineRoad } from 'construction-features'
 import { getTowers } from 'utils/room'
 import { mprofile } from 'utils/profiling'
 
@@ -17,11 +17,12 @@ export default class EnergySinkManager {
     /**
      * Checks if any non-wall structures need repair.
      * @param room - The room to check
+     * @param threshold - Health ratio below which a structure needs repair (default 0.66)
      */
     @mprofile('EnergySinkManager:canRepairNonWalls')
-    static canRepairNonWalls(room: Room): boolean {
+    static canRepairNonWalls(room: Room, threshold = MIN_REPAIR_THRESHOLD): boolean {
         const targets = room.find(FIND_STRUCTURES, {
-            filter: createRepairableFilter(MIN_REPAIR_THRESHOLD),
+            filter: createRepairableFilter(threshold),
         })
         return targets.length > 0
     }
@@ -56,7 +57,8 @@ const createRepairableFilter = (minThreshold: number): ((structure: Structure) =
 }
 
 /**
- * Checks if a structure is repairable, not a wall/rampart, and not about to be torn down.
+ * Checks if a structure is repairable, not a wall/rampart, and neither about to be torn down nor
+ * a road in a mine that no route uses.
  * @param structure - The structure to check
  * @param minThreshold - Minimum health ratio threshold
  */
@@ -64,7 +66,7 @@ function isRepairableNonWall(structure: Structure, minThreshold = MIN_REPAIR_THR
     if (includes([STRUCTURE_RAMPART, STRUCTURE_WALL], structure.structureType)) {
         return false
     }
-    if (isMarkedForTeardown(structure)) {
+    if (isMarkedForTeardown(structure) || isUnplannedMineRoad(structure)) {
         return false
     }
     if (structure.structureType === STRUCTURE_ROAD) {
