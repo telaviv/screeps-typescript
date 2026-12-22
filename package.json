@@ -14,6 +14,7 @@
         "push-sim": "rollup -c --environment DEST:sim",
         "test": "npm run test-unit",
         "test-unit": "mocha test/unit/**/*.ts",
+        "simulate-labs": "mocha test/simulation/labs.ts",
         "watch-main": "rollup -cw --environment DEST:main",
         "watch-pserver": "rollup -cw --environment DEST:pserver",
         "watch-season": "rollup -cw --environment DEST:season",

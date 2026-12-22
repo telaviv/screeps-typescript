@@ -10,7 +10,8 @@ import {
     getLabTrio,
     runLabs,
 } from '../../../src/managers/lab-manager'
-import { Market, makeLab, makeRoom, makeStore, makeUpgrader, simulateLabs } from './lab-simulation'
+import { FixedMarket, makeFixedMarket, makeRealMarket } from './market-model'
+import { makeLab, makeRoom, makeStore, makeUpgrader, simulateLabs } from './lab-simulation'
 import { clearAll } from '../../../src/utils/time-cache'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -144,7 +145,7 @@ describe('lab-manager', () => {
     })
 
     describe('simulated for 21000 ticks', () => {
-        const market: Market = {
+        const market: FixedMarket = {
             ZK: { ask: [90, 5] },
             UL: { ask: [570, 3] },
             H: { ask: [403, 9], average: 400 },
@@ -155,7 +156,7 @@ describe('lab-manager', () => {
         const average = (boosts: number[]) => boosts.reduce((a, b) => a + b, 0) / boosts.length
 
         it('boosts nearly every upgrader with its own hydride, from what it earns', () => {
-            const { boosts, game } = simulateLabs({ market, ticks: 21000 })
+            const { boosts, game } = simulateLabs({ market: makeFixedMarket(market), ticks: 21000 })
             expect(later(boosts).length).to.be.above(8)
             expect(later(boosts).filter((parts) => parts === 0).length).to.be.below(2)
             expect(average(later(boosts))).to.be.above(10)
@@ -164,11 +165,11 @@ describe('lab-manager', () => {
 
         it('sells ghodium and buys hydride while that brings more', () => {
             const { boosts, game } = simulateLabs({
-                market: {
+                market: makeFixedMarket({
                     ...market,
                     G: { bid: [1186, 0.7] },
                     GH: { ask: [2104, 0.4], average: 1450 },
-                },
+                }),
                 ticks: 21000,
             })
             const sold = game.market.outgoingTransactions.map((t: any) => t.order.resourceType)
@@ -176,9 +177,19 @@ describe('lab-manager', () => {
             expect(average(later(boosts))).to.be.above(12)
         }).timeout(20000)
 
+        it('keeps boosting in the real market, with a hauler that is often busy', () => {
+            const { boosts, game } = simulateLabs({
+                market: makeRealMarket(1),
+                ticks: 21000,
+                maxWait: 100,
+            })
+            expect(average(later(boosts))).to.be.above(9)
+            expect(game.market.credits).to.be.above(12000000)
+        }).timeout(20000)
+
         it('does nothing when nothing is for sale', () => {
             const { boosts, game } = simulateLabs({
-                market: { H: market.H, energy: market.energy },
+                market: makeFixedMarket({ H: market.H, energy: market.energy }),
                 ticks: 3000,
             })
             expect(Math.max(...boosts)).to.equal(0)

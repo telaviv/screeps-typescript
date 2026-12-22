@@ -2,8 +2,15 @@ import { stub } from 'sinon'
 
 import * as CreepUtils from '../../../src/utils/creep'
 import * as roomUtils from '../../../src/utils/room'
-import { LabJob, findBoostLab, findLabJob, runLabs } from '../../../src/managers/lab-manager'
+import {
+    LabJob,
+    countStock,
+    findBoostLab,
+    findLabJob,
+    runLabs,
+} from '../../../src/managers/lab-manager'
 import { clearAll } from '../../../src/utils/time-cache'
+import { MarketModel, makeRandom } from './market-model'
 import { clearPrices } from '../../../src/managers/market-prices'
 import { runLabTrades } from '../../../src/managers/lab-trades'
 
@@ -65,35 +72,30 @@ export const makeRoom = (labs: any[]): any => ({
     find: () => labs,
 })
 
-/** One side of the market for a resource: the price, and units that come in per tick */
-type Side = [price: number, perTick: number]
-export type Market = Record<string, { ask?: Side; bid?: Side; average?: number }>
-
 /** Runs a base with labs against a market. Returns how each upgrader was boosted. */
 export function simulateLabs(opts: {
-    market: Market
+    market: MarketModel
     ticks: number
     credits?: number
     /** Hydrogen the base mines a tick */
     hydrogen?: number
-}): { boosts: number[]; room: any; game: any } {
+    /** The hauler has other work for up to this many ticks after a trip, half of the time */
+    maxWait?: number
+    /** Decides how long, so that every run with it is the same */
+    seed?: number
+}): {
+    boosts: number[]
+    /** Upgraders without a boost although the base had hydride for half of their parts */
+    missed: number
+    room: any
+    game: any
+} {
     const labs = [makeLab('a', 1), makeLab('b', 2), makeLab('c', 3)]
     const room = makeRoom(labs)
     const structures: Record<string, any> = {}
     ;[...labs, room.storage, room.terminal].forEach((s) => (structures[s.id] = s))
-    const orders: any[] = []
-    for (const [resourceType, { ask, bid }] of Object.entries(opts.market)) {
-        for (const [type, side] of [
-            [ORDER_SELL, ask],
-            [ORDER_BUY, bid],
-        ] as const) {
-            if (side) {
-                const id = `${type}-${resourceType}`
-                orders.push({ id, type, resourceType, price: side[0], amount: 1000, side })
-            }
-        }
-    }
-    orders.forEach((order) => (order.roomName = 'W2N2'))
+    const { market } = opts
+    const random = makeRandom(opts.seed ?? 1)
     const game: any = {
         ...(global as any).Game,
         time: 100000,
@@ -102,22 +104,11 @@ export function simulateLabs(opts: {
             credits: opts.credits ?? 14000000,
             orders: {},
             outgoingTransactions: [] as any[],
-            getAllOrders: (filter: any = {}) =>
-                orders.filter(
-                    (o) =>
-                        (!filter.type || o.type === filter.type) &&
-                        (!filter.resourceType || o.resourceType === filter.resourceType),
-                ),
-            getHistory: (resource: string) => [
-                {
-                    volume: 1000,
-                    avgPrice:
-                        opts.market[resource]?.average ?? opts.market[resource]?.ask?.[0] ?? 100,
-                },
-            ],
+            getAllOrders: market.orders,
+            getHistory: market.history,
             calcTransactionCost: (amount: number) => amount * 0.9,
             deal: (id: string, amount: number) => {
-                const order = orders.find((o) => o.id === id)
+                const order = market.orders().find((o) => o.id === id)
                 const { store } = room.terminal
                 const sign = order.type === ORDER_SELL ? 1 : -1
                 if (amount > order.amount || store.energy < amount * 0.9) {
@@ -152,26 +143,29 @@ export function simulateLabs(opts: {
     stub(roomUtils, 'findMyRooms').returns([room])
 
     const boosts: number[] = []
+    let missed = 0
     let job: LabJob | null = null
     let arrival = 0
+    let freeAt = 0
     let toBoost = 0
     for (let i = 0; i < opts.ticks; i++) {
         game.time++
         clearAll()
         room.terminal.cooldown = Math.max(room.terminal.cooldown - 1, 0)
-        for (const order of orders) {
-            order.amount = Math.min(order.amount + order.side[1], 10000)
-        }
+        market.tick(game.time)
         // Hydrogen beyond what the labs keep is sold
         const { store } = room.terminal
         store.H += opts.hydrogen ?? 0.7
         if (store.H > 1500) {
             store.H -= 500
-            game.market.credits += 500 * 380
-            const order = { type: ORDER_SELL, price: 400, resourceType: 'H' }
+            const price = market.hydrogenPrice()
+            game.market.credits += 500 * price * (1 - MARKET_FEE)
+            const order = { type: ORDER_SELL, price, resourceType: 'H' }
             // The game shows a transaction one tick after it was made
             game.market.outgoingTransactions.unshift({ time: game.time - 1, amount: 500, order })
         }
+        // The base mines more energy than all this takes
+        room.storage.store.energy = 200000
         // The link hauler moves minerals from the storage to the terminal
         for (const resource of Object.keys(room.storage.store)) {
             if (resource !== RESOURCE_ENERGY) {
@@ -184,7 +178,7 @@ export function simulateLabs(opts: {
 
         // One hauler, 20 ticks for each half of a trip
         if (!job) {
-            job = findLabJob(room)
+            job = game.time >= freeAt ? findLabJob(room) : null
             arrival = game.time + 20
         } else if (game.time === arrival) {
             const { resource, from, to } = job as LabJob
@@ -196,6 +190,9 @@ export function simulateLabs(opts: {
                 target.store[resource] += job.amount
                 hauler.store[resource] = 0
                 job = null
+                if (random() < 0.5) {
+                    freeAt = game.time + Math.floor(random() * (opts.maxWait ?? 0))
+                }
             } else {
                 job.amount = Math.min(job.amount, 1500, structures[from].store[resource])
                 structures[from].store[resource] -= job.amount
@@ -222,8 +219,11 @@ export function simulateLabs(opts: {
                 lab.store.energy -= parts * LAB_BOOST_ENERGY
                 current.body.slice(0, parts).forEach((part: any) => (part.boost = 'GH'))
             }
+            if (parts === 0 && countStock(room, RESOURCE_GHODIUM_HYDRIDE) >= 300) {
+                missed++
+            }
             boosts.push(parts)
         }
     }
-    return { boosts, room, game }
+    return { boosts, missed, room, game }
 }
