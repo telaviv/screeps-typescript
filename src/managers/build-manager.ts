@@ -620,6 +620,10 @@ export default class BuildManager {
      * the first of them would be picked again and again, and nothing after it would be built.
      */
     private isBuildable(pos: Position, type: string): boolean {
+        // A tile takes one site at a time: a rampart has to wait for the building under it
+        if (getConstructionSites(this.room).some((site) => site.pos.isEqualTo(pos.x, pos.y))) {
+            return false
+        }
         if (pos.x > 1 && pos.x < 48 && pos.y > 1 && pos.y < 48) {
             return true
         }
@@ -708,7 +712,10 @@ export default class BuildManager {
         const ramparts = getRamparts(this.room)
         const rampartPositions = this.constructionFeatures[STRUCTURE_RAMPART] || []
         const missingRamparts = rampartPositions.filter((pos) => {
-            return !ramparts.some((rampart) => rampart.pos.x === pos.x && rampart.pos.y === pos.y)
+            return (
+                !ramparts.some((rampart) => rampart.pos.x === pos.x && rampart.pos.y === pos.y) &&
+                this.isBuildable(pos, STRUCTURE_RAMPART)
+            )
         })
         return missingRamparts.length > 0
     }, 'BuildManager:canBuildWall')
