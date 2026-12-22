@@ -134,7 +134,7 @@ Key features:
 Key features:
 
 -   Carries energy from the storage to that container, and does nothing else
--   Sized to bring as much as the static upgrader uses over the distance between them
+-   One for each static upgrader there, sized to bring as much as it uses over the distance
 -   Waits while the storage is below its floor, or its RCL 3 container below half
 
 ### static-link-hauler.ts

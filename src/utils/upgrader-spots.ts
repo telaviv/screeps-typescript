@@ -11,6 +11,8 @@ import range from 'lodash/range'
 
 /** The spots only change with the plan or the structures, so they are kept this many ticks */
 const SPOTS_TTL = 500
+/** Upgraders at a container that stands in for the controller link, each fed by its own hauler */
+export const MAX_CONTAINER_UPGRADERS = 2
 
 const cached = new Map<string, { time: number; linkId: string; spots: Position[] }>()
 
@@ -22,8 +24,8 @@ export function clearUpgraderSpots(): void {
 /**
  * Where static upgraders stand, the spot with the longest way from the storage first. Filled in
  * that order, no upgrader stands in the way of the next, even where the only way to a spot leads
- * over another one. A container that stands in for the controller link has only the planned spot,
- * as its hauler needs to reach it.
+ * over another one. A container that stands in for the controller link has only the first
+ * MAX_CONTAINER_UPGRADERS of them. Its haulers come over the road, which is never a spot.
  */
 export function getUpgraderSpots(room: Room): Position[] {
     const points = getStationaryPointsBase(room)
@@ -31,14 +33,16 @@ export function getUpgraderSpots(room: Room): Position[] {
         return []
     }
     const link = getVirtualControllerLink(room.name)
-    if (link?.structureType !== STRUCTURE_LINK) {
+    if (!link) {
         return [points.controllerLink]
     }
     const known = cached.get(room.name)
     if (known && known.linkId === link.id && Game.time - known.time < SPOTS_TTL) {
         return known.spots
     }
-    const spots = findSpots(room, link.pos)
+    const isContainer = link.structureType === STRUCTURE_CONTAINER
+    const all = findSpots(room, link.pos, isContainer)
+    const spots = isContainer ? all.slice(0, MAX_CONTAINER_UPGRADERS) : all
     cached.set(room.name, { time: Game.time, linkId: link.id, spots })
     return spots
 }
@@ -66,9 +70,11 @@ function findExposed(room: Room, isPassable: (pos: Position) => boolean): Set<st
 
 /**
  * The tiles next to the link that a creep can reach and upgrade from. Leaves out roads, tiles
- * outside the walls and the tiles other creeps work from, but always has the planned spot.
+ * outside the walls and the tiles other creeps work from, but always has the planned spot. A base
+ * young enough to have a container instead of the link may not have closed its walls yet: with the
+ * planned spot outside them too, the other tiles are no worse.
  */
-function findSpots(room: Room, link: Position): Position[] {
+function findSpots(room: Room, link: Position, isContainer: boolean): Position[] {
     const points = getStationaryPointsBase(room)
     const controller = room.controller
     if (!points || !controller) {
@@ -83,6 +89,7 @@ function findSpots(room: Room, link: Position): Position[] {
         x >= 0 && x <= 49 && y >= 0 && y <= 49 && terrain.get(x, y) !== TERRAIN_MASK_WALL
     const exposed = findExposed(room, isPassable)
     const planned = toKey(points.controllerLink)
+    const isUnwalled = isContainer && exposed.has(planned)
     const spots = findReachable(
         [points.storageLink],
         (pos) => isPassable(pos) && !blocked.has(toKey(pos)),
@@ -93,7 +100,7 @@ function findSpots(room: Room, link: Position): Position[] {
                 getRange(pos, controller.pos) <= UPGRADE_RANGE &&
                 toKey(pos) !== toKey(points.storageLink) &&
                 !roads.has(toKey(pos)) &&
-                !exposed.has(toKey(pos))),
+                (isUnwalled || !exposed.has(toKey(pos)))),
     )
     return spots.length > 0 ? spots.reverse() : [points.controllerLink]
 }

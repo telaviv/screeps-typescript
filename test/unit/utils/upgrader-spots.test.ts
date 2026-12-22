@@ -195,9 +195,17 @@ describe('spots for several static upgraders', () => {
         expect(getUpgraderSpots(room)).to.deep.equal([{ x: 42, y: 9 }])
     })
 
-    it('has only the planned spot at a container', () => {
+    it('has the two deepest at a container', () => {
         link.structureType = STRUCTURE_CONTAINER
-        expect(getUpgraderSpots(room)).to.deep.equal([{ x: 42, y: 9 }])
+        const deepest = [
+            { x: 43, y: 7 },
+            { x: 43, y: 8 },
+        ]
+        expect(getUpgraderSpots(room)).to.deep.equal(deepest)
+        // A young base has not closed its walls: the planned spot is no safer than these
+        hasNorthExit = true
+        clearUpgraderSpots()
+        expect(getUpgraderSpots(room)).to.have.length(2)
     })
 
     it('fills a dead end from the back, so that nobody is shut out', () => {
@@ -261,10 +269,21 @@ describe('spots for several static upgraders', () => {
             expect(wanted()).to.equal(2)
         })
 
-        it('is one at a container and at RCL 8', () => {
+        it('is two at a container that stays filled, with energy to spare', () => {
             link.structureType = STRUCTURE_CONTAINER
+            link.store = { getUsedCapacity: () => 500, getCapacity: () => 2000 }
+            expect(wanted()).to.equal(2)
+            // Below the floor of 50,000 nothing optional is spent
+            stored = 49999
             expect(wanted()).to.equal(1)
-            link.structureType = STRUCTURE_LINK
+            // Before RCL 4 there is no storage to pace by
+            delete room.storage
+            expect(wanted()).to.equal(2)
+            link.store.getUsedCapacity = () => 499
+            expect(wanted()).to.equal(1)
+        })
+
+        it('is one at RCL 8', () => {
             room.controller.level = 8
             stored = 990000
             expect(wanted()).to.equal(1)

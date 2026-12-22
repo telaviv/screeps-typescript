@@ -12,7 +12,7 @@ import { findBoostLab } from 'managers/lab-manager'
 import { getUpgraderSpots } from 'utils/upgrader-spots'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
 import { hasNoEnergy } from 'utils/energy-harvesting'
-import { isAboveStorageTarget, isWorkTick, storageTarget } from 'storage-pacing'
+import { canSpendSurplus, isAboveStorageTarget, isWorkTick, storageTarget } from 'storage-pacing'
 import { getCreeps, moveToStationaryPoint } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
 import { PRESPAWN_MARGIN } from 'roles/energy-hauler'
@@ -188,10 +188,14 @@ const roleStaticUpgrader = {
         return getCreeps(ROLE, room).every((creep) => this.isDying(creep))
     },
 
+    /** Upgraders that will outlive the arrival of a replacement */
+    countLasting(room: Room): number {
+        return getCreeps(ROLE, room).filter((creep) => !this.isDying(creep)).length
+    },
+
     /** Whether the room has fewer lasting upgraders than it has the energy for */
     isExtraNeeded(room: Room): boolean {
-        const lasting = getCreeps(ROLE, room).filter((creep) => !this.isDying(creep))
-        return lasting.length < countWantedUpgraders(room)
+        return this.countLasting(room) < countWantedUpgraders(room)
     },
 
     canCreate(spawn: StructureSpawn, capacity: number): boolean {
@@ -252,13 +256,27 @@ const roleStaticUpgrader = {
     },
 }
 
+/** Share of the controller's container that has to be full before another upgrader shares it */
+const MIN_SHARED_CONTAINER_FILL = 0.25
+
 /**
- * How many upgraders a room keeps: one, and with a controller link one for each time the storage
- * holds its target, as far as there are spots and the storage's link can feed them. At RCL 8 the
- * controller takes no more than one gives it.
+ * How many upgraders a room keeps:
+ * - with a controller link one for each time the storage holds its target, as far as there are
+ *   spots and the storage's link can feed them. At RCL 8 the controller takes no more than one
+ *   gives it.
+ * - with a container in the link's place one for each spot, while the room has energy to spare and
+ *   the container does not run low with the upgraders there now
+ * - otherwise one
  */
 export function countWantedUpgraders(room: Room): number {
     const controllerLink = getVirtualControllerLink(room.name)
+    if (controllerLink?.structureType === STRUCTURE_CONTAINER) {
+        const { store } = controllerLink
+        const isFilled =
+            store.getUsedCapacity(RESOURCE_ENERGY) >=
+            store.getCapacity(RESOURCE_ENERGY) * MIN_SHARED_CONTAINER_FILL
+        return isFilled && canSpendSurplus(room) ? getUpgraderSpots(room).length : 1
+    }
     const links = getCalculatedLinks(room)
     if (
         !room.storage ||

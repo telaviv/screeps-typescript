@@ -18,6 +18,7 @@ import {
     BUILDERS_COUNT,
     LOGISTICS_UNIT_COST,
     MASON_COUNT,
+    MAX_WORKERS_WITH_CONTAINER,
     MINE_HARVESTER_CAPACITY,
     MIN_MINE_BUILDER_PARTS,
     RESCUE_WORKER_COUNT,
@@ -55,7 +56,11 @@ import {
 import { getStationaryPoints } from 'construction-features'
 import { energyHaulerTarget, MIN_ENERGY_HAULERS } from 'energy-hauler-control'
 import { rebalancerTarget } from 'rebalancer-control'
-import { canFeedController, hasEnergyForController } from 'utils/controller-container'
+import {
+    canFeedController,
+    getControllerContainer,
+    hasEnergyForController,
+} from 'utils/controller-container'
 import { getStorageStructures } from 'utils/virtual-storage'
 import hash from 'utils/hash'
 import { minAttackerCost } from 'roles/attacker'
@@ -284,6 +289,12 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
+    // Better than latent workers, which spend most of their time walking for energy
+    if (hasStaticUpgrading && !isEnergyRestricted(room) && roleStaticUpgrader.isExtraNeeded(room)) {
+        roleStaticUpgrader.create(spawn, room.name, capacity)
+        return
+    }
+
     createLatentWorkers(spawn, capacity)
 }, 'rcl-2:swarm-strategy')
 
@@ -383,14 +394,18 @@ function canUseStaticUpgrader(spawn: StructureSpawn, capacity: number): boolean 
     )
 }
 
-/** Spawns a hauler for the controller's container if it needs one. Returns false if it does not. */
+/**
+ * Spawns a hauler for the controller's container if it needs one: each upgrader there has one that
+ * brings what it uses. Returns false if none is needed.
+ */
 function createNeededControllerHauler(
     spawn: StructureSpawn,
     capacity: number,
     roomQuery: RoomQuery,
 ): boolean {
     const { room } = spawn
-    if (!canFeedController(room) || countLasting(getCreeps('controller-hauler', room)) > 0) {
+    const needed = Math.max(roleStaticUpgrader.countLasting(room), 1)
+    if (!canFeedController(room) || countLasting(getCreeps('controller-hauler', room)) >= needed) {
         return false
     }
     roleControllerHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
@@ -862,12 +877,29 @@ export function shouldUseLowerMineCapacity(
     return awaitingReservation || droppedResources >= 1000
 }
 
+/**
+ * Whether a base has all the workers it needs as the static upgraders at the controller's container
+ * do the upgrading. With more stored than its target it takes all the upgrading it can get.
+ */
+export function hasEnoughWorkers(room: Room): boolean {
+    return (
+        getControllerContainer(room) !== null &&
+        !roleStaticUpgrader.isNeeded(room) &&
+        !isAboveStorageTarget(room) &&
+        new RoomQuery(room).getLogisticsCreepCount({ preference: PREFERENCE_WORKER }) >=
+            MAX_WORKERS_WITH_CONTAINER
+    )
+}
+
 /** Spawns extra workers on a timer when room has excess energy and all priorities are met */
 const createLatentWorkers = wrap((spawn: StructureSpawn, capacity?: number): void => {
     if (!capacity) {
         capacity = spawn.room.energyAvailable
     }
     const room = spawn.room
+    if (hasEnoughWorkers(room)) {
+        return
+    }
     if (RoleLogistics.shouldCreateCreep(spawn, capacity)) {
         if (isEnergyRestricted(room)) {
             Logger.debug(

@@ -10,6 +10,8 @@ export const LATENT_WORKER_INTERVAL_MULTIPLIER = 200
 export const SPAWN_CHECK_MOD = 4
 export const UPGRADERS_COUNT = 1
 export const BUILDERS_COUNT = 1
+/** Workers a base with static upgraders at a container keeps: they build and repair */
+export const MAX_WORKERS_WITH_CONTAINER = 2
 export const MASON_COUNT = 1
 /** Smallest builder worth sending to a mine, in WORK parts */
 export const MIN_MINE_BUILDER_PARTS = 4
