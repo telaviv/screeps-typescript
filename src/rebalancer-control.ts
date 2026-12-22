@@ -38,7 +38,11 @@ export interface RebalancerControl {
 
 export const MIN_REBALANCERS = 1
 export const MAX_REBALANCERS = 2
-export const CONTROL_WINDOW = 1500
+/**
+ * Short next to a rebalancer's life, so that a spare one is known before it would be replaced. It
+ * still covers about 30 deliveries.
+ */
+export const CONTROL_WINDOW = 500
 /** Share of the window's ticks energy may wait at the sources before another rebalancer comes */
 export const MAX_SOURCE_WAIT_SHARE = 0.1
 /** Average share of their capacity the rebalancers must fill to keep a 2nd one */
