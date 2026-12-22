@@ -36,8 +36,11 @@ export interface EnergyHaulerControl {
 export const MIN_ENERGY_HAULERS = 2
 export const MAX_ENERGY_HAULERS = 3
 export const CONTROL_WINDOW = 1500
-/** Share of the window's ticks the spawn may wait on refills before another hauler is added */
-export const MAX_SPAWN_WAIT_SHARE = 0.02
+/**
+ * Share of the window's ticks the spawn may wait on refills before another hauler is added. A hauler
+ * takes 3 to 5% of the spawn's time itself, and shortens the wait only by a part.
+ */
+export const MAX_SPAWN_WAIT_SHARE = 0.1
 /** Share of the window's ticks the spawn may wait on energy before a hauler is dropped */
 export const MAX_ENERGY_WAIT_SHARE = 0.1
 

@@ -581,7 +581,7 @@ function debugSpawn(roomName: string) {
         `Rebalancers kept: ${rebalancerTarget(room)}` +
             (rebalancerControl
                 ? ` (window: ${rebalancerControl.ticks} ticks, energy waiting at sources ` +
-                  `${rebalancerControl.sourceWait}, rebalancers idle ${rebalancerControl.rebalancerIdle}, ` +
+                  `${rebalancerControl.sourceWait}, storage full ${rebalancerControl.storageFull}, rebalancers idle ${rebalancerControl.rebalancerIdle}, ` +
                   `deliveries ${rebalancerControl.deliveries} adding up to ` +
                   `${rebalancerControl.loadShare} full loads)`
                 : ''),

@@ -20,10 +20,12 @@ describe('rebalancer control', () => {
         rebalancerIdle: number,
         deliveries = 0,
         loadShare = 0,
+        storageFull = 0,
     ) => ({
         target,
         ticks: 1500,
         sourceWait,
+        storageFull,
         rebalancerIdle,
         deliveries,
         loadShare,
@@ -49,6 +51,12 @@ describe('rebalancer control', () => {
 
     it('keeps it while energy waits at the sources, however full they run', () => {
         expect(nextTarget(control(2, 151, 0, 40, 10))).to.equal(2)
+    })
+
+    it('drops a rebalancer while the storage is full most of the time, down to 1', () => {
+        expect(nextTarget(control(2, 151, 0, 40, 40, 751))).to.equal(1)
+        expect(nextTarget(control(1, 151, 0, 40, 40, 751))).to.equal(1)
+        expect(nextTarget(control(2, 151, 0, 40, 40, 750))).to.equal(2)
     })
 
     describe('counting', () => {
@@ -104,6 +112,7 @@ describe('rebalancer control', () => {
             storageFree = 100
             recordRebalancerTick(room)
             expect(room.memory.rebalancerControl.sourceWait).to.equal(0)
+            expect(room.memory.rebalancerControl.storageFull).to.equal(1)
         })
 
         it('does not measure a base without a rebalancer', () => {
@@ -127,7 +136,7 @@ describe('rebalancer control', () => {
             const creep = { store: { getUsedCapacity: () => 150, getCapacity: () => 600 } } as any
             recordRebalancerDelivery(room, creep)
             recordRebalancerDelivery(room, creep)
-            const expected = { ...saved, deliveries: 2, loadShare: 0.5 }
+            const expected = { ...saved, deliveries: 2, loadShare: 0.5, storageFull: 0 }
             expect(room.memory.rebalancerControl).to.deep.equal(expected)
         })
 

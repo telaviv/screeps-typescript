@@ -34,15 +34,18 @@ describe('energy hauler control', () => {
     })
 
     it('adds a hauler when the spawn waits on refills, up to 3', () => {
-        expect(nextTarget(control(2, 31, 0))).to.equal(3)
+        expect(nextTarget(control(2, 151, 0))).to.equal(3)
+        expect(nextTarget(control(2, 150, 0))).to.equal(2)
         expect(nextTarget(control(3, 300, 0))).to.equal(3)
     })
 
     it('adds one even with idle haulers, as waiting comes first', () => {
-        expect(nextTarget(control(2, 31, 3000))).to.equal(3)
+        expect(nextTarget(control(2, 151, 3000))).to.equal(3)
     })
 
     it('drops a hauler once a whole hauler was idle, down to 2', () => {
+        // As in W57S24: the spawn still waits a little, whether or not there is a 3rd
+        expect(nextTarget(control(3, 98, 2175))).to.equal(2)
         expect(nextTarget(control(3, 0, 1500))).to.equal(2)
         expect(nextTarget(control(3, 0, 1499))).to.equal(3)
         expect(nextTarget(control(2, 0, 3000))).to.equal(2)
