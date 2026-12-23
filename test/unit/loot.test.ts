@@ -41,6 +41,7 @@ describe('looting', () => {
             memory: { role: 'looter', home: 'W1N1', lootRoom: 'W2N1', ...opts.memory },
             withdraw: stub().returns(opts.err ?? OK),
             transfer: stub().returns(opts.err ?? OK),
+            say: spy(),
         }
     }
 
@@ -135,6 +136,16 @@ describe('looting', () => {
 
             const unloading = run(makeCreep(home, { energy: 650 }))
             expect(unloading.transfer.calledOnceWith(home.storage, 'energy')).to.equal(true)
+        })
+
+        it('says whether it gets loot or goes home', () => {
+            const said = (creep: any) => run(creep).say.args.flat()
+            expect(said(makeCreep(home))).to.deep.equal(['💀💀'])
+            expect(said(makeCreep(target))).to.deep.equal(['💀💀'])
+            expect(said(makeCreep(target, { energy: 650 }))).to.deep.equal(['💀🏠'])
+            expect(said(makeCreep(home, { energy: 650 }))).to.deep.equal(['💀🏠'])
+            delete home.memory.loot
+            expect(said(makeCreep(target))).to.deep.equal(['💀🏠'])
         })
 
         it('walks to what is out of reach', () => {

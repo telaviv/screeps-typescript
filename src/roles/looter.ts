@@ -8,6 +8,9 @@ import { wrap } from 'utils/profiling'
 
 const ROLE = 'looter'
 
+const SAY_LOOTING = '💀💀'
+const SAY_GOING_HOME = '💀🏠'
+
 export interface Looter extends Creep {
     memory: LooterMemory
 }
@@ -44,12 +47,17 @@ export class LooterCreep {
         const { store, room } = this.creep
         const isEmpty = store.getUsedCapacity() === 0
         if (room.name === lootRoom && store.getFreeCapacity() > 0 && this.takeLoot(home)) {
+            this.creep.say(SAY_LOOTING)
             return
         }
+        if (isEmpty && home.memory.loot?.target === lootRoom && this.canMakeTrip(room, home)) {
+            this.creep.say(SAY_LOOTING)
+            moveToRoom(this.creep, lootRoom)
+            return
+        }
+        this.creep.say(SAY_GOING_HOME)
         if (!isEmpty) {
             this.deliver(home)
-        } else if (home.memory.loot?.target === lootRoom && this.canMakeTrip(room, home)) {
-            moveToRoom(this.creep, lootRoom)
         } else if (room.name !== homeName) {
             moveToRoom(this.creep, homeName)
         } else {
