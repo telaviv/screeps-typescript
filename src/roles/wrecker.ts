@@ -72,8 +72,12 @@ const roleWrecker = {
     },
 }
 
+/**
+ * Body of a wrecker: a MOVE for each WORK. It has no CARRY, as dismantling gives only 1 energy for
+ * 200 hits. What is worth taking is inside the buildings, and looters haul that.
+ */
 export function calculateParts(capacity: number): BodyPartConstant[] {
-    return fromBodyPlan(capacity, [WORK, CARRY, MOVE, MOVE])
+    return fromBodyPlan(capacity, [WORK, MOVE])
 }
 
 export default roleWrecker
