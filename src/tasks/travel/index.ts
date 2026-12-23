@@ -2,7 +2,7 @@ import * as Logger from 'utils/logger'
 import { ResourceCreep } from '../types'
 import { TravelTask } from './types'
 import autoIncrement from 'utils/autoincrement'
-import { getConstructionFeaturesV3 } from 'construction-features'
+import { getConstructionFeatures, getConstructionFeaturesV3 } from 'construction-features'
 import { isTravelTask } from './utils'
 import { moveToRoom } from 'utils/travel'
 import { isOtherPlayersRoom } from 'utils/world'
@@ -24,11 +24,20 @@ const DIRECTION_OFFSETS: Record<DirectionConstant, [number, number]> = {
     [TOP_LEFT]: [-1, -1],
 }
 
+/**
+ * Takes a creep that stays in a room off its roads, the planned ones too: haulers follow the way
+ * between a base and its mine before its roads are built, and would be held up by it.
+ */
 function stepOffRoad(creep: ResourceCreep): void {
-    const onRoad = creep.pos
-        .lookFor(LOOK_STRUCTURES)
-        .some((s) => s.structureType === STRUCTURE_ROAD)
-    if (!onRoad) {
+    const planned = new Set(
+        (getConstructionFeatures(creep.room)?.[STRUCTURE_ROAD] ?? []).map(
+            ({ x, y }) => `${x},${y}`,
+        ),
+    )
+    const isRoad = (x: number, y: number) =>
+        planned.has(`${x},${y}`) ||
+        creep.room.lookForAt(LOOK_STRUCTURES, x, y).some((s) => s.structureType === STRUCTURE_ROAD)
+    if (!isRoad(creep.pos.x, creep.pos.y)) {
         return
     }
     const terrain = creep.room.getTerrain()
@@ -51,10 +60,7 @@ function stepOffRoad(creep: ResourceCreep): void {
         if (terrain.get(x, y) === TERRAIN_MASK_WALL) {
             continue
         }
-        const hasRoad = creep.room
-            .lookForAt(LOOK_STRUCTURES, x, y)
-            .some((s) => s.structureType === STRUCTURE_ROAD)
-        if (!hasRoad) {
+        if (!isRoad(x, y)) {
             creep.move(dir)
             return
         }

@@ -1,5 +1,6 @@
 import { expect } from 'chai'
 import { SinonStub, restore, stub } from 'sinon'
+import * as constructionFeatures from '../../../src/construction-features'
 import * as travelUtils from '../../../src/utils/travel'
 import { createTravelTask, run } from '../../../src/tasks/travel'
 
@@ -65,6 +66,47 @@ describe('travel task', () => {
             creep.pos = { inRangeTo: () => false }
             expect(travel(false).done).to.equal(true)
             expect(moveToRoom.callCount).to.equal(0)
+        })
+    })
+
+    describe('for a permanent scout that has arrived', () => {
+        const road = { structureType: STRUCTURE_ROAD }
+        let built: string[]
+
+        /** Where a scout at (48, 14) goes, with the roads planned there */
+        const settle = (planned: { x: number; y: number }[]) => {
+            stub(constructionFeatures, 'getConstructionFeaturesV3').returns({ type: 'mine' } as any)
+            stub(constructionFeatures, 'getConstructionFeatures').returns({
+                [STRUCTURE_ROAD]: planned,
+            })
+            creep.move = stub()
+            creep.pos = { x: 48, y: 14, inRangeTo: () => true }
+            creep.room = {
+                name: TARGET,
+                getTerrain: () => ({ get: () => 0 }),
+                lookForAt: (_: string, x: number, y: number) =>
+                    built.includes(`${x},${y}`) ? [road] : [],
+            }
+            expect(travel(true).done).to.equal(false)
+            return creep.move
+        }
+
+        beforeEach(() => (built = []))
+
+        it('steps off a road, built or only planned, onto a tile without one', () => {
+            const planned = [
+                { x: 48, y: 14 },
+                { x: 48, y: 13 },
+            ]
+            // The first way out, up, is the planned road itself
+            expect(settle(planned).calledOnceWith(BOTTOM)).to.equal(true)
+            restore()
+            built = ['48,14', '48,13', '48,15']
+            expect(settle([]).calledOnceWith(BOTTOM_LEFT)).to.equal(true)
+        })
+
+        it('stays where it is off the road', () => {
+            expect(settle([{ x: 47, y: 14 }]).called).to.equal(false)
         })
     })
 
