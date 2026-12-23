@@ -596,9 +596,10 @@ const roleRemoteHauler = {
                 ? Math.max(1, Math.ceil(opts.carryCapacity / CARRY_CAPACITY))
                 : MAX_CREEP_SIZE
         const body = opts.roadsBuilt
-            ? fromBodyPlan(opts.capacity, [CARRY, CARRY, MOVE], {
-                  fixed: [WORK, MOVE],
-                  maxCopies: Math.ceil(carryParts / 2),
+            ? // On roads a MOVE carries two parts: the first takes the WORK and a CARRY
+              fromBodyPlan(opts.capacity, [CARRY, CARRY, MOVE], {
+                  fixed: [WORK, CARRY, MOVE],
+                  maxCopies: Math.ceil((carryParts - 1) / 2),
               })
             : fromBodyPlan(opts.capacity, [CARRY, MOVE], { maxCopies: carryParts })
         const err = spawn.spawnCreep(body, name, {

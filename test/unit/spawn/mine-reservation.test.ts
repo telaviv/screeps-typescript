@@ -543,19 +543,19 @@ describe('creeps for mines', () => {
             hauler(6)
             expect(manager().getHaulerShortfall()).to.equal(516)
             expect(firstSpawned()).to.equal('remote-hauler')
-            expect(spawnedCarry()).to.equal(12)
+            expect(spawnedCarry()).to.equal(11)
         })
 
         it('does not build a tiny hauler for a small gap', () => {
             hauler(15)
             expect(firstSpawned()).to.equal('remote-hauler')
-            expect(spawnedCarry()).to.equal(10)
+            expect(spawnedCarry()).to.equal(11)
         })
 
         it('waits for the energy for the hauler instead of building a smaller one', () => {
             base.energyAvailable = 1000
             firstSpawned()
-            expect(spawnedCarry()).to.equal(18)
+            expect(spawnedCarry()).to.equal(17)
         })
 
         it('does not create haulers that renew themselves', () => {
