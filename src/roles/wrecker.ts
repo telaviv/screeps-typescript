@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 import { moveTo, moveToRoom } from 'utils/travel'
 import { fromBodyPlan } from 'utils/parts'
@@ -59,12 +60,12 @@ const roleWrecker = {
         }
     }, 'runWrecker'),
 
-    create(spawn: StructureSpawn, roomName: string): number {
-        const capacity = spawn.room.energyCapacityAvailable
-        return spawn.spawnCreep(calculateParts(capacity), `${ROLE}:${Game.time}`, {
+    create(spawnManager: SpawnManager, roomName: string): number {
+        const capacity = spawnManager.room.energyCapacityAvailable
+        return spawnManager.spawnCreep(calculateParts(capacity), `${ROLE}:${Game.time}`, {
             memory: {
                 role: ROLE,
-                home: spawn.room.name,
+                home: spawnManager.room.name,
                 roomName,
             } as WreckerMemory,
         })

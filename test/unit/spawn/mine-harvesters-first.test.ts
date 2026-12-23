@@ -9,12 +9,13 @@ import {
 import * as roomWindow from '../../../src/room-window'
 import RoomQuery from '../../../src/spawn/room-query'
 import { shouldOperateAtLimitedCapacity } from '../../../src/spawn/strategy/utils'
+import { SpawnManager } from '../../../src/managers/spawn-manager'
 
 describe('createHarvestersForMines()', () => {
     let create: sinon.SinonStub
     const spawn = {
         room: { energyCapacityAvailable: 2300, memory: {} },
-    } as unknown as StructureSpawn
+    } as unknown as SpawnManager
 
     /** A mine that needs a harvester at `source`, or none if `source` is null */
     const mine = (
@@ -49,7 +50,7 @@ describe('createHarvestersForMines()', () => {
     it('leaves a room the base loots until it is empty', () => {
         const looting = {
             room: { ...spawn.room, memory: { loot: { target: 'mine-a' } } },
-        } as unknown as StructureSpawn
+        } as unknown as SpawnManager
         const mines = roomQuery([mine('a'), mine('b')])
         expect(createHarvestersForMines(looting, mines)).to.equal(true)
         expect(create.lastCall.args[1]).to.equal('b')
@@ -98,7 +99,7 @@ describe('shouldOperateAtLimitedCapacity()', () => {
 
 describe('createDefendersForMines()', () => {
     let create: sinon.SinonStub
-    const spawn = { room: { energyCapacityAvailable: 2300 } } as unknown as StructureSpawn
+    const spawn = { room: { energyCapacityAvailable: 2300 } } as unknown as SpawnManager
 
     const mine = (
         hostiles: boolean,
@@ -111,7 +112,7 @@ describe('createDefendersForMines()', () => {
         hasInvaderCore: () => opts.core ?? false,
         hasOnlyInvaderCore: () => (opts.core ?? false) && (opts.creeps ?? (hostiles ? 1 : 0)) === 0,
         hasEnoughDefenders: () => defenders >= 2,
-        createDefender: (s: StructureSpawn, capacity: number) =>
+        createDefender: (s: SpawnManager, capacity: number) =>
             roleAttacker.create(s, 'W1N1', capacity, 2),
     })
 

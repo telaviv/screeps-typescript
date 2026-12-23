@@ -19,6 +19,7 @@ import roleControllerHauler from '../../../src/roles/controller-hauler'
 import roleStaticLinkHauler from '../../../src/roles/static-link-hauler'
 import roleStaticUpgrader from '../../../src/roles/static-upgrader'
 import { clearAll } from '../../../src/utils/time-cache'
+import { SpawnManager } from '../../../src/managers/spawn-manager'
 
 const ROOM = 'W1N1'
 
@@ -155,7 +156,7 @@ describe('upgraders in rooms with links', () => {
             for (let time = 1; time <= 4 && !spawnCreep.called; time++) {
                 Game.time = time
                 clearAll()
-                runStrategy(spawn)
+                runStrategy(new SpawnManager(room as any))
             }
             return spawnCreep.called ? spawnCreep.firstCall.args[2].memory.preference : undefined
         }

@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
 import {
     canFeedController,
@@ -149,8 +150,8 @@ const roleControllerHauler = {
     }, 'roleControllerHauler:run'),
 
     /** Creates a hauler. Once the room's roads are built it needs one MOVE for every two CARRY. */
-    create(spawn: StructureSpawn, capacity: number, roadsBuilt: boolean): number {
-        const { room } = spawn
+    create(spawnManager: SpawnManager, capacity: number, roadsBuilt: boolean): number {
+        const { room } = spawnManager
         const container = getControllerContainer(room)
         const storage = getFeedingStorage(room)
         if (!storage || !container) {
@@ -160,7 +161,7 @@ const roleControllerHauler = {
         const body = roadsBuilt
             ? fromBodyPlan(capacity, [CARRY, CARRY, MOVE], { maxCopies: Math.ceil(carryParts / 2) })
             : fromBodyPlan(capacity, [CARRY, MOVE], { maxCopies: carryParts })
-        return spawn.spawnCreep(body, `${ROLE}:${room.name}:${Game.time}`, {
+        return spawnManager.spawnCreep(body, `${ROLE}:${room.name}:${Game.time}`, {
             memory: {
                 role: ROLE,
                 home: room.name,

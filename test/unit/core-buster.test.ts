@@ -4,6 +4,7 @@ import * as sinon from 'sinon'
 import { MineManager } from '../../src/managers/mine-manager'
 import roleAttacker, { calculateCoreBusterParts } from '../../src/roles/attacker'
 import * as TimeCache from '../../src/utils/time-cache'
+import { SpawnManager } from '../../src/managers/spawn-manager'
 
 describe('attackers for an invader core', () => {
     afterEach(() => sinon.restore())
@@ -49,7 +50,7 @@ describe('attackers for an invader core', () => {
         it('gets one attacker with all the ATTACK the energy allows', () => {
             const buster = sinon.stub(roleAttacker, 'createCoreBuster').returns(OK)
             const create = sinon.stub(roleAttacker, 'create').returns(OK)
-            new MineManager('W1N1', base).createDefender({} as StructureSpawn, 2300)
+            new MineManager('W1N1', base).createDefender({} as SpawnManager, 2300)
             expect(buster.calledOnce).to.equal(true)
             expect(buster.firstCall.args.slice(1)).to.deep.equal(['W1N1', 2300])
             expect(create.called).to.equal(false)
@@ -72,7 +73,7 @@ describe('attackers for an invader core', () => {
             hostileCreeps = [{ body: [{ type: ATTACK }] }]
             const buster = sinon.stub(roleAttacker, 'createCoreBuster').returns(OK)
             const create = sinon.stub(roleAttacker, 'create').returns(OK)
-            new MineManager('W1N1', base).createDefender({} as StructureSpawn, 2300)
+            new MineManager('W1N1', base).createDefender({} as SpawnManager, 2300)
             expect(create.calledOnce).to.equal(true)
             expect(buster.called).to.equal(false)
         })

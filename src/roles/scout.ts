@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
 import { createTravelTask, run as travelTaskRunner } from 'tasks/travel'
 import { profile, wrap } from 'utils/profiling'
@@ -53,7 +54,7 @@ const roleScout = {
     }, 'roleScout:run'),
 
     create(
-        spawn: StructureSpawn,
+        spawnManager: SpawnManager,
         destination: string,
         permanent = false,
         opts: SpawnOptions = {},
@@ -64,10 +65,10 @@ const roleScout = {
             ...(waypoints ?? []).map((room) => createTravelTask(name, room, false, true)),
             createTravelTask(name, destination, permanent),
         ]
-        return spawn.spawnCreep([MOVE], name, {
+        return spawnManager.spawnCreep([MOVE], name, {
             memory: {
                 role: ROLE,
-                home: spawn.room.name,
+                home: spawnManager.room.name,
                 tasks,
                 idleTimestamp: null,
             } as ScoutMemory,

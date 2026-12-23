@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 import {
     getCalculatedLinks,
@@ -198,24 +199,34 @@ const roleStaticUpgrader = {
         return this.countLasting(room) < countWantedUpgraders(room)
     },
 
-    canCreate(spawn: StructureSpawn, capacity: number): boolean {
-        const parts = calculateParts(capacity, spawn.room)
-        const memory = this.getMemory(spawn.room)
-        const pos = this.getPosition(spawn.room)
+    canCreate(spawnManager: SpawnManager, capacity: number): boolean {
+        const parts = calculateParts(capacity, spawnManager.room)
+        const memory = this.getMemory(spawnManager.room)
+        const pos = this.getPosition(spawnManager.room)
         return parts !== null && memory !== null && pos !== null
     },
 
-    create(spawn: StructureSpawn, roomName: string, capacity: number): number {
-        const parts = calculateParts(capacity, spawn.room)
-        const memory = this.getMemory(spawn.room)
-        const pos = this.getPosition(spawn.room)
+    create(spawnManager: SpawnManager, roomName: string, capacity: number): number {
+        const parts = calculateParts(capacity, spawnManager.room)
+        const memory = this.getMemory(spawnManager.room)
+        const pos = this.getPosition(spawnManager.room)
         if (parts === null || parts.length === 0 || memory === null || pos === null) {
-            Logger.error('static-upgrader:create:failed', spawn.room.name, parts, capacity, pos)
+            Logger.error(
+                'static-upgrader:create:failed',
+                spawnManager.room.name,
+                parts,
+                capacity,
+                pos,
+            )
             throw new Error(`failed to create static-upgrader room ${roomName}`)
         }
-        const err = spawn.spawnCreep(parts, `${ROLE}:${spawn.room.name}:${autoIncrement()}`, {
-            memory,
-        })
+        const err = spawnManager.spawnCreep(
+            parts,
+            `${ROLE}:${spawnManager.room.name}:${autoIncrement()}`,
+            {
+                memory,
+            },
+        )
         return err
     },
 

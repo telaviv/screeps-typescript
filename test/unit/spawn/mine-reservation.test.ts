@@ -23,6 +23,7 @@ import { clearAll } from '../../../src/utils/time-cache'
 import roleStaticLinkHauler from '../../../src/roles/static-link-hauler'
 import roleStaticUpgrader from '../../../src/roles/static-upgrader'
 import runStrategy from '../../../src/spawn/strategy/rcl-2'
+import { SpawnManager } from '../../../src/managers/spawn-manager'
 
 const BASE = 'W57S37'
 const MINE = 'W57S36'
@@ -88,7 +89,7 @@ describe('creeps for mines', () => {
     const firstSpawned = (): string | undefined => {
         for (let i = 0; i < 4 && !spawnCreep.called; i++) {
             nextTick()
-            runStrategy(spawn)
+            runStrategy(new SpawnManager(base as any))
         }
         return spawnCreep.called ? spawnCreep.firstCall.args[2].memory.role : undefined
     }

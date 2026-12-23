@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import sum from 'lodash/sum'
 
 import * as Logger from 'utils/logger'
@@ -594,12 +595,12 @@ export class MineManager {
      * Spawns an attacker with the ATTACK parts the defenders are short of. A core with no guards
      * gets one with all the ATTACK the energy allows instead, to destroy it fast.
      */
-    createDefender(spawn: StructureSpawn, capacity: number): number {
+    createDefender(spawnManager: SpawnManager, capacity: number): number {
         if (this.hasOnlyInvaderCore()) {
-            return roleAttacker.createCoreBuster(spawn, this.roomName, capacity)
+            return roleAttacker.createCoreBuster(spawnManager, this.roomName, capacity)
         }
         const missing = this.defenderAttackPartsNeeded() - this.defenderAttackParts()
-        return roleAttacker.create(spawn, this.roomName, capacity, Math.max(1, missing))
+        return roleAttacker.create(spawnManager, this.roomName, capacity, Math.max(1, missing))
     }
 
     /** Whether the mine is in sight, with an invader core in it and no hostile creeps */

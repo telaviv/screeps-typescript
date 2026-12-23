@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 import { followCreep, moveToRoom } from 'utils/travel'
 import { getCreeps, wander } from 'utils/creep'
@@ -97,21 +98,21 @@ const roleHealer = {
     },
 
     create(
-        spawn: StructureSpawn,
+        spawnManager: SpawnManager,
         roomName: string,
         large = false,
         asPair: boolean | undefined = undefined,
     ): number {
         let body: BodyPartConstant[] = [HEAL, MOVE]
         if (large) {
-            body = fromBodyPlan(spawn.room.energyCapacityAvailable, [HEAL, MOVE], {
+            body = fromBodyPlan(spawnManager.room.energyCapacityAvailable, [HEAL, MOVE], {
                 padding: { plan: [TOUGH, MOVE] },
             })
         }
-        return spawn.spawnCreep(body, `${ROLE}:${Game.time}`, {
+        return spawnManager.spawnCreep(body, `${ROLE}:${Game.time}`, {
             memory: {
                 role: ROLE,
-                home: spawn.room.name,
+                home: spawnManager.room.name,
                 asPair,
                 roomName,
             } as HealerMemory,

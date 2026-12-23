@@ -15,6 +15,7 @@ import * as linkManager from '../../../src/managers/link-manager'
 import * as virtualStorage from '../../../src/utils/virtual-storage'
 import * as strategyUtils from '../../../src/spawn/strategy/utils'
 import * as TimeCache from '../../../src/utils/time-cache'
+import { SpawnManager } from '../../../src/managers/spawn-manager'
 
 describe('swarm strategy: the 2nd energy hauler', () => {
     let createHauler: SinonStub
@@ -56,7 +57,7 @@ describe('swarm strategy: the 2nd energy hauler', () => {
             memory: {},
             find: () => [],
         }
-        swarmStrategy({ room } as unknown as StructureSpawn)
+        swarmStrategy({ room } as unknown as SpawnManager)
         expect(createHauler.calledOnce).to.equal(true)
         expect(createWorker.called).to.equal(false)
     })
@@ -72,7 +73,7 @@ describe('swarm strategy: the 2nd energy hauler', () => {
             memory: { energyHaulerControl: { target: 3, ticks: 0, spawnWait: 0, haulerIdle: 0 } },
             find: () => [],
         }
-        swarmStrategy({ room } as unknown as StructureSpawn)
+        swarmStrategy({ room } as unknown as SpawnManager)
         expect(createHauler.calledOnce).to.equal(true)
         expect(createWorker.called).to.equal(false)
     })
@@ -101,7 +102,7 @@ describe('swarm strategy: the 2nd energy hauler', () => {
                 find: () => [],
             }
             ;(global as any).Memory.rooms.W1N1 = room.memory
-            linkStrategy({ room } as unknown as StructureSpawn)
+            linkStrategy({ room } as unknown as SpawnManager)
         }
 
         it('keeps 2, even when the control asks for 3', () => {
@@ -135,7 +136,7 @@ describe('swarm strategy: the 2nd energy hauler', () => {
                     memory,
                     find: () => [],
                 }
-                linkStrategy({ room } as unknown as StructureSpawn)
+                linkStrategy({ room } as unknown as SpawnManager)
                 return createRebalancer
             }
             expect(run().called).to.equal(false)
@@ -186,7 +187,7 @@ describe('swarm strategy: the 2nd energy hauler', () => {
             find: () => [],
         }
         ;(global as any).Memory.rooms.W1N1 = room.memory
-        swarmStrategy({ room } as unknown as StructureSpawn)
+        swarmStrategy({ room } as unknown as SpawnManager)
         expect(createHauler.called).to.equal(false)
         expect(createWorker.called).to.equal(false)
         expect(createRebalancer.calledOnce).to.equal(true)

@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 import * as TaskRunner from 'tasks/runner'
 import * as TransferTask from 'tasks/transfer'
@@ -259,26 +260,30 @@ export default {
 
     /**
      * Creates a mason creep.
-     * @param spawn - The spawn to create from
+     * @param spawnManager - The spawn to create from
      * @param capacity - Energy capacity override
      */
-    create(spawn: StructureSpawn, capacity?: number): number {
+    create(spawnManager: SpawnManager, capacity?: number): number {
         if (!capacity) {
-            capacity = spawn.room.energyAvailable
+            capacity = spawnManager.room.energyAvailable
         }
         // With every road built, one MOVE for each CARRY and WORK is enough
-        const plan = new RoomQuery(spawn.room).allRoadsBuilt()
+        const plan = new RoomQuery(spawnManager.room).allRoadsBuilt()
             ? [CARRY, WORK, MOVE]
             : [CARRY, WORK, MOVE, MOVE]
         const parts = fromBodyPlan(capacity, plan)
-        return spawn.spawnCreep(parts, `${ROLE}:${spawn.room.name}:${autoIncrement()}`, {
-            memory: {
-                role: ROLE,
-                home: spawn.room.name,
-                tasks: [],
-                idleTimestamp: null,
-                repairTarget: null,
-            } as MasonMemory,
-        })
+        return spawnManager.spawnCreep(
+            parts,
+            `${ROLE}:${spawnManager.room.name}:${autoIncrement()}`,
+            {
+                memory: {
+                    role: ROLE,
+                    home: spawnManager.room.name,
+                    tasks: [],
+                    idleTimestamp: null,
+                    repairTarget: null,
+                } as MasonMemory,
+            },
+        )
     },
 }

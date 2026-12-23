@@ -12,6 +12,7 @@ import { RoomManager } from '../../../src/managers/room-manager'
 import RoomQuery from '../../../src/spawn/room-query'
 import SourcesManager from '../../../src/managers/sources-manager'
 import roleLooter from '../../../src/roles/looter'
+import { SpawnManager } from '../../../src/managers/spawn-manager'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -77,7 +78,7 @@ describe('a base with a room to loot', () => {
                 memory: {},
                 find: () => [],
             }
-            const spawn = { room } as unknown as StructureSpawn
+            const spawn = { room } as unknown as SpawnManager
             strategy(spawn)
             expect(create.calledOnceWith(spawn, 1300)).to.equal(true)
             const looks = mines.callCount

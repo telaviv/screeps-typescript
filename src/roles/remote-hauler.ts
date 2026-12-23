@@ -1,3 +1,4 @@
+import { SpawnManager, getSpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 import * as Logistics from './logistics'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
@@ -135,10 +136,8 @@ export class RemoteHaulerCreep {
             this.creep.suicide()
             return
         }
-        const closestSpawn = sortBy(spawns, (spawn) => spawn.pos.getRangeTo(this.creep))[0]
-        if (this.creep.pos.isNearTo(closestSpawn)) {
-            closestSpawn.recycleCreep(this.creep)
-        } else {
+        if (getSpawnManager(this.creep.room).recycleCreep(this.creep) === ERR_NOT_IN_RANGE) {
+            const closestSpawn = sortBy(spawns, (spawn) => spawn.pos.getRangeTo(this.creep))[0]
             moveWithinRoom(this.creep, { pos: closestSpawn.pos, range: 1 }, { reusePath: 20 })
         }
     }
@@ -579,11 +578,11 @@ const roleRemoteHauler = {
         remoteHauler.run()
     }, 'roleHauler:run'),
 
-    create(spawn: StructureSpawn, opts: CreateOpts): number {
-        const name = `${ROLE}:${spawn.room.name}:${Game.time}`
+    create(spawnManager: SpawnManager, opts: CreateOpts): number {
+        const name = `${ROLE}:${spawnManager.room.name}:${Game.time}`
         const points = getStationaryPointsMine(opts.remote)
         if (!points) {
-            Logger.error('no stationary points found in room', spawn.room.name)
+            Logger.error('no stationary points found in room', spawnManager.room.name)
             return ERR_NOT_FOUND
         }
         const sourceIds = Object.keys(points.sources)
@@ -602,10 +601,10 @@ const roleRemoteHauler = {
                   maxCopies: Math.ceil((carryParts - 1) / 2),
               })
             : fromBodyPlan(opts.capacity, [CARRY, MOVE], { maxCopies: carryParts })
-        const err = spawn.spawnCreep(body, name, {
+        const err = spawnManager.spawnCreep(body, name, {
             memory: {
                 role: ROLE,
-                home: spawn.room.name,
+                home: spawnManager.room.name,
                 tasks: [],
                 idleTimestamp: null,
                 remote: opts.remote,

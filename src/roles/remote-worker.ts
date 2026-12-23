@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 import * as Logistics from 'roles/logistics'
 import * as TaskRunner from 'tasks/runner'
@@ -323,11 +324,15 @@ export default {
         RemoteWorker.run()
     }, 'roleRemoteWorker:run'),
 
-    create(spawn: StructureSpawn, destination: string, capacity: number | null = null): number {
-        capacity = capacity || spawn.room.energyCapacityAvailable
+    create(
+        spawnManager: SpawnManager,
+        destination: string,
+        capacity: number | null = null,
+    ): number {
+        capacity = capacity || spawnManager.room.energyCapacityAvailable
         const parts = fromBodyPlan(capacity, [CARRY, MOVE], { fixed: [WORK, MOVE] })
         const sortedParts = [...parts.slice(1), parts[0]]
-        return spawn.spawnCreep(sortedParts, `${ROLE}:${Game.time}`, {
+        return spawnManager.spawnCreep(sortedParts, `${ROLE}:${Game.time}`, {
             memory: {
                 role: ROLE,
                 home: destination,

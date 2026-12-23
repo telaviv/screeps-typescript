@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 import * as PickupTask from 'tasks/pickup'
 import * as TaskRunner from 'tasks/runner'
@@ -462,21 +463,21 @@ const roleEnergyHauler = {
         )
     },
 
-    create(spawn: StructureSpawn, capacity?: number, roadsBuilt = false): number {
+    create(spawnManager: SpawnManager, capacity?: number, roadsBuilt = false): number {
         if (!capacity) {
-            capacity = spawn.room.energyCapacityAvailable
+            capacity = spawnManager.room.energyCapacityAvailable
         }
-        const name = `${ROLE}:${spawn.room.name}:${Game.time}`
+        const name = `${ROLE}:${spawnManager.room.name}:${Game.time}`
         let maxCopies = MAX_CARRY_CAPACITY / CARRY_CAPACITY
         let bodyPlan = [CARRY, MOVE]
         if (roadsBuilt) {
             maxCopies = MAX_CARRY_CAPACITY / (CARRY_CAPACITY * 2)
             bodyPlan = [CARRY, CARRY, MOVE]
         }
-        return spawn.spawnCreep(fromBodyPlan(capacity, bodyPlan, { maxCopies }), name, {
+        return spawnManager.spawnCreep(fromBodyPlan(capacity, bodyPlan, { maxCopies }), name, {
             memory: {
                 role: ROLE,
-                home: spawn.room.name,
+                home: spawnManager.room.name,
                 tasks: [],
                 idleTimestamp: null,
             } as EnergyHaulerMemory,

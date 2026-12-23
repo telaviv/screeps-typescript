@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 import { getStationaryPointsBase } from 'construction-features'
 import { getContainerAt } from 'utils/room-position'
@@ -195,14 +196,14 @@ export function getMineralManager(room: Room): MineralManager | null {
 
 /**
  * Creates a mineral harvester creep for a mineral.
- * @param spawn - The spawn to create from
+ * @param spawnManager - The spawn to create from
  * @param mineralId - ID of the mineral to harvest
  * @param opts - Creation options
  * @returns Spawn result code
  * @throws Error if conditions not met for mineral harvesting
  */
 export function createMineralHarvester(
-    spawn: StructureSpawn,
+    spawnManager: SpawnManager,
     mineralId: Id<Mineral>,
     opts: CreateOpts = { roadsBuilt: false },
 ): number {
@@ -218,5 +219,5 @@ export function createMineralHarvester(
         )
     }
 
-    return roleMineralHarvester.create(spawn, mineralId, opts)
+    return roleMineralHarvester.create(spawnManager, mineralId, opts)
 }

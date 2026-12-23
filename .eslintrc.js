@@ -85,6 +85,14 @@ module.exports = {
         'no-invalid-this': 'off',
         'no-multiple-empty-lines': 'off',
         'no-new-wrappers': 'error',
+        'no-restricted-syntax': [
+            'error',
+            {
+                selector:
+                    "CallExpression[callee.property.name=/^(spawnCreep|renewCreep|recycleCreep)$/]:not([callee.object.name='spawnManager']):not([callee.object.callee.name='getSpawnManager'])",
+                message: "Ask the room's SpawnManager (getSpawnManager), not a spawn.",
+            },
+        ],
         'no-shadow': 'off',
         'no-throw-literal': 'error',
         'no-trailing-spaces': 'off',
@@ -98,4 +106,10 @@ module.exports = {
         'sort-imports': 'off',
         'spaced-comment': 'error',
     },
+    overrides: [
+        {
+            files: ['src/managers/spawn-manager.ts'],
+            rules: { 'no-restricted-syntax': 'off' },
+        },
+    ],
 }

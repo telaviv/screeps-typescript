@@ -13,6 +13,7 @@ import RoomQuery from '../../../src/spawn/room-query'
 import { linkStrategy, swarmStrategy } from '../../../src/spawn/strategy/rcl-2'
 import * as strategyUtils from '../../../src/spawn/strategy/utils'
 import * as TimeCache from '../../../src/utils/time-cache'
+import { SpawnManager } from '../../../src/managers/spawn-manager'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -93,7 +94,7 @@ describe('a mine with hostiles while another mine lacks everything', () => {
                 memory: {},
                 find: () => [],
             },
-        } as unknown as StructureSpawn)
+        } as unknown as SpawnManager)
 
     it('gets its attacker first in a base with links', () => {
         linkStrategy(spawn())

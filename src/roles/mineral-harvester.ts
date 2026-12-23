@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
@@ -228,12 +229,12 @@ const roleMineralHarvester = {
 
     /**
      * Creates a mineral harvester creep for a specific mineral.
-     * @param spawn - The spawn to create from
+     * @param spawnManager - The spawn to create from
      * @param mineralId - ID of the mineral to harvest
      * @param opts - Creation options
      */
     create(
-        spawn: StructureSpawn,
+        spawnManager: SpawnManager,
         mineralId: Id<Mineral>,
         opts: CreateOpts = { roadsBuilt: false },
     ): number {
@@ -255,16 +256,16 @@ const roleMineralHarvester = {
         }
 
         const stationaryPosition = stationaryPoints.mineral
-        let capacity = spawn.room.energyCapacityAvailable
+        let capacity = spawnManager.room.energyCapacityAvailable
         if (opts.capacity) {
             capacity = opts.capacity
         }
         const parts = calculateParts(capacity, opts.roadsBuilt ?? false)
 
-        const err = spawnCreep(spawn, parts, ROLE, spawn.room.name, {
+        const err = spawnCreep(spawnManager, parts, ROLE, spawnManager.room.name, {
             memory: {
                 role: ROLE,
-                home: spawn.room.name,
+                home: spawnManager.room.name,
                 waitTime: 0,
                 tasks: [],
                 pos: {

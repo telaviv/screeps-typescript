@@ -1,5 +1,6 @@
 /* eslint-disable import/no-named-as-default-member */
 
+import { SpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 
 import PickupRunner, { addPickupTask } from 'tasks/pickup'
@@ -361,28 +362,28 @@ const roleHarvester = {
 
     /**
      * Creates a harvester creep for a specific source.
-     * @param spawn - The spawn to create from
+     * @param spawnManager - The spawn to create from
      * @param sourceId - ID of the source to harvest
      * @param pos - Position to harvest from. Its room does not have to be visible.
      * @param opts - Creation options
      */
     create(
-        spawn: StructureSpawn,
+        spawnManager: SpawnManager,
         sourceId: Id<Source>,
         pos: RoomPosition,
         opts: CreateOpts = { rescue: false, roadsBuilt: false },
     ): number {
-        let capacity = spawn.room.energyCapacityAvailable
+        let capacity = spawnManager.room.energyCapacityAvailable
         if (opts.capacity) {
             capacity = opts.capacity
         } else if (opts.rescue) {
-            capacity = Math.max(300, spawn.room.energyAvailable)
+            capacity = Math.max(300, spawnManager.room.energyAvailable)
         }
         const parts = calculateParts(capacity, opts.roadsBuilt ?? false, opts.inMine ?? false)
-        const err = spawnCreep(spawn, parts, ROLE, spawn.room.name, {
+        const err = spawnCreep(spawnManager, parts, ROLE, spawnManager.room.name, {
             memory: {
                 role: ROLE,
-                home: spawn.room.name,
+                home: spawnManager.room.name,
                 waitTime: 0,
                 tasks: [],
                 pos: { x: pos.x, y: pos.y, roomName: pos.roomName },

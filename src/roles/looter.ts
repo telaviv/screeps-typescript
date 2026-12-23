@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import { canLoot, findPiles, finishLooting } from 'loot'
 import BuildManager from 'managers/build-manager'
 import { moveToRoom, moveWithinRoom } from 'utils/travel'
@@ -134,15 +135,15 @@ const roleLooter = {
     },
 
     /** One MOVE for each CARRY, or for two on the roads of a mine */
-    create(spawn: StructureSpawn, capacity: number): number {
-        const { room } = spawn
+    create(spawnManager: SpawnManager, capacity: number): number {
+        const { room } = spawnManager
         const loot = room.memory.loot
         if (!loot) {
             return ERR_INVALID_TARGET
         }
         const plan = hasRoadTo(room, loot.target) ? [CARRY, CARRY, MOVE] : [CARRY, MOVE]
         const body = fromBodyPlan(capacity, plan)
-        return spawn.spawnCreep(body, `${ROLE}:${room.name}:${Game.time}`, {
+        return spawnManager.spawnCreep(body, `${ROLE}:${room.name}:${Game.time}`, {
             memory: { role: ROLE, home: room.name, lootRoom: loot.target } as LooterMemory,
         })
     },

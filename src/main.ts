@@ -59,7 +59,7 @@ import { recordSpawnTick } from 'energy-hauler-control'
 import { evacuate } from 'evacuation'
 import { recordRebalancerTick } from 'rebalancer-control'
 import migrate from 'migrations'
-import { runSpawn } from './spawn'
+import { runSpawns } from './spawn'
 import { runTower } from './tower'
 import { visualize } from 'room-visualizer'
 import roleMineralHarvester, { MineralHarvester } from 'roles/mineral-harvester'
@@ -234,7 +234,7 @@ const profiledRunLinks = wrap((room: Room) => {
     }
 }, 'main:runLinks')
 const profiledRunTower = wrap(runTower, 'main:runTower')
-const profiledRunSpawn = wrap(runSpawn, 'main:runSpawn')
+const profiledRunSpawns = wrap(runSpawns, 'main:runSpawns')
 const profiledRecordStorage = wrap(recordStorage, 'main:recordStorage')
 const profiledUpdateStrategy = wrap(updateStrategy, 'main:updateStrategy')
 const profiledRecordHostiles = wrap(
@@ -282,10 +282,9 @@ function runMyRoomUnmeasured(room: Room): void {
     for (const structure of structures) {
         if (structure.structureType === STRUCTURE_TOWER) {
             profiledRunTower(structure as StructureTower)
-        } else if (structure.structureType === STRUCTURE_SPAWN) {
-            profiledRunSpawn(structure as StructureSpawn)
         }
     }
+    profiledRunSpawns(room)
     if (Memory.miningEnabled) {
         for (const mine of room.memory.mines ?? []) {
             runMine(mine.name)

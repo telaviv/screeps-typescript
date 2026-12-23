@@ -1,3 +1,4 @@
+import { SpawnManager, getSpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 import {
     getCalculatedLinks,
@@ -10,7 +11,6 @@ import LinkManager from 'managers/link-manager'
 import { Position } from 'types'
 import autoIncrement from 'utils/autoincrement'
 import { fromBodyPlanSafe } from 'utils/parts'
-import { getSpawns } from 'utils/room'
 import { hasNoEnergy } from 'utils/energy-harvesting'
 import { wrap } from 'utils/profiling'
 
@@ -62,9 +62,8 @@ export class StaticLinkHaulerCreep {
         }
 
         // The spawn does the renewing, so the hauler still moves energy on the same tick
-        const spawn = this.getRenewingSpawn()
-        if (spawn) {
-            this.autoRenew(spawn)
+        if (this.needsRenewal()) {
+            this.autoRenew()
         }
         if (this.findCarriedMineral()) {
             return this.transferMineral()
@@ -224,29 +223,23 @@ export class StaticLinkHaulerCreep {
     }
 
     /**
-     * The idle spawn next to the hauler, if the hauler is full size, has lived long enough for a
-     * renew to add its full ticks, and the room has the energy. Renewing takes the room's
-     * energy, not the hauler's, so it does not wait for the hauler to carry any.
+     * Whether to renew the hauler: it is full size, has lived long enough for a renew to add its
+     * full ticks, and the room has the energy. Renewing takes the room's energy, not the hauler's,
+     * so it does not wait for the hauler to carry any.
      */
-    getRenewingSpawn(): StructureSpawn | null {
+    needsRenewal(): boolean {
         const { cost, ticks } = getRenewInformation(this.creep)
-        if (
-            this.creep.body.length !== 10 ||
-            CREEP_LIFE_TIME - (this.creep.ticksToLive ?? 0) <= ticks ||
-            this.creep.room.energyAvailable < cost
-        ) {
-            return null
-        }
         return (
-            getSpawns(this.creep.room).find(
-                (spawn) => spawn.spawning === null && this.creep.pos.isNearTo(spawn),
-            ) ?? null
+            this.creep.body.length === 10 &&
+            CREEP_LIFE_TIME - (this.creep.ticksToLive ?? 0) > ticks &&
+            this.creep.room.energyAvailable >= cost
         )
     }
 
-    autoRenew(spawn: StructureSpawn): void {
-        const err = spawn.renewCreep(this.creep)
-        if (err !== OK) {
+    /** Has a spawn next to the hauler renew it. While those are busy it waits */
+    autoRenew(): void {
+        const err = getSpawnManager(this.creep.room).renewCreep(this.creep)
+        if (err !== OK && err !== ERR_NOT_IN_RANGE) {
             Logger.info('static-link-hauler:auto-renew', this.creep.name, err)
         }
     }
@@ -258,22 +251,28 @@ const roleStaticLinkHauler = {
         runner.run()
     }, 'runStaticLinkHauler'),
 
-    canCreate(spawn: StructureSpawn, capacity: number): boolean {
+    canCreate(spawnManager: SpawnManager, capacity: number): boolean {
         const parts = calculateParts(capacity)
-        const memory = this.getMemory(spawn.room)
-        const pos = this.getPosition(spawn.room)
+        const memory = this.getMemory(spawnManager.room)
+        const pos = this.getPosition(spawnManager.room)
         return parts !== null && memory !== null && pos !== null
     },
 
-    create(spawn: StructureSpawn, roomName: string, capacity: number): number {
+    create(spawnManager: SpawnManager, roomName: string, capacity: number): number {
         const parts = calculateParts(capacity)
-        const memory = this.getMemory(spawn.room)
-        const pos = this.getPosition(spawn.room)
+        const memory = this.getMemory(spawnManager.room)
+        const pos = this.getPosition(spawnManager.room)
         if (parts === null || parts.length === 0 || memory === null || pos === null) {
-            Logger.error('static-link-hauler:create:failed', spawn.room.name, parts, capacity, pos)
+            Logger.error(
+                'static-link-hauler:create:failed',
+                spawnManager.room.name,
+                parts,
+                capacity,
+                pos,
+            )
             throw new Error(`failed to create static-link-hauler room ${roomName}`)
         }
-        const err = spawn.spawnCreep(parts, `${ROLE}:${roomName}:${autoIncrement()}`, {
+        const err = spawnManager.spawnCreep(parts, `${ROLE}:${roomName}:${autoIncrement()}`, {
             memory,
         })
         return err

@@ -1,50 +1,60 @@
 import { expect } from 'chai'
-import { SinonStub, stub } from 'sinon'
+import { SinonStub, restore, stub } from 'sinon'
 
 import LinkManager from '../../../src/managers/link-manager'
 import * as RoomUtils from '../../../src/utils/room'
 import { StaticLinkHaulerCreep } from '../../../src/roles/static-link-hauler'
 
 describe('StaticLinkHaulerCreep renewing', () => {
-    let spawns: SinonStub
     let spawn: any
+    let time = 1
 
     const hauler = (opts: { ttl?: number; energy?: number; roomEnergy?: number; parts?: number }) =>
         new StaticLinkHaulerCreep({
             ticksToLive: opts.ttl ?? 1000,
             body: Array(opts.parts ?? 10).fill({ type: CARRY }),
             store: { getUsedCapacity: () => opts.energy ?? 0 },
-            room: { energyAvailable: opts.roomEnergy ?? 1000 },
+            room: { name: 'W1N1', energyAvailable: opts.roomEnergy ?? 1000 },
             pos: { isNearTo: (target: any) => target === spawn },
             memory: {},
         } as any)
 
+    /** Whether the hauler is renewed */
+    const renews = (opts: Parameters<typeof hauler>[0]): boolean => {
+        hauler(opts).run()
+        return spawn.renewCreep.called
+    }
+
     beforeEach(() => {
-        spawn = { spawning: null }
-        spawns = stub(RoomUtils, 'getSpawns').callsFake(() => [spawn])
+        ;(global as any).Game = { ...(global as any).Game, time: 5000 + time++ }
+        spawn = { spawning: null, renewCreep: stub().returns(OK) }
+        stub(StaticLinkHaulerCreep.prototype, 'isAtPosition').returns(true)
+        stub(StaticLinkHaulerCreep.prototype, 'getEnergy')
+        stub(LinkManager, 'createFromRoom').returns(null)
+        stub(RoomUtils, 'getSpawns').callsFake(() => [spawn])
     })
 
-    afterEach(() => spawns.restore())
+    afterEach(() => restore())
 
     it('renews while carrying nothing, from the room energy', () => {
-        expect(hauler({ energy: 0 }).getRenewingSpawn()).to.equal(spawn)
+        expect(renews({ energy: 0 })).to.equal(true)
     })
 
     it('waits while the spawn is busy', () => {
         spawn.spawning = { name: 'other' }
-        expect(hauler({}).getRenewingSpawn()).to.equal(null)
+        expect(renews({})).to.equal(false)
     })
 
     it('waits until a renew would add its full ticks', () => {
-        expect(hauler({ ttl: 1450 }).getRenewingSpawn()).to.equal(null)
+        expect(renews({ ttl: 1450 })).to.equal(false)
     })
 
     it('waits while the room is short of the renew cost', () => {
-        expect(hauler({ roomEnergy: 10 }).getRenewingSpawn()).to.equal(null)
+        expect(renews({ roomEnergy: 10 })).to.equal(false)
     })
 
     it('leaves a smaller hauler to be replaced at full size', () => {
-        expect(hauler({ parts: 6 }).getRenewingSpawn()).to.equal(null)
+        expect(renews({ parts: 6 })).to.equal(false)
     })
 })
 

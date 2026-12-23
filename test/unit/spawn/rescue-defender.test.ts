@@ -7,6 +7,7 @@ import RoleLogistics from '../../../src/roles/logistics'
 import SourcesManager from '../../../src/managers/sources-manager'
 import { createRescueCreeps } from '../../../src/spawn/strategy/rcl-2'
 import * as TimeCache from '../../../src/utils/time-cache'
+import { SpawnManager } from '../../../src/managers/spawn-manager'
 
 describe('createRescueCreeps() under attack', () => {
     let createDefender: SinonStub
@@ -14,7 +15,7 @@ describe('createRescueCreeps() under attack', () => {
 
     const rescue = (energyAvailable: number) => {
         const room = { name: 'W1N1', energyAvailable, memory: {}, find: () => [] }
-        createRescueCreeps({ room } as unknown as StructureSpawn)
+        createRescueCreeps({ room } as unknown as SpawnManager)
     }
 
     beforeEach(() => {
@@ -75,7 +76,7 @@ describe('createRescueCreeps() once it has workers', () => {
 
     const rescue = () => {
         const room = { name: 'W1N1', energyAvailable: 300, memory: {}, find: () => [] }
-        createRescueCreeps({ room } as unknown as StructureSpawn)
+        createRescueCreeps({ room } as unknown as SpawnManager)
     }
 
     it('spawns no harvester while every source has one, wherever its home is', () => {

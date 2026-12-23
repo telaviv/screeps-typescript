@@ -4,6 +4,7 @@ import * as sinon from 'sinon'
 import { calculateParts, isRoadWork } from '../../../src/roles/logistics'
 import roleMason from '../../../src/roles/mason'
 import RoomQuery from '../../../src/spawn/room-query'
+import { SpawnManager } from '../../../src/managers/spawn-manager'
 
 describe('road bodies', () => {
     let roadsBuilt: sinon.SinonStub
@@ -56,7 +57,7 @@ describe('road bodies', () => {
     it('gives a mason the road body once the roads are built', () => {
         ;(global as any).Game = { ...(global as any).Game, time: 1 }
         const spawnCreep = sinon.stub().returns(OK)
-        const spawn = { room: room(), spawnCreep } as unknown as StructureSpawn
+        const spawn = { room: room(), spawnCreep } as unknown as SpawnManager
         roleMason.create(spawn, 2300)
         const parts = spawnCreep.firstCall.args[0] as BodyPartConstant[]
         expect(count(parts, MOVE)).to.equal(count(parts, WORK))

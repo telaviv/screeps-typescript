@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import * as PickupTask from 'tasks/pickup'
 import * as TaskRunner from 'tasks/runner'
 import * as TransferTask from 'tasks/transfer'
@@ -204,22 +205,22 @@ const roleRebalancer = {
      * only one MOVE for every two CARRY, as energy haulers do.
      */
     create(
-        spawn: StructureSpawn,
+        spawnManager: SpawnManager,
         capacity?: number,
         roadsBuilt = false,
         maxCarry = MAX_CARRY,
     ): number {
         if (!capacity) {
-            capacity = spawn.room.energyAvailable
+            capacity = spawnManager.room.energyAvailable
         }
-        const name = `${ROLE}:${spawn.room.name}:${Game.time}`
+        const name = `${ROLE}:${spawnManager.room.name}:${Game.time}`
         const body = roadsBuilt
             ? fromBodyPlan(capacity, [CARRY, CARRY, MOVE], { maxCopies: maxCarry / 2 })
             : fromBodyPlan(capacity, [CARRY, MOVE], { maxCopies: maxCarry })
-        return spawn.spawnCreep(body, name, {
+        return spawnManager.spawnCreep(body, name, {
             memory: {
                 role: ROLE,
-                home: spawn.room.name,
+                home: spawnManager.room.name,
                 tasks: [],
                 idleTimestamp: null,
             } as RebalancerMemory,

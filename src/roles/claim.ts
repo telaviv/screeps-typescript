@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import includes from 'lodash/includes'
 
 import * as Logger from 'utils/logger'
@@ -118,14 +119,14 @@ const roleClaimer = {
         }
     }, 'runClaimer'),
 
-    canCreate(spawn: StructureSpawn): boolean {
-        const energyAvailable = spawn.room.energyAvailable
+    canCreate(spawnManager: SpawnManager): boolean {
+        const energyAvailable = spawnManager.room.energyAvailable
         const parts = calculateParts(energyAvailable)
         return parts !== null
     },
 
-    create(spawn: StructureSpawn, roomName: string, opts?: CreateOptions): number {
-        const capacity = opts?.capacity ?? spawn.room.energyAvailable
+    create(spawnManager: SpawnManager, roomName: string, opts?: CreateOptions): number {
+        const capacity = opts?.capacity ?? spawnManager.room.energyAvailable
         let parts = calculateParts(capacity)
         if (parts === null || parts.length === 0) {
             return ERR_NOT_ENOUGH_ENERGY
@@ -135,7 +136,7 @@ const roleClaimer = {
         }
         const memory = {
             role: ROLE,
-            home: spawn.room.name,
+            home: spawnManager.room.name,
             roomName,
         } as ClaimerMemory
         if (opts?.attack) {
@@ -148,7 +149,7 @@ const roleClaimer = {
             memory.reserve = true
         }
 
-        const err = spawn.spawnCreep(parts, `${ROLE}:${autoIncrement()}`, {
+        const err = spawnManager.spawnCreep(parts, `${ROLE}:${autoIncrement()}`, {
             memory,
         })
         return err

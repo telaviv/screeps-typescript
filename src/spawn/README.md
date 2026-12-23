@@ -10,7 +10,7 @@ This directory contains creep spawning logic. It determines what creeps to spawn
 
 Key features:
 
--   `runSpawn(spawn)`: Called each tick for each spawn structure
+-   `runSpawns(room)`: Called each tick for each base
 -   `SPAWN_STRATEGIES`: Maps `StrategyPhase` to spawn runner functions
 -   Currently all RCL levels (0-8) use the same RCL_2 strategy
 
@@ -21,6 +21,17 @@ const SPAWN_STRATEGIES: { [k: string]: SpawnRunner } = {
     // ... all levels use RCL_2
 }
 ```
+
+### ../managers/spawn-manager.ts
+
+**Purpose**: The spawns of a room, as one. Nothing else calls `spawnCreep`, `renewCreep` or
+`recycleCreep` on a spawn: a lint rule forbids it.
+
+-   `getSpawnManager(room)`: The room's manager for this tick
+-   Questions: `count()`, `hasFreeSpawn()`, `getSpawning()`, `getLoad()` (share of the time the spawns
+    were busy), `ticksToCheck()`
+-   Orders: `spawnCreep(body, name, opts)`, `renewCreep(creep)`, `recycleCreep(creep)`. It picks the
+    spawn, and takes one creep order a tick
 
 ### room-query.ts
 
@@ -62,7 +73,7 @@ Spawn priority order (typical):
 
 Key features:
 
--   `createWarCreeps(spawn, warDepartment)`: Spawn military creeps
+-   `createWarCreeps(spawnManager, warDepartment)`: Spawn military creeps
 -   Spawns attackers for offensive operations
 -   Spawns healers to support attackers
 -   Spawns claimers for room claiming
@@ -114,12 +125,12 @@ class RoomQuery {
 2. Export a function matching `SpawnRunner` type:
 
     ```typescript
-    export default function myStrategy(spawn: StructureSpawn): void {
-        const rq = new RoomQuery(spawn.room)
+    export default function myStrategy(spawnManager: SpawnManager): void {
+        const rq = new RoomQuery(spawnManager.room)
 
         // Check conditions and spawn creeps
         if (rq.getCreepCount('harvester') < 2) {
-            roleHarvester.create(spawn, sourceId)
+            roleHarvester.create(spawnManager, sourceId)
             return
         }
         // ... more conditions
@@ -138,7 +149,7 @@ class RoomQuery {
 
 The spawn system integrates with:
 
--   **main.ts**: Calls `runSpawn()` for each spawn
+-   **main.ts**: Calls `runSpawns()` for each base
 -   **strategy.ts**: Provides `StrategyPhase` for room
 -   **roles/**: Role `create()` methods handle actual spawning
 -   **managers/**: Mine manager triggers remote creep spawning

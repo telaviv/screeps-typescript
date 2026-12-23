@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import filter from 'lodash/filter'
 
 import * as Logger from 'utils/logger'
@@ -802,42 +803,46 @@ class RoleLogistics {
 
     /**
      * Calculates carry capacity for a logistics creep at spawn's energy capacity.
-     * @param spawn - The spawn to calculate for
+     * @param spawnManager - The spawn to calculate for
      */
-    static requestedCarryCapacity(spawn: StructureSpawn): number {
-        const parts = calculateParts(spawn.room.energyCapacityAvailable)
+    static requestedCarryCapacity(spawnManager: SpawnManager): number {
+        const parts = calculateParts(spawnManager.room.energyCapacityAvailable)
         const carrys = filter(parts, (p: BodyPartConstant) => p === CARRY)
         return carrys.length * 50
     }
 
     /**
      * Creates a logistics creep with the specified preference.
-     * @param spawn - The spawn to create from
+     * @param spawnManager - The spawn to create from
      * @param preference - The task preference for the creep
      * @param opts - Creation options
      */
     @profile
     public static createCreep(
-        spawn: StructureSpawn,
+        spawnManager: SpawnManager,
         preference: LogisticsPreference = TASK_HAULING,
         opts: CreateOpts = { rescue: false, noRepairLimit: false },
     ): ScreepsReturnCode {
         let capacity = opts.rescue
-            ? Math.max(300, spawn.room.energyAvailable)
-            : spawn.room.energyAvailable
+            ? Math.max(300, spawnManager.room.energyAvailable)
+            : spawnManager.room.energyAvailable
         if (opts.capacity) {
             capacity = opts.capacity
         }
-        const onRoads = isRoadWork(spawn.room, preference, opts.home ?? spawn.room.name)
+        const onRoads = isRoadWork(
+            spawnManager.room,
+            preference,
+            opts.home ?? spawnManager.room.name,
+        )
         return spawnCreep(
-            spawn,
+            spawnManager,
             calculateParts(capacity, onRoads),
             `${ROLE}:${preference}`,
-            spawn.room.name,
+            spawnManager.room.name,
             {
                 memory: {
                     role: ROLE,
-                    home: opts.home ?? spawn.room.name,
+                    home: opts.home ?? spawnManager.room.name,
                     preference,
                     currentTask: TASK_COLLECTING,
                     currentTarget: undefined,
@@ -866,15 +871,19 @@ class RoleLogistics {
 
     /**
      * Determines if a new logistics creep should be spawned based on idle times.
-     * @param spawn - The spawn to create from
+     * @param spawnManager - The spawn to create from
      * @param capacity - Optional energy capacity override
      */
     @profile
-    public static shouldCreateCreep(spawn: StructureSpawn, capacity?: number): boolean {
-        capacity = capacity ?? spawn.room.energyAvailable
+    public static shouldCreateCreep(spawnManager: SpawnManager, capacity?: number): boolean {
+        capacity = capacity ?? spawnManager.room.energyAvailable
         const logistics = filter(Object.keys(Memory.creeps), (creepName: string) => {
             const creep = Game.creeps[creepName] as LogisticsCreep
-            return creep && creep.memory.role === 'logistics' && creep.room.name === spawn.room.name
+            return (
+                creep &&
+                creep.memory.role === 'logistics' &&
+                creep.room.name === spawnManager.room.name
+            )
         }).map((creepName: string) => new RoleLogistics(Game.creeps[creepName] as LogisticsCreep))
 
         const maxIdleTime = logistics.reduce((max: number, role: RoleLogistics) => {
@@ -891,7 +900,7 @@ class RoleLogistics {
                 })),
             ),
             maxIdleTime,
-            spawn.room.energyAvailable,
+            spawnManager.room.energyAvailable,
             canCreateCreep,
             retVal,
         )

@@ -6,6 +6,7 @@ import { moveTo, moveToRoom } from './travel'
 import { Harvester } from 'roles/harvester'
 import { MatrixCacheManager } from 'matrix-cache'
 import { Position } from 'types'
+import { getSpawnManager } from 'managers/spawn-manager'
 import { getSpawns } from 'utils/room'
 import { isTravelTask } from 'tasks/travel/utils'
 import { randomElement } from './utilities'
@@ -180,15 +181,13 @@ export function wander(creep: Creep): MoveToReturnCode {
 }
 
 export function recycle(creep: Creep): void {
-    const spawns = getSpawns(creep.room)
-    const spawn = creep.pos.findClosestByPath(spawns)
-    if (!spawn) {
-        Logger.warning('recycle:failed:noSpawns', creep.name, creep.room.name)
-        return
-    }
-
-    const err = spawn.recycleCreep(creep)
+    const err = getSpawnManager(creep.room).recycleCreep(creep)
     if (err === ERR_NOT_IN_RANGE) {
+        const spawn = creep.pos.findClosestByPath(getSpawns(creep.room))
+        if (!spawn) {
+            Logger.warning('recycle:failed:noSpawns', creep.name, creep.room.name)
+            return
+        }
         moveTo(
             creep,
             { pos: spawn.pos, range: 1 },

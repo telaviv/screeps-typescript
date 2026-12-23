@@ -1,7 +1,8 @@
+import { SpawnManager, getSpawnManager } from 'managers/spawn-manager'
 import RCL_2 from './strategy/rcl-2'
 import { StrategyPhase } from 'strategy'
 
-type SpawnRunner = (spawn: StructureSpawn) => void
+type SpawnRunner = (spawnManager: SpawnManager) => void
 
 const SPAWN_STRATEGIES: { [k: string]: SpawnRunner } = {
     [StrategyPhase.RCL_0]: RCL_2,
@@ -15,8 +16,14 @@ const SPAWN_STRATEGIES: { [k: string]: SpawnRunner } = {
     [StrategyPhase.RCL_8]: RCL_2,
 }
 
-function runSpawn(spawn: StructureSpawn): void {
-    SPAWN_STRATEGIES[spawn.room.memory.strategy](spawn)
+/** Called each tick for each base: has its spawns make the creep it needs most, if any */
+function runSpawns(room: Room): void {
+    const spawnManager = getSpawnManager(room)
+    if (spawnManager.count() === 0) {
+        return
+    }
+    spawnManager.recordUse()
+    SPAWN_STRATEGIES[room.memory.strategy](spawnManager)
 }
 
-export { runSpawn }
+export { runSpawns }

@@ -20,7 +20,7 @@ import MineralManager, { getMineralManager } from 'managers/mineral-manager'
 import WarDepartment, { SpawnWarMemory, WarStatus } from 'war-department'
 import DefenseDepartment from 'defense-department'
 import { AttackerMemory } from 'roles/attacker'
-import { ticksToSpawnCheck } from 'spawn/strategy/utils'
+import { getSpawnManager } from 'managers/spawn-manager'
 import { getTotalDroppedResources } from 'tasks/pickup'
 import { getBuildManager } from 'managers/build-manager'
 import LinkManager from 'managers/link-manager'
@@ -50,11 +50,11 @@ function claimRoom(destination: string, startRoom: string) {
 }
 
 function sendWrecker(endRoom: string, startRoom: string) {
-    const spawns = Game.rooms[startRoom].find(FIND_MY_SPAWNS)
-    if (spawns.length === 0) {
+    const spawnManager = getSpawnManager(Game.rooms[startRoom])
+    if (spawnManager.count() === 0) {
         throw new Error('no spawn in starting room')
     }
-    const err = roleWrecker.create(spawns[0], endRoom)
+    const err = roleWrecker.create(spawnManager, endRoom)
     Logger.info('sendWrecker:create', err)
 }
 
@@ -438,7 +438,8 @@ function debugSpawn(roomName: string) {
         }
     }
 
-    const spawn = spawns[0] // Debug first spawn
+    const spawnManager = getSpawnManager(room)
+    console.log(`\nBusy on average: ${(spawnManager.getLoad() * 100).toFixed(0)}% of the time`)
 
     // Check collapsed status
     console.log(`\n--- Room Status ---`)
@@ -449,7 +450,7 @@ function debugSpawn(roomName: string) {
     }
 
     // Check spawn timing
-    const ticksToCheck = ticksToSpawnCheck(spawn)
+    const ticksToCheck = spawnManager.ticksToCheck()
     console.log(`\n--- Spawn Timing ---`)
     console.log(`Game.time: ${Game.time}`)
     if (ticksToCheck > 0) {
@@ -645,8 +646,8 @@ function debugSpawn(roomName: string) {
     // Provide suggestions
     console.log(`\n--- Analysis ---`)
 
-    if (spawn.spawning) {
-        console.log(`✅ Spawn is working - creating ${spawn.spawning.name}`)
+    if (!spawnManager.hasFreeSpawn()) {
+        console.log(`✅ All spawns are working - creating ${spawnManager.getSpawning().join(', ')}`)
     } else if (ticksToCheck > 0) {
         console.log(`⏳ Waiting for spawn check tick (${ticksToCheck} more ticks)`)
     } else if (room.energyAvailable < SPAWN_ENERGY_CAPACITY) {

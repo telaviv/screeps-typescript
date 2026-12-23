@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import sortBy from 'lodash/sortBy'
 
 import { canSpendSurplus, isAboveStorageTarget, isBelowStorageFloor } from 'storage-pacing'
@@ -33,7 +34,6 @@ import {
     isEnergyRestricted,
     isLatentWorkerDue,
     shouldOperateAtLimitedCapacity,
-    ticksToSpawnCheck,
 } from './utils'
 import { isTravelTask } from 'tasks/travel/utils'
 import roleEnergyHauler from 'roles/energy-hauler'
@@ -83,31 +83,31 @@ declare global {
     }
 }
 
-export default wrap((spawn: StructureSpawn): void => {
-    updateRescueStatus(spawn.room)
-    if (spawn.spawning) {
+export default wrap((spawnManager: SpawnManager): void => {
+    updateRescueStatus(spawnManager.room)
+    if (!spawnManager.hasFreeSpawn()) {
         return
     }
 
-    if (spawn.room.memory.collapsed) {
-        createRescueCreeps(spawn)
+    if (spawnManager.room.memory.collapsed) {
+        createRescueCreeps(spawnManager)
         return
     }
 
-    if (ticksToSpawnCheck(spawn) > 0) {
+    if (spawnManager.ticksToCheck() > 0) {
         return
     }
 
-    const room = spawn.room
+    const room = spawnManager.room
     const roomManager = new RoomManager(room)
-    const defenseDepartment = new DefenseDepartment(spawn.room)
+    const defenseDepartment = new DefenseDepartment(spawnManager.room)
     const capacity = isEnergyRestricted(room)
         ? Math.min(MAX_USEFUL_ENERGY, room.energyCapacityAvailable)
         : room.energyCapacityAvailable
     const roomQuery = new RoomQuery(room)
 
     if (roomManager.getScoutRoomTasks().length > 0) {
-        roomManager.scoutRoom(spawn)
+        roomManager.scoutRoom(spawnManager)
         return
     }
 
@@ -116,12 +116,12 @@ export default wrap((spawn: StructureSpawn): void => {
     }
 
     if (defenseDepartment.needsDefenders()) {
-        defenseDepartment.createDefender(spawn, capacity)
+        defenseDepartment.createDefender(spawnManager, capacity)
         return
     }
 
     if (defenseDepartment.needsHealer()) {
-        defenseDepartment.createHealer(spawn)
+        defenseDepartment.createHealer(spawnManager)
         return
     }
 
@@ -135,13 +135,13 @@ export default wrap((spawn: StructureSpawn): void => {
         })
         // Spawn base-repairer specialists focused on defense repairs
         if (baseRepairers < 3) {
-            RoleLogistics.createCreep(spawn, PREFERENCE_BASE_REPAIRER, {
+            RoleLogistics.createCreep(spawnManager, PREFERENCE_BASE_REPAIRER, {
                 capacity,
             })
             return
         }
         if (totalWorkers < 2) {
-            RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, {
+            RoleLogistics.createCreep(spawnManager, PREFERENCE_WORKER, {
                 capacity,
             })
             return
@@ -149,20 +149,20 @@ export default wrap((spawn: StructureSpawn): void => {
     }
 
     if (roomQuery.linkCount() >= 2) {
-        linkStrategy(spawn)
+        linkStrategy(spawnManager)
     } else {
-        swarmStrategy(spawn)
+        swarmStrategy(spawnManager)
     }
 }, 'rcl-2:run-strategy')
 
 /** Pre-link spawn strategy: uses mobile haulers and workers to distribute energy */
-export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
-    const minEnergy = Math.min(0.95 * spawn.room.energyCapacityAvailable, MAX_USEFUL_ENERGY)
-    if (spawn.room.energyAvailable < minEnergy) {
+export const swarmStrategy = wrap((spawnManager: SpawnManager): void => {
+    const minEnergy = Math.min(0.95 * spawnManager.room.energyCapacityAvailable, MAX_USEFUL_ENERGY)
+    if (spawnManager.room.energyAvailable < minEnergy) {
         return
     }
 
-    const room = spawn.room
+    const room = spawnManager.room
     const constructionSites = getConstructionSites(room).filter(
         (site) => site.structureType !== STRUCTURE_RAMPART,
     )
@@ -178,7 +178,7 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         : capacity
 
     if (!sourcesManager.hasAllContainerHarvesters()) {
-        sourcesManager.createHarvester(spawn, {
+        sourcesManager.createHarvester(spawnManager, {
             roadsBuilt: roomQuery.allRoadsBuilt(),
             capacity: harvesterCapacity,
         })
@@ -187,7 +187,7 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
     const lastingHaulers = countLastingEnergyHaulers(haulers)
 
     if (lastingHaulers < 1) {
-        roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
+        roleEnergyHauler.create(spawnManager, capacity, roomQuery.allRoadsBuilt())
         return
     }
 
@@ -197,30 +197,30 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         lastingHaulers < energyHaulerTarget(room) &&
         (!isEnergyRestricted(room) || roomQuery.getCreepCount('rebalancer') === 0)
     ) {
-        roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
+        roleEnergyHauler.create(spawnManager, capacity, roomQuery.allRoadsBuilt())
         return
     }
 
     if (roomQuery.getLogisticsCreepCount({ preference: PREFERENCE_WORKER }) < 1) {
-        RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, { capacity })
+        RoleLogistics.createCreep(spawnManager, PREFERENCE_WORKER, { capacity })
         return
     }
 
     if (!sourcesManager.hasEnoughHarvesters()) {
-        sourcesManager.createHarvester(spawn, {
+        sourcesManager.createHarvester(spawnManager, {
             roadsBuilt: roomQuery.allRoadsBuilt(),
             capacity: harvesterCapacity,
         })
         return
     }
 
-    if (Memory.miningEnabled && createDefendersForMines(spawn, roomQuery, capacity)) {
+    if (Memory.miningEnabled && createDefendersForMines(spawnManager, roomQuery, capacity)) {
         return
     }
 
-    const hasStaticUpgrading = canUseStaticUpgrader(spawn, capacity)
+    const hasStaticUpgrading = canUseStaticUpgrader(spawnManager, capacity)
     if (needsMobileUpgrader(roomQuery, hasStaticUpgrading) && canSpawnUpgrader(room)) {
-        RoleLogistics.createCreep(spawn, TASK_UPGRADING, { capacity })
+        RoleLogistics.createCreep(spawnManager, TASK_UPGRADING, { capacity })
         return
     }
 
@@ -228,81 +228,81 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         roomQuery.getLogisticsCreepCount({ preference: TASK_BUILDING }) < BUILDERS_COUNT &&
         constructionSites.length > 0
     ) {
-        RoleLogistics.createCreep(spawn, TASK_BUILDING, { capacity })
+        RoleLogistics.createCreep(spawnManager, TASK_BUILDING, { capacity })
         return
     }
 
     const lastingRebalancers = countLasting(getCreeps('rebalancer', room))
     if (lastingRebalancers < 1 && hasStorage) {
-        roleRebalancer.create(spawn, capacity, roomQuery.allRoadsBuilt())
+        roleRebalancer.create(spawnManager, capacity, roomQuery.allRoadsBuilt())
         return
     }
 
     // A 2nd one when energy keeps waiting at the sources for a rebalancer
     if (lastingRebalancers < rebalancerTarget(room) && hasStorage) {
-        roleRebalancer.create(spawn, capacity, roomQuery.allRoadsBuilt())
+        roleRebalancer.create(spawnManager, capacity, roomQuery.allRoadsBuilt())
         return
     }
 
     if (hasStaticUpgrading) {
-        if (createNeededControllerHauler(spawn, capacity, roomQuery)) {
+        if (createNeededControllerHauler(spawnManager, capacity, roomQuery)) {
             return
         }
         if (roleStaticUpgrader.isNeeded(room)) {
-            roleStaticUpgrader.create(spawn, room.name, capacity)
+            roleStaticUpgrader.create(spawnManager, room.name, capacity)
             return
         }
     }
 
-    const warDepartment = new WarDepartment(spawn.room)
+    const warDepartment = new WarDepartment(spawnManager.room)
     if (warDepartment.status !== WarStatus.NONE) {
-        if (Memory.miningEnabled && createHarvestersForMines(spawn, roomQuery)) {
+        if (Memory.miningEnabled && createHarvestersForMines(spawnManager, roomQuery)) {
             return
         }
-        const err = createImportantWarCreeps(spawn, warDepartment)
+        const err = createImportantWarCreeps(spawnManager, warDepartment)
         if (err === OK || isSavingEnergy(room, err)) {
             return
         }
     }
 
-    if (roomManager.canClaimRoom(spawn)) {
-        roomManager.claimRoom(spawn)
+    if (roomManager.canClaimRoom(spawnManager)) {
+        roomManager.claimRoom(spawnManager)
         return
     }
 
     if (roomManager.getScoutRoomTasks().length > 0) {
-        roomManager.scoutRoom(spawn)
+        roomManager.scoutRoom(spawnManager)
         return
     }
 
     if (needsMason(room, roomQuery)) {
-        roleMason.create(spawn, capacity)
+        roleMason.create(spawnManager, capacity)
         return
     }
 
     // Loot is there for the taking: it brings more for the spawn time than a mine
     if (roleLooter.isNeeded(room)) {
-        roleLooter.create(spawn, capacity)
+        roleLooter.create(spawnManager, capacity)
         return
     }
 
     if (Memory.miningEnabled) {
-        if (createWorkersForMines(spawn, capacity, roomQuery)) {
+        if (createWorkersForMines(spawnManager, capacity, roomQuery)) {
             return
         }
     }
 
-    if (createLatentSpawnWorkers(spawn, warDepartment) === OK) {
+    if (createLatentSpawnWorkers(spawnManager, warDepartment) === OK) {
         return
     }
 
     // Better than latent workers, which spend most of their time walking for energy
     if (hasStaticUpgrading && !isEnergyRestricted(room) && roleStaticUpgrader.isExtraNeeded(room)) {
-        roleStaticUpgrader.create(spawn, room.name, capacity)
+        roleStaticUpgrader.create(spawnManager, room.name, capacity)
         return
     }
 
-    createLatentWorkers(spawn, capacity)
+    createLatentWorkers(spawnManager, capacity)
 }, 'rcl-2:swarm-strategy')
 
 /**
@@ -393,10 +393,10 @@ export function needsMobileUpgrader(roomQuery: RoomQuery, canCreateStatic: boole
  * Whether a static upgrader would get energy at its spot: from the storage while that has energy to
  * spare, or from a source with a link of its own to send to the controller link.
  */
-function canUseStaticUpgrader(spawn: StructureSpawn, capacity: number): boolean {
-    const { room } = spawn
+function canUseStaticUpgrader(spawnManager: SpawnManager, capacity: number): boolean {
+    const { room } = spawnManager
     return (
-        roleStaticUpgrader.canCreate(spawn, capacity) &&
+        roleStaticUpgrader.canCreate(spawnManager, capacity) &&
         (hasEnergyForController(room) ||
             (LinkManager.hasControllerLink(room) && hasLinkedSource(room)))
     )
@@ -407,16 +407,16 @@ function canUseStaticUpgrader(spawn: StructureSpawn, capacity: number): boolean 
  * brings what it uses. Returns false if none is needed.
  */
 function createNeededControllerHauler(
-    spawn: StructureSpawn,
+    spawnManager: SpawnManager,
     capacity: number,
     roomQuery: RoomQuery,
 ): boolean {
-    const { room } = spawn
+    const { room } = spawnManager
     const needed = Math.max(roleStaticUpgrader.countLasting(room), 1)
     if (!canFeedController(room) || countLasting(getCreeps('controller-hauler', room)) >= needed) {
         return false
     }
-    roleControllerHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
+    roleControllerHauler.create(spawnManager, capacity, roomQuery.allRoadsBuilt())
     return true
 }
 
@@ -429,12 +429,12 @@ function isSavingEnergy(room: Room, err: number | null): boolean {
 }
 
 /** Post-link spawn strategy: uses link network with static haulers/upgraders */
-export const linkStrategy = wrap((spawn: StructureSpawn): void => {
-    if (spawn.room.energyAvailable < MIN_USEFUL_LINK_ENERGY) {
+export const linkStrategy = wrap((spawnManager: SpawnManager): void => {
+    if (spawnManager.room.energyAvailable < MIN_USEFUL_LINK_ENERGY) {
         return
     }
 
-    const room = spawn.room
+    const room = spawnManager.room
     const roomManager = new RoomManager(room)
     const sourcesManager = new SourcesManager(room)
     const haulers = getCreeps('energy-hauler', room)
@@ -447,7 +447,7 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         : capacity
 
     if (!sourcesManager.hasAllContainerHarvesters()) {
-        sourcesManager.createHarvester(spawn, {
+        sourcesManager.createHarvester(spawnManager, {
             capacity: harvesterCapacity,
             roadsBuilt: roomQuery.allRoadsBuilt(),
         })
@@ -459,10 +459,10 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
     const isSourceLinked = hasLinkedSource(room)
 
     if (needsGeneralWorker(roomQuery) && hasGeneralWork(room)) {
-        RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, { capacity, noSuicide: true })
+        RoleLogistics.createCreep(spawnManager, PREFERENCE_WORKER, { capacity, noSuicide: true })
         return
     } else if (lastingHaulers < 1) {
-        roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
+        roleEnergyHauler.create(spawnManager, capacity, roomQuery.allRoadsBuilt())
         return
     } else if (
         countLasting(getCreeps('rebalancer', room)) <
@@ -471,7 +471,7 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         !areSourcesLinked(room)
     ) {
         roleRebalancer.create(
-            spawn,
+            spawnManager,
             capacity,
             roomQuery.allRoadsBuilt(),
             isSourceLinked ? MAX_CARRY_WITH_LINKS : MAX_CARRY,
@@ -485,70 +485,70 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         lastingHaulers < MIN_ENERGY_HAULERS &&
         (!isEnergyRestricted(room) || roomQuery.getCreepCount('rebalancer') === 0)
     ) {
-        roleEnergyHauler.create(spawn, capacity, roomQuery.allRoadsBuilt())
+        roleEnergyHauler.create(spawnManager, capacity, roomQuery.allRoadsBuilt())
         return
     }
 
     if (
         roomQuery.allRoadsBuilt() &&
         Memory.miningEnabled &&
-        createDefendersForMines(spawn, roomQuery, capacity)
+        createDefendersForMines(spawnManager, roomQuery, capacity)
     ) {
         return
     }
 
-    const warDepartment = new WarDepartment(spawn.room)
+    const warDepartment = new WarDepartment(spawnManager.room)
     if (warDepartment.status !== WarStatus.NONE) {
         if (
             roomQuery.allRoadsBuilt() &&
             Memory.miningEnabled &&
-            createHarvestersForMines(spawn, roomQuery)
+            createHarvestersForMines(spawnManager, roomQuery)
         ) {
             return
         }
-        const err = createImportantWarCreeps(spawn, warDepartment)
+        const err = createImportantWarCreeps(spawnManager, warDepartment)
         if (err === OK || isSavingEnergy(room, err)) {
             return
         }
     }
 
-    if (roomManager.canClaimRoom(spawn)) {
-        roomManager.claimRoom(spawn)
+    if (roomManager.canClaimRoom(spawnManager)) {
+        roomManager.claimRoom(spawnManager)
         return
     }
 
     if (roomManager.getScoutRoomTasks().length > 0) {
-        roomManager.scoutRoom(spawn)
+        roomManager.scoutRoom(spawnManager)
         return
     }
 
     if (
         roomQuery.getCreepCount('static-link-hauler') === 0 &&
-        roleStaticLinkHauler.canCreate(spawn, capacity)
+        roleStaticLinkHauler.canCreate(spawnManager, capacity)
     ) {
-        roleStaticLinkHauler.create(spawn, room.name, capacity)
+        roleStaticLinkHauler.create(spawnManager, room.name, capacity)
         return
     }
 
     // With plenty of energy stored, a full-size upgrader is worth waiting for: its spot takes only
     // one, so a small one would upgrade less for all its life
     const upgraderCapacity = isAboveStorageTarget(room) ? room.energyCapacityAvailable : capacity
-    const canCreateUpgrader = canUseStaticUpgrader(spawn, upgraderCapacity)
-    if (canCreateUpgrader && createNeededControllerHauler(spawn, capacity, roomQuery)) {
+    const canCreateUpgrader = canUseStaticUpgrader(spawnManager, upgraderCapacity)
+    if (canCreateUpgrader && createNeededControllerHauler(spawnManager, capacity, roomQuery)) {
         return
     }
     if (roleStaticUpgrader.isNeeded(room) && canCreateUpgrader) {
-        roleStaticUpgrader.create(spawn, room.name, upgraderCapacity)
+        roleStaticUpgrader.create(spawnManager, room.name, upgraderCapacity)
         return
     }
 
     if (needsMobileUpgrader(roomQuery, canCreateUpgrader) && canSpawnUpgrader(room)) {
-        RoleLogistics.createCreep(spawn, TASK_UPGRADING, { capacity })
+        RoleLogistics.createCreep(spawnManager, TASK_UPGRADING, { capacity })
         return
     }
 
     if (!sourcesManager.hasEnoughHarvesters()) {
-        sourcesManager.createHarvester(spawn, {
+        sourcesManager.createHarvester(spawnManager, {
             capacity: harvesterCapacity,
             roadsBuilt: roomQuery.allRoadsBuilt(),
         })
@@ -557,67 +557,67 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
 
     const isMasonNeeded = needsMason(room, roomQuery)
     if (isMasonNeeded && isMasonUrgent(room)) {
-        roleMason.create(spawn, capacity)
+        roleMason.create(spawnManager, capacity)
         return
     }
 
     // With plenty of energy stored, minerals to sell and more upgrading are worth more than what the
     // mines bring
     if (isAboveStorageTarget(room)) {
-        if (createNeededMineralHarvester(spawn, capacity, roomQuery)) {
+        if (createNeededMineralHarvester(spawnManager, capacity, roomQuery)) {
             return
         }
         if (canCreateUpgrader && roleStaticUpgrader.isExtraNeeded(room)) {
-            roleStaticUpgrader.create(spawn, room.name, upgraderCapacity)
+            roleStaticUpgrader.create(spawnManager, room.name, upgraderCapacity)
             return
         }
     }
 
     if (roleLooter.isNeeded(room)) {
-        roleLooter.create(spawn, capacity)
+        roleLooter.create(spawnManager, capacity)
         return
     }
 
     if (roomQuery.allRoadsBuilt() && Memory.miningEnabled) {
-        if (createWorkersForMines(spawn, capacity, roomQuery)) {
+        if (createWorkersForMines(spawnManager, capacity, roomQuery)) {
             return
         }
     }
 
-    if (createNeededMineralHarvester(spawn, capacity, roomQuery)) {
+    if (createNeededMineralHarvester(spawnManager, capacity, roomQuery)) {
         return
     }
 
     // Walls in good condition: the mason only tops them up, so it comes after the mines
     if (isMasonNeeded) {
-        roleMason.create(spawn, capacity)
+        roleMason.create(spawnManager, capacity)
         return
     }
 
-    if (createLatentSpawnWorkers(spawn, warDepartment) === OK) {
+    if (createLatentSpawnWorkers(spawnManager, warDepartment) === OK) {
         return
     }
 
     // Better than latent workers: about three times the upgrading for the same spawn time
     if (canCreateUpgrader && roleStaticUpgrader.isExtraNeeded(room)) {
-        roleStaticUpgrader.create(spawn, room.name, upgraderCapacity)
+        roleStaticUpgrader.create(spawnManager, room.name, upgraderCapacity)
         return
     }
 
-    createLatentWorkers(spawn, capacity)
+    createLatentWorkers(spawnManager, capacity)
 }, 'rcl-2:link-strategy')
 
 /** Spawns a harvester for the base's mineral if it needs one. Returns false if it does not. */
 function createNeededMineralHarvester(
-    spawn: StructureSpawn,
+    spawnManager: SpawnManager,
     capacity: number,
     roomQuery: RoomQuery,
 ): boolean {
-    const mineral = getMineral(spawn.room)
+    const mineral = getMineral(spawnManager.room)
     if (!mineral || !MineralManager.createFromMineral(mineral).shouldBuildMineralHarvester()) {
         return false
     }
-    createMineralHarvester(spawn, mineral.id, {
+    createMineralHarvester(spawnManager, mineral.id, {
         capacity,
         roadsBuilt: roomQuery.allRoadsBuilt(),
     })
@@ -630,19 +630,19 @@ function createNeededMineralHarvester(
  * others. Returns false if there is nothing to spawn right now.
  */
 function createWorkersForMines(
-    spawn: StructureSpawn,
+    spawnManager: SpawnManager,
     capacity: number,
     roomQuery: RoomQuery,
 ): boolean {
-    if (createRoadWorkerForLootedMine(spawn, capacity, roomQuery)) {
+    if (createRoadWorkerForLootedMine(spawnManager, capacity, roomQuery)) {
         return true
     }
     // Mines without a harvester first, then the ones shortest of haulers
-    const mines = sortBy(findWorkedMines(spawn.room, roomQuery), [
+    const mines = sortBy(findWorkedMines(spawnManager.room, roomQuery), [
         (mm) => mm.hasEnoughHarvesters(),
         (mm) => -mm.haulerShortfallRatio(),
     ])
-    return mines.some((mm) => mm.needsAttention() && createMineWorkers(spawn, capacity, mm))
+    return mines.some((mm) => mm.needsAttention() && createMineWorkers(spawnManager, capacity, mm))
 }
 
 /**
@@ -652,7 +652,7 @@ function createWorkersForMines(
  * core blocks the mine's income but threatens no one.
  */
 export function createDefendersForMines(
-    spawn: StructureSpawn,
+    spawnManager: SpawnManager,
     roomQuery: RoomQuery,
     capacity: number,
 ): boolean {
@@ -662,7 +662,7 @@ export function createDefendersForMines(
             !mineManager.hasOnlyInvaderCore() &&
             !mineManager.hasEnoughDefenders()
         ) {
-            mineManager.createDefender(spawn, capacity)
+            mineManager.createDefender(spawnManager, capacity)
             return true
         }
     }
@@ -675,15 +675,18 @@ export function createDefendersForMines(
  * A mine reserved by someone else or with hostiles is left to createWorkersForMines, which sends
  * claimers and defenders there first.
  */
-export function createHarvestersForMines(spawn: StructureSpawn, roomQuery: RoomQuery): boolean {
-    for (const mineManager of findWorkedMines(spawn.room, roomQuery)) {
+export function createHarvestersForMines(
+    spawnManager: SpawnManager,
+    roomQuery: RoomQuery,
+): boolean {
+    for (const mineManager of findWorkedMines(spawnManager.room, roomQuery)) {
         if (mineManager.isReservedByOther() || mineManager.needsProtection()) {
             continue
         }
         const roadsBuilt = mineManager.hasVision()
             ? roomQuery.allRoadsBuilt() && new RoomQuery(mineManager.room).allRoadsBuilt()
             : false
-        if (createMineHarvester(spawn, mineManager, roadsBuilt)) {
+        if (createMineHarvester(spawnManager, mineManager, roadsBuilt)) {
             return true
         }
     }
@@ -692,7 +695,7 @@ export function createHarvestersForMines(spawn: StructureSpawn, roomQuery: RoomQ
 
 /** Spawns a harvester if the mine needs one, even if the mine is not visible */
 function createMineHarvester(
-    spawn: StructureSpawn,
+    spawnManager: SpawnManager,
     mineManager: MineManager,
     roadsBuilt: boolean,
 ): boolean {
@@ -701,14 +704,18 @@ function createMineHarvester(
         return false
     }
     // Does not depend on the energy available now: one that is too small wastes the whole mine
-    const capacity = Math.min(MINE_HARVESTER_CAPACITY, spawn.room.energyCapacityAvailable)
-    roleHarvester.create(spawn, target.source, target.pos, { capacity, roadsBuilt, inMine: true })
+    const capacity = Math.min(MINE_HARVESTER_CAPACITY, spawnManager.room.energyCapacityAvailable)
+    roleHarvester.create(spawnManager, target.source, target.pos, {
+        capacity,
+        roadsBuilt,
+        inMine: true,
+    })
     return true
 }
 
 /** Spawns a builder if the mine has more to build than its builders can handle */
 function createMineBuilder(
-    spawn: StructureSpawn,
+    spawnManager: SpawnManager,
     capacity: number,
     mineManager: MineManager,
 ): boolean {
@@ -716,7 +723,7 @@ function createMineBuilder(
         return false
     }
     const parts = Math.max(mineManager.getMissingBuildParts(), MIN_MINE_BUILDER_PARTS)
-    RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, {
+    RoleLogistics.createCreep(spawnManager, PREFERENCE_WORKER, {
         home: mineManager.name,
         capacity: Math.min(capacity, parts * LOGISTICS_UNIT_COST),
         // The source regularly runs dry, and the builder is still needed after that
@@ -727,7 +734,7 @@ function createMineBuilder(
 
 /** Spawns a repairer if something in the mine is worn down and no one is there to repair it */
 function createMineRepairer(
-    spawn: StructureSpawn,
+    spawnManager: SpawnManager,
     capacity: number,
     mineManager: MineManager,
 ): boolean {
@@ -735,7 +742,7 @@ function createMineRepairer(
         return false
     }
     Logger.info('creating repairer', mineManager.name)
-    RoleLogistics.createCreep(spawn, TASK_REPAIRING, {
+    RoleLogistics.createCreep(spawnManager, TASK_REPAIRING, {
         home: mineManager.name,
         capacity: Math.min(capacity, MINE_REPAIRER_UNITS * LOGISTICS_UNIT_COST),
         noRepairLimit: true,
@@ -748,19 +755,19 @@ function createMineRepairer(
  * afterwards anyway, and until then they let each looter carry more.
  */
 function createRoadWorkerForLootedMine(
-    spawn: StructureSpawn,
+    spawnManager: SpawnManager,
     capacity: number,
     roomQuery: RoomQuery,
 ): boolean {
-    const target = spawn.room.memory.loot?.target
+    const target = spawnManager.room.memory.loot?.target
     const mineManager = roomQuery.getMineManagers().find(({ name }) => name === target)
     if (!mineManager?.room || mineManager.needsProtection() || mineManager.isReservedByOther()) {
         return false
     }
-    const affordable = Math.min(capacity, spawn.room.energyAvailable)
+    const affordable = Math.min(capacity, spawnManager.room.energyAvailable)
     return (
-        createMineBuilder(spawn, affordable, mineManager) ||
-        createMineRepairer(spawn, affordable, mineManager)
+        createMineBuilder(spawnManager, affordable, mineManager) ||
+        createMineRepairer(spawnManager, affordable, mineManager)
     )
 }
 
@@ -775,19 +782,19 @@ function createRoadWorkerForLootedMine(
  * because nothing can be harvested until that reservation is gone.
  */
 const createMineWorkers = wrap(
-    (spawn: StructureSpawn, capacity: number, mineManager: MineManager): boolean => {
+    (spawnManager: SpawnManager, capacity: number, mineManager: MineManager): boolean => {
         if (!mineManager.room) {
             // If hostiles were recently recorded, send an attacker — not a scout that will just die
             if (mineManager.needsProtection()) {
                 if (!mineManager.hasEnoughDefenders()) {
-                    mineManager.createDefender(spawn, capacity)
+                    mineManager.createDefender(spawnManager, capacity)
                     return true
                 }
                 return false
             }
 
             // The harvester also provides vision
-            if (createMineHarvester(spawn, mineManager, false)) {
+            if (createMineHarvester(spawnManager, mineManager, false)) {
                 return true
             }
 
@@ -816,33 +823,33 @@ const createMineWorkers = wrap(
             }
 
             if (mineManager.hasCapacityToReserve()) {
-                roleClaimer.create(spawn, mineManager.name, { reserve: true, capacity })
+                roleClaimer.create(spawnManager, mineManager.name, { reserve: true, capacity })
                 return true
             }
-            roleScout.create(spawn, mineManager.name, true)
+            roleScout.create(spawnManager, mineManager.name, true)
             return true
         }
 
         if (mineManager.needsProtection() && !mineManager.hasEnoughDefenders()) {
-            mineManager.createDefender(spawn, capacity)
+            mineManager.createDefender(spawnManager, capacity)
             return true
         }
 
         if (mineManager.needsHealer()) {
-            roleHealer.create(spawn, mineManager.name)
+            roleHealer.create(spawnManager, mineManager.name)
             return true
         }
 
         if (mineManager.isReservedByOther()) {
             if (mineManager.needsReservationCleared()) {
-                roleClaimer.create(spawn, mineManager.name, { reserve: true, capacity })
+                roleClaimer.create(spawnManager, mineManager.name, { reserve: true, capacity })
                 return true
             }
             return false
         }
 
         if (mineManager.needsReserverUrgently()) {
-            roleClaimer.create(spawn, mineManager.name, { reserve: true, capacity })
+            roleClaimer.create(spawnManager, mineManager.name, { reserve: true, capacity })
             return true
         }
 
@@ -850,14 +857,14 @@ const createMineWorkers = wrap(
         const reservationTicks = mineManager.controllerReservationTicksLeft()
         const droppedResources = mineQuery.getDroppedResourceCount()
         const useLowerCapacity = shouldUseLowerMineCapacity(
-            spawn.room.controller?.level ?? 0,
+            spawnManager.room.controller?.level ?? 0,
             reservationTicks,
             droppedResources,
         )
 
         let effectiveCapacity = capacity
         if (useLowerCapacity) {
-            const room = spawn.room
+            const room = spawnManager.room
             const targetRcl = Math.max(1, (room.controller?.level ?? 1) - 1)
             effectiveCapacity = getEnergyCapacityForRCL(targetRcl)
             Logger.info(
@@ -874,21 +881,21 @@ const createMineWorkers = wrap(
         const haulerCapacity = effectiveCapacity
 
         // Ensure we never try to spawn with more energy than available
-        effectiveCapacity = Math.min(effectiveCapacity, spawn.room.energyAvailable)
+        effectiveCapacity = Math.min(effectiveCapacity, spawnManager.room.energyAvailable)
 
-        const roomQuery = new RoomQuery(spawn.room)
+        const roomQuery = new RoomQuery(spawnManager.room)
         const roadsBuilt = roomQuery.allRoadsBuilt() && mineQuery.allRoadsBuilt()
-        if (createMineHarvester(spawn, mineManager, roadsBuilt)) {
+        if (createMineHarvester(spawnManager, mineManager, roadsBuilt)) {
             return true
         }
 
-        if (createMineBuilder(spawn, effectiveCapacity, mineManager)) {
+        if (createMineBuilder(spawnManager, effectiveCapacity, mineManager)) {
             return true
         }
 
         const haulerShortfall = mineManager.getHaulerShortfall()
         if (haulerShortfall > 0) {
-            roleRemoteHauler.create(spawn, {
+            roleRemoteHauler.create(spawnManager, {
                 remote: mineManager.name,
                 capacity: haulerCapacity,
                 roadsBuilt,
@@ -897,7 +904,7 @@ const createMineWorkers = wrap(
             return true
         }
 
-        if (createMineRepairer(spawn, capacity, mineManager)) {
+        if (createMineRepairer(spawnManager, capacity, mineManager)) {
             return true
         }
 
@@ -907,7 +914,7 @@ const createMineWorkers = wrap(
             if (workers.length < 4) {
                 // Using MAX_BUILDER_COUNT (4) as the limit
                 console.log('creating dismantler for movement diff', mineManager.name)
-                RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, {
+                RoleLogistics.createCreep(spawnManager, PREFERENCE_WORKER, {
                     home: mineManager.name,
                     capacity: effectiveCapacity,
                 })
@@ -916,7 +923,7 @@ const createMineWorkers = wrap(
         }
 
         if (mineManager.needsReserver()) {
-            roleClaimer.create(spawn, mineManager.name, { reserve: true, capacity })
+            roleClaimer.create(spawnManager, mineManager.name, { reserve: true, capacity })
             return true
         }
         return false
@@ -960,34 +967,34 @@ export function hasEnoughWorkers(room: Room): boolean {
 }
 
 /** Spawns extra workers on a timer when room has excess energy and all priorities are met */
-const createLatentWorkers = wrap((spawn: StructureSpawn, capacity?: number): void => {
+const createLatentWorkers = wrap((spawnManager: SpawnManager, capacity?: number): void => {
     if (!capacity) {
-        capacity = spawn.room.energyAvailable
+        capacity = spawnManager.room.energyAvailable
     }
-    const room = spawn.room
+    const room = spawnManager.room
     if (hasEnoughWorkers(room)) {
         return
     }
-    if (RoleLogistics.shouldCreateCreep(spawn, capacity)) {
+    if (RoleLogistics.shouldCreateCreep(spawnManager, capacity)) {
         if (isEnergyRestricted(room)) {
             Logger.debug(
                 'rcl-2:create-latent-workers:lowEnergy',
                 isEnergyRestricted(room),
-                spawn.room.name,
+                spawnManager.room.name,
             )
             return
         }
         if (!canSpendSurplus(room)) {
-            Logger.debug('rcl-2:create-latent-workers:pacing', spawn.room.name)
+            Logger.debug('rcl-2:create-latent-workers:pacing', spawnManager.room.name)
             return
         }
         let cerr: ScreepsReturnCode | null = null
         if (isLatentWorkerDue(room)) {
-            cerr = RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, { capacity })
+            cerr = RoleLogistics.createCreep(spawnManager, PREFERENCE_WORKER, { capacity })
         } else {
             Logger.info(
                 'rcl-2:create-latent-workers:too-soon',
-                spawn.room.name,
+                spawnManager.room.name,
                 (room.memory.lastLatentWorker ?? 0) + getLatentWorkerInterval(room) - Game.time,
             )
         }
@@ -998,8 +1005,8 @@ const createLatentWorkers = wrap((spawn: StructureSpawn, capacity?: number): voi
 }, 'rcl-2:create-latent-workers')
 
 /** Emergency spawning when room is collapsed: prioritizes defenders, workers, then harvesters */
-export function createRescueCreeps(spawn: StructureSpawn): void {
-    const room = spawn.room
+export function createRescueCreeps(spawnManager: SpawnManager): void {
+    const room = spawnManager.room
     const stationaryPoints = getStationaryPoints(room)
     if (!stationaryPoints) {
         Logger.error('createRescueCreeps:missing-stationary-points', room.name)
@@ -1009,20 +1016,20 @@ export function createRescueCreeps(spawn: StructureSpawn): void {
     const workers = getLogisticsCreeps({ room }).filter(
         (creep) => creep.getActiveBodyparts(WORK) > 0,
     )
-    const defenseDepartment = new DefenseDepartment(spawn.room)
+    const defenseDepartment = new DefenseDepartment(spawnManager.room)
 
     if (defenseDepartment.needsDefenders()) {
         // While under attack the room spawns only a defender, as big as its energy allows. Until
         // it has the energy for the smallest one, it waits.
         if (room.energyAvailable >= minAttackerCost()) {
-            defenseDepartment.createDefender(spawn, room.energyAvailable)
+            defenseDepartment.createDefender(spawnManager, room.energyAvailable)
         }
     } else if (workers.length < RESCUE_WORKER_COUNT) {
-        RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, { rescue: true })
+        RoleLogistics.createCreep(spawnManager, PREFERENCE_WORKER, { rescue: true })
     } else if (!sourcesManager.hasAllContainerHarvesters()) {
         // Asked by source, as createHarvester does: a harvester sent by another base before the
         // room was ours has that base as its home, but it still holds its source
-        sourcesManager.createHarvester(spawn, { rescue: true })
+        sourcesManager.createHarvester(spawnManager, { rescue: true })
     }
 }
 

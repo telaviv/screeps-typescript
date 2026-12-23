@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import { getInjuredCreeps, getTowers } from 'utils/room'
 import { HostileRecorder } from 'hostiles'
 import { getCreeps, getLogisticsCreeps } from 'utils/creep'
@@ -103,21 +104,21 @@ export default class DefenseDepartment {
 
     /**
      * Spawns a defender attacker creep.
-     * @param spawn - The spawn to create from
+     * @param spawnManager - The spawn to create from
      * @param capacity - Energy capacity available
      * @returns Spawn result code
      */
-    public createDefender(spawn: StructureSpawn, capacity: number): number {
-        return roleAttacker.create(spawn, this.room.name, capacity, this.attackPartsNeeded())
+    public createDefender(spawnManager: SpawnManager, capacity: number): number {
+        return roleAttacker.create(spawnManager, this.room.name, capacity, this.attackPartsNeeded())
     }
 
     /**
      * Spawns a healer creep for the room.
-     * @param spawn - The spawn to create from
+     * @param spawnManager - The spawn to create from
      * @returns Spawn result code
      */
-    public createHealer(spawn: StructureSpawn): number {
-        return roleHealer.create(spawn, this.room.name)
+    public createHealer(spawnManager: SpawnManager): number {
+        return roleHealer.create(spawnManager, this.room.name)
     }
 
     /** Checks if hostile attack power exceeds defensible threshold (>10 parts) */

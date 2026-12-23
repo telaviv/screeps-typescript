@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 import SourceManager from './source-manager'
 import { getHarvesters } from 'utils/creep'
@@ -156,13 +157,13 @@ export default class SourcesManager {
 
     /**
      * Creates a harvester creep for the next available position.
-     * @param spawn - The spawn to create from
+     * @param spawnManager - The spawn to create from
      * @param opts - Creation options
      * @returns Spawn result code
      * @throws Error if no positions available
      */
     public createHarvester(
-        spawn: StructureSpawn,
+        spawnManager: SpawnManager,
         opts: CreateOpts = { rescue: false, roadsBuilt: false, capacity: 0 },
     ): number {
         const target = this.getNextHarvesterMiningTarget()
@@ -171,7 +172,7 @@ export default class SourcesManager {
         }
         const { pos, source } = target
         const sourceManager = SourceManager.getById(source)
-        return roleHarvester.create(spawn, sourceManager.id, pos, opts)
+        return roleHarvester.create(spawnManager, sourceManager.id, pos, opts)
     }
 
     /**

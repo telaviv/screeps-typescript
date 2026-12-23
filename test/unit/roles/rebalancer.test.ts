@@ -21,6 +21,7 @@ import roleRebalancer, {
     MAX_CARRY_WITH_LINKS,
     RebalancerCreep,
 } from '../../../src/roles/rebalancer'
+import { SpawnManager } from '../../../src/managers/spawn-manager'
 
 describe('RebalancerCreep with a full storage', () => {
     const fullStorage = { id: 'storage1', store: { getFreeCapacity: () => 0 } }
@@ -176,7 +177,7 @@ describe('rebalancer body', () => {
                 return OK
             },
         }
-        roleRebalancer.create(spawn as unknown as StructureSpawn, 1300, roadsBuilt, maxCarry)
+        roleRebalancer.create(spawn as unknown as SpawnManager, 1300, roadsBuilt, maxCarry)
         return body
     }
     const count = (body: BodyPartConstant[], type: BodyPartConstant) =>

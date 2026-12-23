@@ -1,3 +1,4 @@
+import { SpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 import { followCreep, moveToRoom, moveWithinRoom } from 'utils/travel'
 import { getCreeps, goHome, recycle, wander } from 'utils/creep'
@@ -450,21 +451,26 @@ const roleAttacker = {
 
     /**
      * Creates an attacker creep.
-     * @param spawn - The spawn to create from
+     * @param spawnManager - The spawn to create from
      * @param roomName - Target room for the attacker
      * @param capacity - Energy capacity override
      * @param maxAttackParts - Maximum attack parts limit
      * @param asPair - Whether to spawn as a paired attacker
      */
     create(
-        spawn: StructureSpawn,
+        spawnManager: SpawnManager,
         roomName: string,
         capacity: number | null = null,
         maxAttackParts: number | null = null,
         asPair = false,
     ): number {
-        capacity = capacity ? capacity : spawn.room.energyCapacityAvailable
-        return spawnAttacker(spawn, roomName, calculateParts(capacity, maxAttackParts), asPair)
+        capacity = capacity ? capacity : spawnManager.room.energyCapacityAvailable
+        return spawnAttacker(
+            spawnManager,
+            roomName,
+            calculateParts(capacity, maxAttackParts),
+            asPair,
+        )
     },
 
     /**
@@ -472,27 +478,27 @@ const roleAttacker = {
      * the energy allows, each with a MOVE. The core cannot hurt it, so it needs no TOUGH or HEAL,
      * and it destroys the core as fast as it can, then goes home to be recycled.
      */
-    createCoreBuster(spawn: StructureSpawn, roomName: string, capacity: number): number {
-        return spawnAttacker(spawn, roomName, calculateCoreBusterParts(capacity))
+    createCoreBuster(spawnManager: SpawnManager, roomName: string, capacity: number): number {
+        return spawnAttacker(spawnManager, roomName, calculateCoreBusterParts(capacity))
     },
 }
 
 function spawnAttacker(
-    spawn: StructureSpawn,
+    spawnManager: SpawnManager,
     roomName: string,
     parts: BodyPartConstant[],
     asPair = false,
 ): number {
     const memory = {
         role: ROLE,
-        home: spawn.room.name,
+        home: spawnManager.room.name,
         roomName,
     } as AttackerMemory
     if (asPair) {
         memory.asPair = true
         memory.paired = false
     }
-    return spawn.spawnCreep(parts, `${ROLE}:${Game.time}`, { memory })
+    return spawnManager.spawnCreep(parts, `${ROLE}:${Game.time}`, { memory })
 }
 
 /** Body of an attacker for an unguarded invader core: [ATTACK, MOVE] for all the energy */

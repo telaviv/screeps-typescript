@@ -13,6 +13,7 @@ import SourcesManager from '../../../src/managers/sources-manager'
 import roleControllerHauler from '../../../src/roles/controller-hauler'
 import roleStaticUpgrader from '../../../src/roles/static-upgrader'
 import { swarmStrategy } from '../../../src/spawn/strategy/rcl-2'
+import { SpawnManager } from '../../../src/managers/spawn-manager'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -42,7 +43,7 @@ describe('a base with a container for its controller', () => {
             memory: {},
             find: () => [],
         }
-        swarmStrategy({ room } as unknown as StructureSpawn)
+        swarmStrategy({ room } as unknown as SpawnManager)
         return spawned
     }
 
