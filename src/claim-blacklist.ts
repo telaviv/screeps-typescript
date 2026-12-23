@@ -3,7 +3,6 @@
  * why; to claim it again, take it out.
  */
 export const CLAIM_BLACKLIST: Record<string, string> = {
-    W54S42: 'Eltee wants to expand into this region',
     W54S41: 'Eltee wants to expand into this region',
 }
 
