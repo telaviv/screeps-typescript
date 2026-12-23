@@ -1,11 +1,13 @@
 import { expect } from 'chai'
 import { SinonStub, restore, stub } from 'sinon'
 
+import LabHaulRunner from '../../../src/tasks/lab-haul'
 import * as CreepUtils from '../../../src/utils/creep'
 import * as UpgraderSpots from '../../../src/utils/upgrader-spots'
 import * as TransferTask from '../../../src/tasks/transfer'
 import * as labManager from '../../../src/managers/lab-manager'
 import * as travel from '../../../src/utils/travel'
+import { AVOID_TICKS, GIVE_UP_STUCK_TICKS } from '../../../src/utils/deadlock'
 import { EnergyHaulerCreep } from '../../../src/roles/energy-hauler'
 import { StaticUpgraderCreep } from '../../../src/roles/static-upgrader'
 
@@ -44,7 +46,11 @@ describe('energy hauler carrying for the labs', () => {
             }),
         }
         haulers = [creep]
-        ;(global as any).Game = { ...(global as any).Game, getObjectById: (id: string) => ({ id }) }
+        ;(global as any).Game = {
+            ...(global as any).Game,
+            time: 5000,
+            getObjectById: (id: string) => ({ id }),
+        }
         stub(CreepUtils, 'getCreeps').callsFake(() => haulers)
         demand = stub(TransferTask, 'hasUnclaimedDemand').returns(false)
         move = stub(travel, 'moveWithinRoom').returns(OK)
@@ -64,35 +70,71 @@ describe('energy hauler carrying for the labs', () => {
         expect(creep.withdraw.lastCall.args).to.deep.equal([{ id: 'terminal' }, 'ZK', 500])
         haul()
         expect(creep.transfer.lastCall.args).to.deep.equal([{ id: 'lab' }, 'ZK', 500])
-        expect(creep.memory.labJob).to.equal(undefined)
+        expect(creep.memory.tasks[0].complete).to.equal(true)
     })
 
     it('walks to what it cannot reach yet and keeps the job', () => {
         creep.withdraw = stub().returns(ERR_NOT_IN_RANGE)
         haul()
         expect(move.called).to.equal(true)
-        expect(creep.memory.labJob.loaded).to.equal(undefined)
+        expect(creep.memory.tasks[0]).to.include({ type: 'lab-haul', complete: false })
+        expect(creep.memory.tasks[0].loaded).to.equal(undefined)
     })
 
     it('gives the job up when someone else took what it came for', () => {
         creep.withdraw = stub().returns(ERR_NOT_ENOUGH_RESOURCES)
         haul()
-        expect(creep.memory.labJob).to.equal(undefined)
+        expect(creep.memory.tasks[0].complete).to.equal(true)
     })
 
     it('prepares a boost even while energy is wanted', () => {
         demand.returns(true)
         boostJob.returns({ resource: 'GH', amount: 600, from: 'terminal', to: 'lab' })
         expect(haul()).to.equal(true)
-        expect(creep.memory.labJob.resource).to.equal('GH')
+        expect(creep.memory.tasks[0].resource).to.equal('GH')
     })
 
     it('leaves it while energy is wanted or another hauler does it', () => {
         demand.returns(true)
         expect(haul()).to.equal(false)
         demand.returns(false)
-        haulers.push({ memory: { labJob: {} } })
+        haulers.push({ memory: { tasks: [{ type: 'lab-haul' }] } })
         expect(haul()).to.equal(false)
+    })
+
+    it('leaves energy tasks alone', () => {
+        creep.memory.tasks = [{ type: 'transfer' }]
+        expect(haul()).to.equal(false)
+        expect(creep.memory.tasks).to.deep.equal([{ type: 'transfer' }])
+    })
+
+    it('gives up when stuck, so that another hauler can do it', () => {
+        creep.withdraw = stub().returns(ERR_NOT_IN_RANGE)
+        haul()
+        creep.memory._dlWait = GIVE_UP_STUCK_TICKS
+        haul()
+        expect(creep.memory.tasks).to.deep.equal([])
+        // It stays away from the terminal for a while
+        expect(haul()).to.equal(false)
+        Game.time += AVOID_TICKS
+        expect(haul()).to.equal(true)
+    })
+
+    it('gives up on what it cannot reach to deliver, not on where it came from', () => {
+        haul()
+        creep.transfer = stub().returns(ERR_NOT_IN_RANGE)
+        haul()
+        creep.memory._dlWait = GIVE_UP_STUCK_TICKS
+        haul()
+        expect(creep.memory._avoid.id).to.equal('lab')
+    })
+
+    it('is dropped when what the hauler goes to is gone', () => {
+        creep.withdraw = stub().returns(ERR_NOT_IN_RANGE)
+        haul()
+        expect(LabHaulRunner.cleanup(creep.memory.tasks[0])).to.equal(false)
+        ;(global as any).Game.getObjectById = () => null
+        expect(LabHaulRunner.cleanup(creep.memory.tasks[0])).to.equal(true)
     })
 })
 

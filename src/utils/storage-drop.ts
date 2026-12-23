@@ -1,3 +1,4 @@
+import * as Logger from 'utils/logger'
 import { getConstructionFeatures } from 'construction-features'
 import { moveWithinRoom } from './travel'
 
@@ -27,4 +28,17 @@ export function dropAtStorage(creep: Creep & { memory: { home?: string } }): voi
         return
     }
     creep.drop(RESOURCE_ENERGY)
+}
+
+/** Brings all the creep holds of a resource to the room's storage, or drops it if that fails */
+export function bringToStorage(creep: Creep, resource: ResourceConstant): void {
+    const storage = creep.room.storage
+    const err = storage ? creep.transfer(storage, resource) : ERR_NOT_FOUND
+    if (storage && err === ERR_NOT_IN_RANGE) {
+        moveWithinRoom(creep, { pos: storage.pos, range: 1 })
+    } else if (err !== OK) {
+        // Holding on to it would keep the creep from doing anything else
+        Logger.warning('storage-drop:bring:failure', creep.name, resource, err)
+        creep.drop(resource)
+    }
 }

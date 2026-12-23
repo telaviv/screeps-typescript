@@ -1,5 +1,6 @@
 import * as Logger from 'utils/logger'
 import { ResourceCreep, Runner, Task } from 'tasks/types'
+import LabHaulRunner from 'tasks/lab-haul'
 import MineralWithdrawRunner from 'tasks/mineral-withdraw'
 import MiningRunner from 'tasks/mining'
 import PickupRunner from 'tasks/pickup'
@@ -9,12 +10,14 @@ import TravelRunner from 'tasks/travel'
 import WithdrawRunner from 'tasks/withdraw'
 import { wrap } from 'utils/profiling'
 import { avoidTarget, isStuck } from 'utils/deadlock'
+import { getLabHaulTarget, isLabHaulTask } from 'tasks/lab-haul/utils'
 
 /** All task runners in priority order */
 const runners: Runner<any>[] = [
     TransferRunner,
     WithdrawRunner,
     MineralWithdrawRunner,
+    LabHaulRunner,
     PickupRunner,
     MiningRunner,
     SignRunner,
@@ -52,6 +55,9 @@ export const run = wrap((task: Task<any>, creep: ResourceCreep): boolean => {
 
 /** What a task goes to: the pile, store, source or structure its creep has to reach */
 function getTaskTarget(task: Task<any>): string | undefined {
+    if (isLabHaulTask(task)) {
+        return getLabHaulTarget(task)
+    }
     const t = task as {
         resourceId?: string
         withdrawId?: string

@@ -157,7 +157,7 @@ export function simulateLabs(opts: {
 
     const boosts: number[] = []
     let missed = 0
-    let job: LabJob | null = null
+    let job: (LabJob & { loaded?: boolean }) | null = null
     let arrival = 0
     let freeAt = 0
     let toBoost = 0
@@ -204,7 +204,7 @@ export function simulateLabs(opts: {
                 game.time >= freeAt ? findLabJob(room) : isBetweenTrips ? findBoostJob(room) : null
             arrival = game.time + 20
         } else if (game.time === arrival) {
-            const { resource, from, to } = job as LabJob
+            const { resource, from, to } = job
             if (job.loaded) {
                 const lab = structures[to]
                 const fits = !lab.runReaction || resource === RESOURCE_ENERGY || !lab.mineralType

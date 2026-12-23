@@ -131,6 +131,22 @@ Behavior:
 -   Moves to target and withdraws
 -   Completes when creep is full or target is empty
 
+### lab-haul/
+
+**Purpose**: Carrying a resource between a lab, the terminal and the storage.
+
+Files:
+
+-   `index.ts`: LabHaulRunner and `addLabHaulTask()`
+-   `types.ts`: `LabHaulTask` interface
+-   `utils.ts`: `isLabHaulTask()` type guard and `getLabHaulTarget()`
+
+Behavior:
+
+-   One task is the whole trip: puts anything else in the storage, withdraws, then transfers
+-   What to carry is decided by `managers/lab-manager.ts`
+-   Completes when the resource is delivered, or when withdrawing or transferring fails
+
 ### pickup/
 
 **Purpose**: Picking up dropped resources.

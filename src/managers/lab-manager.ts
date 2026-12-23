@@ -59,8 +59,6 @@ export interface LabJob {
     amount: number
     from: Id<AnyStoreStructure>
     to: Id<AnyStoreStructure>
-    /** Whether the hauler has what it came for, and is on its way to deliver it */
-    loaded?: boolean
 }
 
 type LabTrio = [StructureLab, StructureLab, StructureLab]

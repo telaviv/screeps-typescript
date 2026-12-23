@@ -1,20 +1,21 @@
 import { SpawnManager } from 'managers/spawn-manager'
-import * as Logger from 'utils/logger'
 import * as PickupTask from 'tasks/pickup'
 import * as TaskRunner from 'tasks/runner'
 import * as TransferTask from 'tasks/transfer'
 import * as WithdrawTask from 'tasks/withdraw'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
 import { addMineralWithdrawTask, mineralsToCollect } from 'tasks/mineral-withdraw'
-import { LabJob, findBoostJob, findLabJob } from 'managers/lab-manager'
+import { addLabHaulTask } from 'tasks/lab-haul'
+import { bringToStorage } from 'utils/storage-drop'
+import { findBoostJob, findLabJob } from 'managers/lab-manager'
 import { getTowers } from 'utils/room'
 import { recordHaulerIdle } from 'energy-hauler-control'
 import { LogisticsCreep } from './logistics-constants'
 import { fromBodyPlan } from 'utils/parts'
 import { getCreeps, moveOffExitTile, wander } from 'utils/creep'
 import { getStorageStructures, getVirtualControllerLink } from '../utils/virtual-storage'
+import { isLabHaulTask } from 'tasks/lab-haul/utils'
 import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
-import { moveWithinRoom } from 'utils/travel'
 import { parkOffRoad } from 'utils/parking'
 import { topUpNearby } from 'utils/top-up'
 import { PickupTarget } from 'tasks/pickup/target'
@@ -44,8 +45,6 @@ export interface EnergyHauler extends ResourceCreep {
 interface EnergyHaulerMemory extends ResourceCreepMemory {
     role: 'energy-hauler'
     home: string
-    /** What it is carrying for the labs */
-    labJob?: LabJob
 }
 
 export function isEnergyHauler(creep: Creep): creep is EnergyHauler {
@@ -85,7 +84,6 @@ export class EnergyHaulerCreep {
         if (
             this.creep.room.name === this.creep.memory.home &&
             this.creep.memory.tasks.length === 0 &&
-            !this.creep.memory.labJob &&
             this.isRoomFilled()
         ) {
             recordHaulerIdle(this.creep.room)
@@ -225,7 +223,7 @@ export class EnergyHaulerCreep {
         const mineral = carriedMineral(this.creep)
         if (mineral) {
             this.creep.say('🚚💎')
-            this.moveToStorage(mineral)
+            bringToStorage(this.creep, mineral)
             return true
         }
 
@@ -239,7 +237,7 @@ export class EnergyHaulerCreep {
         }
         if (this.energy >= MIN_LOAD) {
             // Make space, because haulers wait with a full load
-            this.moveToStorage(RESOURCE_ENERGY)
+            bringToStorage(this.creep, RESOURCE_ENERGY)
             return true
         }
         if (!addMineralWithdrawTask(this.creep)) {
@@ -257,62 +255,29 @@ export class EnergyHaulerCreep {
     @profile
     private haulForLabs(): boolean {
         const { memory, room } = this.creep
-        if (!memory.labJob) {
-            if (
-                memory.tasks.length > 0 ||
-                room.name !== memory.home ||
-                carriedMineral(this.creep) ||
-                (this.creep.ticksToLive ?? 0) < MIN_TICKS_FOR_MINERALS ||
-                getCreeps(ROLE, room).some((creep) => (creep as EnergyHauler).memory.labJob)
-            ) {
+        if (memory.tasks.length > 0) {
+            if (!isLabHaulTask(memory.tasks[0])) {
                 return false
             }
-            const job = TransferTask.hasUnclaimedDemand(room)
-                ? findBoostJob(room)
-                : findLabJob(room)
-            if (!job) {
-                return false
-            }
-            memory.labJob = job
+            this.runTask()
+            return true
         }
-        this.runLabJob(memory.labJob)
+        if (
+            room.name !== memory.home ||
+            carriedMineral(this.creep) ||
+            (this.creep.ticksToLive ?? 0) < MIN_TICKS_FOR_MINERALS ||
+            getCreeps(ROLE, room).some((creep) =>
+                (creep as EnergyHauler).memory.tasks.some(isLabHaulTask),
+            )
+        ) {
+            return false
+        }
+        const job = TransferTask.hasUnclaimedDemand(room) ? findBoostJob(room) : findLabJob(room)
+        if (!job || !addLabHaulTask(this.creep, job)) {
+            return false
+        }
+        this.runTask()
         return true
-    }
-
-    /** What is left in its store after a job goes to the storage, as minerals do */
-    private runLabJob(job: LabJob): void {
-        const { store } = this.creep
-        const other = (Object.keys(store) as ResourceConstant[]).find(
-            (resource) => resource !== job.resource && store[resource] > 0,
-        )
-        if (other) {
-            this.moveToStorage(other)
-            return
-        }
-        const carried = store.getUsedCapacity(job.resource)
-        const load = Math.min(job.amount, store.getCapacity())
-        if (carried >= load) {
-            job.loaded = true
-        }
-        const target = Game.getObjectById(job.loaded ? job.to : job.from)
-        if (!target) {
-            delete this.creep.memory.labJob
-            return
-        }
-        this.creep.say('🚚🧪')
-        const err = job.loaded
-            ? this.creep.transfer(target, job.resource, Math.min(carried, job.amount))
-            : this.creep.withdraw(target, job.resource, load - carried)
-        if (err === ERR_NOT_IN_RANGE) {
-            moveWithinRoom(this.creep, { pos: target.pos, range: 1 })
-        } else if (err === OK && !job.loaded) {
-            job.loaded = true
-        } else {
-            if (err !== OK) {
-                Logger.warning('energy-hauler:lab-job:failed', this.creep.name, job, err)
-            }
-            delete this.creep.memory.labJob
-        }
     }
 
     /** Whether the container has enough minerals to fill the hauler, or 1500 for a big one */
@@ -330,18 +295,6 @@ export class EnergyHaulerCreep {
                     isEnergyHauler(creep) &&
                     (creep.memory.tasks.some(isMineralWithdrawTask) || !!carriedMineral(creep)),
             )
-    }
-
-    private moveToStorage(resource: ResourceConstant): void {
-        const storage = this.creep.room.storage
-        const err = storage ? this.creep.transfer(storage, resource) : ERR_NOT_FOUND
-        if (storage && err === ERR_NOT_IN_RANGE) {
-            moveWithinRoom(this.creep, { pos: storage.pos, range: 1 })
-        } else if (err !== OK) {
-            // Holding on to it would keep the hauler from delivering energy
-            Logger.warning('energy-hauler:move-to-storage:failure', this.creep.name, resource, err)
-            this.creep.drop(resource)
-        }
     }
 
     /** Checks if the spawns, extensions and towers have all the energy they need */
@@ -369,6 +322,8 @@ export class EnergyHaulerCreep {
                 if (say) this.creep.say('🚚🚚')
             } else if (isMineralWithdrawTask(task)) {
                 if (say) this.creep.say('🚚💎')
+            } else if (isLabHaulTask(task)) {
+                if (say) this.creep.say('🚚🧪')
             }
             TaskRunner.run(task, this.creep)
         }
