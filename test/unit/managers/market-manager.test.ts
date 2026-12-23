@@ -2,7 +2,9 @@ import { expect } from 'chai'
 import { SinonStub, stub } from 'sinon'
 import {
     MIN_ORDER_AMOUNT,
+    SPARE_AMOUNT,
     findMarketPrice,
+    runMarket,
     sellFromTerminal,
 } from '../../../src/managers/market-manager'
 
@@ -110,6 +112,53 @@ describe('market-manager', () => {
             sellFromTerminal(terminal(2000), RESOURCE_HYDROGEN)
             expect(market.cancelOrder.calledOnceWith('order1')).to.equal(true)
             expect(market.createOrder.firstCall.args[0].totalAmount).to.equal(2000)
+        })
+
+        it('keeps a spare stock of the minerals ghodium is made from', () => {
+            for (const mineral of [
+                RESOURCE_ZYNTHIUM,
+                RESOURCE_KEANIUM,
+                RESOURCE_UTRIUM,
+                RESOURCE_LEMERGIUM,
+            ]) {
+                market.createOrder.resetHistory()
+                sellFromTerminal(terminal(SPARE_AMOUNT + 2000), mineral)
+                expect(market.createOrder.firstCall.args[0].totalAmount).to.equal(2000)
+            }
+        })
+    })
+
+    describe('runMarket', () => {
+        const base = (name: string, mineralType: MineralConstant, isTerminalOurs = true) => ({
+            name,
+            controller: { my: true },
+            find: (type: number) => (type === FIND_MINERALS ? [{ mineralType }] : []),
+            terminal: {
+                my: isTerminalOurs,
+                room: { name },
+                store: { getUsedCapacity: () => 3000 },
+            },
+        })
+
+        it('sells the mineral each base mines', () => {
+            const rooms = { W1N1: base('W1N1', 'O'), W2N1: base('W2N1', 'X') }
+            ;(global as any).Game.rooms = rooms
+            runMarket()
+            const sold = market.createOrder.args.map(([o]) => [o.roomName, o.resourceType])
+            expect(sold).to.deep.equal([
+                ['W1N1', 'O'],
+                ['W2N1', 'X'],
+            ])
+        })
+
+        it('leaves out a base without a terminal of ours', () => {
+            const rooms = {
+                W1N1: { ...base('W1N1', 'O'), terminal: undefined },
+                W2N1: base('W2N1', 'X', false),
+            }
+            ;(global as any).Game.rooms = rooms
+            runMarket()
+            expect(market.createOrder.called).to.equal(false)
         })
     })
 })
