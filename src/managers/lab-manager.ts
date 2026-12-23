@@ -13,7 +13,9 @@ import { averageOverDays, getPrices } from 'managers/market-prices'
 import { getLabs, getMineral } from 'utils/room'
 import { getBudget } from 'managers/lab-funds'
 import { getCreeps } from 'utils/creep'
-import { isAboveStorageTarget } from 'storage-pacing'
+import { isAboveStorageFloor } from 'storage-pacing'
+import compact from 'lodash/compact'
+import maxBy from 'lodash/maxBy'
 import sumBy from 'lodash/sumBy'
 import { wrap } from 'utils/profiling'
 
@@ -24,8 +26,8 @@ export interface LabBatch {
     product: ResourceConstant
     /** Units still to make */
     left: number
-    /** The labs with the first input, the second input and the product */
-    labs: [LabId, LabId, LabId]
+    /** The labs with the first and the second input, then the ones that make the product */
+    labs: LabId[]
     /** Tick of the last reaction, or of the start */
     lastReaction: number
     /** The most to pay for the inputs that are bought */
@@ -61,12 +63,10 @@ export interface LabJob {
     to: Id<AnyStoreStructure>
 }
 
-type LabTrio = [StructureLab, StructureLab, StructureLab]
-
-/** Most units made before the market is looked at again */
+/** Most units made before the market is looked at again, with one lab that reacts */
 export const BATCH_SIZE = 500
-/** How much of its own mineral a room keeps for the labs instead of selling it */
-export const INPUT_STOCK = 2 * BATCH_SIZE
+/** The same with several labs that react */
+export const MAX_BATCH_SIZE = 1000
 /** Upgraders' worth of hydride to keep in stock */
 const HYDRIDE_STOCK_UPGRADERS = 2
 /** How far a price may rise above the planned one while a batch is made */
@@ -90,31 +90,47 @@ const LAB_ENERGY = [400, 1000]
 /** The same for the terminal, which pays for transport with it */
 const TERMINAL_ENERGY = [2000, 5000]
 
-/** The first three labs, by id, that are all within range of each other. Null without them. */
-export function getLabTrio(room: Room): LabTrio | null {
+/**
+ * The ways to divide the room's labs that let the most of them react: two labs for the inputs,
+ * then all labs within range of both. Empty when no lab can react.
+ */
+export function getLabLayouts(room: Room): StructureLab[][] {
     if ((room.controller?.level ?? 0) < 6) {
-        return null
+        return []
     }
-    return TimeCache.get(`lab-trio:${room.name}`, () => {
+    return TimeCache.get(`lab-layouts:${room.name}`, () => {
         const labs = getLabs(room).sort((a, b) => a.id.localeCompare(b.id))
-        for (const first of labs) {
-            const near = labs.filter((lab) => lab.id > first.id && first.pos.inRangeTo(lab, 2))
-            for (const second of near) {
-                const holder = near.find(
-                    (lab) => lab.id > second.id && second.pos.inRangeTo(lab, 2),
-                )
-                if (holder) {
-                    return [first, second, holder]
-                }
-            }
-        }
-        return null
+        const layouts = labs.flatMap((first) =>
+            labs
+                .filter((second) => second !== first)
+                .map((second) => [
+                    first,
+                    second,
+                    ...labs.filter(
+                        (lab) =>
+                            lab !== first &&
+                            lab !== second &&
+                            lab.pos.inRangeTo(first, 2) &&
+                            lab.pos.inRangeTo(second, 2),
+                    ),
+                ]),
+        )
+        const most = Math.max(...layouts.map((layout) => layout.length))
+        return layouts.filter((layout) => layout.length > 2 && layout.length === most)
     })
 }
 
-/** Whether the room makes compounds: it needs three labs, a terminal and energy to spare */
+/** How many labs of the room can react at the same time */
+export function countReactors(room: Room): number {
+    return Math.max((getLabLayouts(room)[0]?.length ?? 0) - 2, 0)
+}
+
+/**
+ * Whether the room makes compounds and boosts: it needs three labs, a terminal and enough stored
+ * energy. They take little of it, and a boost adds upgrading without using more energy.
+ */
 export function isMakingCompounds(room: Room): boolean {
-    return !!room.terminal?.my && isAboveStorageTarget(room) && getLabTrio(room) !== null
+    return !!room.terminal?.my && isAboveStorageFloor(room) && countReactors(room) > 0
 }
 
 /** Whether the upgrader has just been spawned and has not been boosted yet */
@@ -130,13 +146,12 @@ export function findBoostLab(creep: Creep): StructureLab | null {
     if (!isStillToBoost(creep) || !isMakingCompounds(creep.room)) {
         return null
     }
-    return (
-        getLabTrio(creep.room)?.find(
-            (lab) =>
-                lab.store[HYDRIDE] >= MIN_BOOSTED_PARTS * LAB_BOOST_MINERAL &&
-                lab.store[RESOURCE_ENERGY] >= MIN_BOOSTED_PARTS * LAB_BOOST_ENERGY,
-        ) ?? null
+    const ready = getLabs(creep.room).filter(
+        (lab) =>
+            lab.store[HYDRIDE] >= MIN_BOOSTED_PARTS * LAB_BOOST_MINERAL &&
+            lab.store[RESOURCE_ENERGY] >= MIN_BOOSTED_PARTS * LAB_BOOST_ENERGY,
     )
+    return maxBy(ready, (lab) => lab.store[HYDRIDE]) ?? null
 }
 
 /** Roles that carry minerals and compounds */
@@ -147,14 +162,14 @@ export function countStock(room: Room, resource: ResourceConstant): number {
     const holders = [
         room.storage,
         room.terminal,
-        ...(getLabTrio(room) ?? []),
+        ...getLabs(room),
         ...CARRIERS.flatMap((role) => getCreeps(role, room)),
     ]
     return holders.reduce((sum, holder) => sum + (holder?.store[resource] ?? 0), 0)
 }
 
 /**
- * Whether the product lab is lent out to boost an upgrader, if there is hydride for it: while a
+ * Whether one of the labs is lent out to boost an upgrader, if there is hydride for it: while a
  * new one has not been boosted yet, and shortly before the room is left without any. With several
  * upgraders one is due so often that waiting for each would leave the labs little time to work.
  */
@@ -172,8 +187,7 @@ function isBoosting(room: Room): boolean {
 
 /** Runs the reaction of the room's batch, and starts the next batch when it is done */
 export const runLabs = wrap((room: Room): void => {
-    const trio = getLabTrio(room)
-    if (!trio) {
+    if (countReactors(room) === 0) {
         return
     }
     const batch = room.memory.labBatch
@@ -188,35 +202,42 @@ export const runLabs = wrap((room: Room): void => {
         return
     }
     if (isMakingCompounds(room)) {
-        startBatch(room, trio)
+        startBatch(room)
     }
 }, 'labs:run')
 
 function react(room: Room, batch: LabBatch): void {
-    if (batch.product !== HYDRIDE && isBoosting(room)) {
-        // More product would keep the hydride out of the lab
-        return
-    }
-    const [first, second, lab] = batch.labs.map((id) => Game.getObjectById(id))
-    if (
-        !first ||
-        !second ||
-        !lab ||
-        lab.cooldown > 0 ||
-        (lab.mineralType && lab.mineralType !== batch.product)
-    ) {
+    const [first, second, ...reactors] = batch.labs.map((id) => Game.getObjectById(id))
+    if (!first || !second) {
         return
     }
     const inputs = getInputs(batch.product)
-    if ([first, second].some((input, i) => input.store[inputs[i]] < LAB_REACTION_AMOUNT)) {
-        return
-    }
-    const err = lab.runReaction(first, second)
-    if (err === OK) {
-        batch.left -= LAB_REACTION_AMOUNT
-        batch.lastReaction = Game.time
-    } else {
-        Logger.error('labs:react:failed', lab.room.name, batch.product, err)
+    // The inputs' stores only change at the end of the tick, so the reactions are counted
+    let possible = Math.floor(
+        Math.min(batch.left, first.store[inputs[0]], second.store[inputs[1]]) / LAB_REACTION_AMOUNT,
+    )
+    // More product would keep the hydride out of the lab that is lent out
+    const lent = batch.product !== HYDRIDE && isBoosting(room) ? reactors[0] : null
+    for (const lab of reactors) {
+        if (possible <= 0) {
+            return
+        }
+        if (
+            !lab ||
+            lab === lent ||
+            lab.cooldown > 0 ||
+            (lab.mineralType && lab.mineralType !== batch.product)
+        ) {
+            continue
+        }
+        const err = lab.runReaction(first, second)
+        if (err === OK) {
+            possible--
+            batch.left -= LAB_REACTION_AMOUNT
+            batch.lastReaction = Game.time
+        } else {
+            Logger.error('labs:react:failed', room.name, batch.product, err)
+        }
     }
 }
 
@@ -233,7 +254,7 @@ function getInputs(product: ResourceConstant): [ResourceConstant, ResourceConsta
  * until there is enough in stock, unless the plan spends most lab time on earning credits, which
  * then buy the hydride.
  */
-function startBatch(room: Room, trio: LabTrio): void {
+function startBatch(room: Room): void {
     const hydridePerUpgrader = countBoostableParts(room) * LAB_BOOST_MINERAL
     const maxHydridePrice = POINTS_PER_HYDRIDE * (averageOverDays(RESOURCE_ENERGY, 5) ?? 0)
     const { prices, own } = findRoomPrices(room)
@@ -242,6 +263,7 @@ function startBatch(room: Room, trio: LabTrio): void {
         own,
         budget: getBudget(),
         needed: hydridePerUpgrader,
+        reactors: countReactors(room),
         maxCredits: maxHydridePrice,
     })
     const hydrideTarget = HYDRIDE_STOCK_UPGRADERS * hydridePerUpgrader
@@ -257,7 +279,7 @@ function startBatch(room: Room, trio: LabTrio): void {
         hydrideTarget,
         buysHydride: plan.isBuying,
         maxHydridePrice,
-        keepCredits: (plan.make?.credits ?? 0) * BATCH_SIZE,
+        keepCredits: (plan.make?.credits ?? 0) * findBatchSize(room, HYDRIDE),
         keep: way ? listResources(way).slice(1) : [],
     }
     if (!way) {
@@ -272,8 +294,8 @@ function startBatch(room: Room, trio: LabTrio): void {
     }
     room.memory.labBatch = {
         product: step.resource,
-        left: findBatchSize(step.resource),
-        labs: assignLabs(room, trio, step.resource),
+        left: findBatchSize(room, step.resource),
+        labs: assignLabs(room, step.resource),
         lastReaction: Game.time,
         maxPrices,
         isForSale: !isMaking,
@@ -285,7 +307,7 @@ function startBatch(room: Room, trio: LabTrio): void {
 function canPayInputs(room: Room, way: Way): boolean {
     const step = findNextStep(room, way)
     const cost = sumBy(step.from as Way[], (input) => {
-        const missing = findBatchSize(step.resource) - countStock(room, input.resource)
+        const missing = findBatchSize(room, step.resource) - countStock(room, input.resource)
         return input.from === 'buy' ? Math.max(missing, 0) * input.credits : 0
     })
     return cost === 0 || cost <= getBudget()
@@ -325,7 +347,7 @@ function findNextStep(room: Room, way: Way): Way {
         if (
             typeof input !== 'string' &&
             Array.isArray(input.from) &&
-            countStock(room, input.resource) < findBatchSize(way.resource)
+            countStock(room, input.resource) < findBatchSize(room, way.resource)
         ) {
             return findNextStep(room, input)
         }
@@ -334,27 +356,31 @@ function findNextStep(room: Room, way: Way): Way {
 }
 
 /** Slow reactions get smaller batches, so that no batch takes much longer than PLAN_TICKS */
-export function findBatchSize(product: ResourceConstant): number {
-    const reactions = Math.floor(PLAN_TICKS / reactionTicks(product) / LAB_REACTION_AMOUNT)
-    return Math.min(BATCH_SIZE, reactions * LAB_REACTION_AMOUNT)
+export function findBatchSize(room: Room, product: ResourceConstant): number {
+    const reactors = Math.max(countReactors(room), 1)
+    const reactions = Math.floor(
+        (PLAN_TICKS * reactors) / reactionTicks(product) / LAB_REACTION_AMOUNT,
+    )
+    return Math.min(BATCH_SIZE * reactors, MAX_BATCH_SIZE, reactions * LAB_REACTION_AMOUNT)
 }
 
-/** Gives each lab the part in the batch that suits what it already holds */
-function assignLabs(room: Room, [a, b, c]: LabTrio, product: ResourceConstant): LabBatch['labs'] {
-    const [first, second] = getInputs(product)
-    const wanted = [first, second, isBoosting(room) ? HYDRIDE : product]
-    const orders = [
-        [a, b, c],
-        [a, c, b],
-        [b, a, c],
-        [b, c, a],
-        [c, a, b],
-        [c, b, a],
-    ]
-    const count = (labs: StructureLab[]) =>
-        labs.filter((lab, i) => lab.mineralType === wanted[i]).length
-    const best = orders.reduce((x, y) => (count(y) > count(x) ? y : x))
-    return [best[0].id, best[1].id, best[2].id]
+/**
+ * Gives each lab the part in the batch that suits what it already holds. The first of those that
+ * react is the one to boost at.
+ */
+function assignLabs(room: Room, product: ResourceConstant): LabBatch['labs'] {
+    const inputs = getInputs(product)
+    const boostGood = isBoosting(room) ? HYDRIDE : product
+    const orders = getLabLayouts(room).map(([first, second, ...reactors]) => {
+        const boostLab = reactors.find((lab) => lab.mineralType === boostGood) ?? reactors[0]
+        return [first, second, boostLab, ...reactors.filter((lab) => lab !== boostLab)]
+    })
+    const wanted = [...inputs, boostGood]
+    const best = maxBy(
+        orders,
+        (labs) => labs.filter((lab, i) => lab.mineralType === (wanted[i] ?? product)).length,
+    )
+    return (best ?? []).map((lab) => lab.id)
 }
 
 /**
@@ -367,7 +393,7 @@ export function findBoostJob(room: Room): LabJob | null {
     if (!storage || !terminal || !isMakingCompounds(room) || !isBoosting(room)) {
         return null
     }
-    const lab = getProductLab(room)
+    const lab = getBoostLab(room)
     if (!lab) {
         return null
     }
@@ -384,10 +410,13 @@ export function findBoostJob(room: Room): LabJob | null {
     return findEnergyJob(storage, lab, [parts * LAB_BOOST_ENERGY, LAB_ENERGY[1]])
 }
 
-/** The lab that the batch's product is made in, which is also the one to boost at */
-function getProductLab(room: Room): StructureLab | null {
+/** The lab to boost at: the first that makes the batch's product, else one that holds hydride */
+function getBoostLab(room: Room): StructureLab | null {
     const batch = room.memory.labBatch
-    return batch ? Game.getObjectById(batch.labs[2]) : getLabTrio(room)?.[2] ?? null
+    if (batch) {
+        return Game.getObjectById(batch.labs[2])
+    }
+    return maxBy(getLabLayouts(room)[0], (lab) => lab.store[HYDRIDE]) ?? null
 }
 
 /**
@@ -396,9 +425,8 @@ function getProductLab(room: Room): StructureLab | null {
  * terminal. Null if there is nothing to do.
  */
 export function findLabJob(room: Room): LabJob | null {
-    const trio = getLabTrio(room)
     const { storage, terminal } = room
-    if (!trio || !storage || !terminal || !isMakingCompounds(room)) {
+    if (!storage || !terminal || !isMakingCompounds(room)) {
         return null
     }
     const boostJob = findBoostJob(room)
@@ -406,19 +434,20 @@ export function findLabJob(room: Room): LabJob | null {
         return boostJob
     }
     const batch = room.memory.labBatch
-    const [first, second, lab] = batch ? batch.labs.map((id) => Game.getObjectById(id)) : trio
-    if (!first || !second || !lab) {
-        return null
-    }
+    const boostLab = isBoosting(room) ? getBoostLab(room) : null
     const wanted: [StructureLab, ResourceConstant, number][] = []
-    if (isBoosting(room)) {
-        wanted.push([lab, HYDRIDE, MAX_HYDRIDE])
-    } else if (batch) {
-        wanted.push([lab, batch.product, 0])
+    if (boostLab) {
+        wanted.push([boostLab, HYDRIDE, MAX_HYDRIDE])
     }
-    if (batch) {
+    const [first, second, ...reactors] = (batch?.labs ?? []).map((id) => Game.getObjectById(id))
+    if (batch && first && second) {
         const inputs = getInputs(batch.product)
         wanted.push([first, inputs[0], batch.left], [second, inputs[1], batch.left])
+        for (const lab of reactors) {
+            if (lab && lab !== boostLab) {
+                wanted.push([lab, batch.product, 0])
+            }
+        }
     }
     for (const [from, resource] of wanted) {
         if (from.mineralType && from.mineralType !== resource) {
@@ -431,26 +460,35 @@ export function findLabJob(room: Room): LabJob | null {
             return job
         }
     }
-    if (batch && batch.product !== HYDRIDE && lab.store[batch.product] >= BATCH_SIZE) {
-        return takeOut(lab, batch.product, storage)
+    const full = reactors.find((lab) => lab && batch && lab.store[batch.product] >= BATCH_SIZE)
+    if (batch && full && batch.product !== HYDRIDE) {
+        return takeOut(full, batch.product, storage)
     }
     return (
-        trio.map((to) => findEnergyJob(storage, to, LAB_ENERGY)).find((job) => job) ??
-        findEnergyJob(storage, terminal, TERMINAL_ENERGY)
+        getLabLayouts(room)[0]
+            .map((to) => findEnergyJob(storage, to, LAB_ENERGY))
+            .find((job) => job) ?? findEnergyJob(storage, terminal, TERMINAL_ENERGY)
     )
 }
 
-/** Brings a resource from where there is more of it, up to a target. Null if there is none. */
+/**
+ * Brings a resource from where there is most of it, up to a target. Null if there is none. Hydride
+ * also comes straight from the labs that made it.
+ */
 function bringIn(
-    { storage, terminal }: Room,
+    room: Room,
     to: StructureLab,
     resource: ResourceConstant,
     target: number,
 ): LabJob | null {
-    const inTerminal = terminal?.store[resource] ?? 0
-    const inStorage = storage?.store[resource] ?? 0
-    const from = inTerminal > inStorage ? terminal : storage
-    const amount = Math.min(target - to.store[resource], Math.max(inTerminal, inStorage))
+    const worthTrip = MIN_BOOSTED_PARTS * LAB_BOOST_MINERAL
+    const labs =
+        resource === HYDRIDE
+            ? getLabs(room).filter((lab) => lab.id !== to.id && lab.store[HYDRIDE] >= worthTrip)
+            : []
+    const holders = compact<AnyStoreStructure>([room.storage, room.terminal, ...labs])
+    const from = maxBy(holders, (holder) => holder.store[resource])
+    const amount = Math.min(target - to.store[resource], from?.store[resource] ?? 0)
     return from && amount > 0 ? { resource, amount, from: from.id, to: to.id } : null
 }
 
@@ -469,7 +507,7 @@ function findEnergyJob(
         : null
 }
 
-/** How much of its mineral a room's terminal keeps for its labs instead of selling it */
+/** How much of its mineral a room's terminal keeps for its labs instead of selling it: 2 batches */
 export function amountKeptForLabs(room: Room): number {
-    return getLabTrio(room) ? INPUT_STOCK : 0
+    return countReactors(room) > 0 ? 2 * findBatchSize(room, HYDRIDE) : 0
 }

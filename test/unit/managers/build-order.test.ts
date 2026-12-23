@@ -3,6 +3,7 @@ import { restore, stub } from 'sinon'
 
 import * as roomUtils from '../../../src/utils/room'
 import BuildManager from '../../../src/managers/build-manager'
+import { clearAll } from '../../../src/utils/time-cache'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -111,8 +112,8 @@ describe('build order of a grown base', () => {
     })
 
     for (const [labs, expected] of [
-        [2, true],
-        [3, false],
+        [5, true],
+        [6, false],
     ] as const) {
         it(`${expected ? 'adds a lab to' : 'stops at'} ${labs} labs at level 7`, () => {
             const room = {
@@ -125,4 +126,21 @@ describe('build order of a grown base', () => {
             expect(manager.canBuildLab()).to.equal(expected)
         })
     }
+
+    it('adds one factory, from level 7 on', () => {
+        const canBuild = (level: number, factories: any[]): boolean => {
+            const room = {
+                name: 'W1N1',
+                memory: {},
+                controller: { level },
+                find: () => factories,
+            }
+            clearAll()
+            const manager = new BuildManager(room as any, { type: 'base' } as any) as any
+            return manager.canBuildFactory()
+        }
+        expect(canBuild(6, [])).to.equal(false)
+        expect(canBuild(7, [])).to.equal(true)
+        expect(canBuild(7, [{}])).to.equal(false)
+    })
 })

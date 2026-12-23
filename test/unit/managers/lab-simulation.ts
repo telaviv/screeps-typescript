@@ -51,11 +51,19 @@ export const makeLab = (id: string, x: number, contents = {}): any => ({
     },
 })
 
-export const makeUpgrader = (room: any, ticksToLive: number | undefined, boosted = 0): any => ({
+export const makeUpgrader = (
+    room: any,
+    ticksToLive: number | undefined,
+    boosted = 0,
+    work = 20,
+): any => ({
     ticksToLive,
     room,
     memory: { role: 'static-upgrader' },
-    body: Array.from({ length: 20 }, (_, i) => ({ type: WORK, boost: i < boosted ? 'GH' : null })),
+    body: Array.from({ length: work }, (_, i) => ({
+        type: WORK,
+        boost: i < boosted ? 'GH' : null,
+    })),
 })
 
 export const makeRoom = (labs: any[]): any => ({
@@ -87,6 +95,10 @@ export function simulateLabs(opts: {
     hydrogenLeft?: number
     /** The hauler has other work for up to this many ticks after a trip, half of the time */
     maxWait?: number
+    /** Labs, all in range of each other (3) */
+    labs?: number
+    /** WORK parts of an upgrader (20) */
+    work?: number
     /** Decides how long, so that every run with it is the same */
     seed?: number
 }): {
@@ -96,7 +108,10 @@ export function simulateLabs(opts: {
     room: any
     game: any
 } {
-    const labs = [makeLab('a', 1), makeLab('b', 2), makeLab('c', 3)]
+    const labs = Array.from({ length: opts.labs ?? 3 }, (_, i) =>
+        makeLab('abcdefghij'[i], 1 + (i % 3)),
+    )
+    const work = opts.work ?? 20
     const room = makeRoom(labs)
     const structures: Record<string, any> = {}
     ;[...labs, room.storage, room.terminal].forEach((s) => (structures[s.id] = s))
@@ -144,7 +159,7 @@ export function simulateLabs(opts: {
     ;(global as any).Memory = { rooms: {}, creeps: {} }
     clearPrices()
 
-    let current = makeUpgrader(room, 1500)
+    let current = makeUpgrader(room, 1500, 0, work)
     let upgraders = [current]
     const hauler: any = { store: makeStore() }
     stub(CreepUtils, 'getCreeps').callsFake((role) =>
@@ -229,14 +244,14 @@ export function simulateLabs(opts: {
         upgraders = upgraders.filter((creep) => creep.ticksToLive !== 0)
         // Its replacement is spawned for 78 ticks, then passes the lab
         if (current.ticksToLive < 155 && current.ticksToLive !== undefined) {
-            current = makeUpgrader(room, undefined)
+            current = makeUpgrader(room, undefined, 0, work)
             upgraders.push(current)
             toBoost = game.time + 78
         }
         if (game.time === toBoost) {
             current.ticksToLive = 1490
             const lab: any = findBoostLab(current)
-            const parts = lab ? Math.min(20, Math.floor(lab.store.GH / LAB_BOOST_MINERAL)) : 0
+            const parts = lab ? Math.min(work, Math.floor(lab.store.GH / LAB_BOOST_MINERAL)) : 0
             if (lab) {
                 lab.store.GH -= parts * LAB_BOOST_MINERAL
                 lab.store.energy -= parts * LAB_BOOST_ENERGY

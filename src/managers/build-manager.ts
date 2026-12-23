@@ -750,7 +750,7 @@ export default class BuildManager {
     /** Checks if more labs can be built at current RCL */
     private canBuildLab = wrap((): boolean => {
         const allowed = CONTROLLER_STRUCTURES[STRUCTURE_LAB][this.room.controller?.level ?? 0] ?? 0
-        return getLabs(this.room).length < Math.min(allowed, LABS_IN_USE)
+        return getLabs(this.room).length < allowed
     }, 'BuildManager:canBuildLab')
 
     /** Checks if extractor can be built (disabled) */
@@ -762,7 +762,7 @@ export default class BuildManager {
     /** Checks if factory can be built (RCL 7+) */
     private canBuildFactory = wrap((): boolean => {
         const factory = getFactory(this.room)
-        return Boolean(factory && (this.room.controller?.level ?? 0) >= 7)
+        return Boolean(!factory && (this.room.controller?.level ?? 0) >= 7)
     }, 'BuildManager:canBuildFactory')
 }
 
@@ -776,8 +776,6 @@ export const getBuildManager = wrap((room: Room): BuildManager | null => {
 
 const DIRTY_BUILD_ROOMS = new Set<string>()
 const ENSURE_CONSTRUCTION_INTERVAL = 13
-/** Labs the lab manager works with. More would cost 50,000 energy each and stand idle */
-const LABS_IN_USE = 3
 
 /**
  * Registers pub-sub subscriptions for build events on all known rooms.

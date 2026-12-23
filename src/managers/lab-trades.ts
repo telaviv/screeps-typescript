@@ -54,7 +54,7 @@ export function tradeForLabs(room: Room): boolean {
 function buyInputs(room: Room, { product, left, maxPrices, isForSale }: LabBatch): boolean {
     const credits = isForSale ? getSpareCredits() : getBudget()
     return (Object.keys(maxPrices) as ResourceConstant[]).some((input) => {
-        const missing = left + findBatchSize(product) - countStock(room, input)
+        const missing = left + findBatchSize(room, product) - countStock(room, input)
         return buy(room, input, missing, maxPrices[input] ?? 0, credits, true)
     })
 }

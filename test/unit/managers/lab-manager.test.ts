@@ -3,16 +3,17 @@ import { expect } from 'chai'
 
 import * as CreepUtils from '../../../src/utils/creep'
 import {
-    INPUT_STOCK,
+    BATCH_SIZE,
     amountKeptForLabs,
+    countReactors,
     findBoostJob,
     findBoostLab,
     findLabJob,
-    getLabTrio,
+    getLabLayouts,
     runLabs,
 } from '../../../src/managers/lab-manager'
 import { FixedMarket, makeFixedMarket, makeRealMarket } from './market-model'
-import { makeLab, makeRoom, makeStore, makeUpgrader, simulateLabs } from './lab-simulation'
+import { makeLab, makeRoom, makeUpgrader, simulateLabs } from './lab-simulation'
 import { clearAll } from '../../../src/utils/time-cache'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -55,11 +56,86 @@ describe('lab-manager', () => {
         labs[1].store.ZK = 100
     }
 
-    it('needs three labs that all reach each other', () => {
-        expect(getLabTrio(room)?.map((lab) => lab.id)).to.deep.equal(['a', 'b', 'c'])
-        labs[2] = makeLab('c', 4)
+    it('needs a lab within range of two others', () => {
+        expect(countReactors(room)).to.equal(1)
+        labs[2] = makeLab('c', 5)
         clearAll()
-        expect(getLabTrio(room)).to.equal(null)
+        expect(countReactors(room)).to.equal(0)
+        expect(getLabLayouts(room)).to.deep.equal([])
+    })
+
+    it('has as many labs react as it can', () => {
+        // From one end of the row, labs c and d reach all others. The other pairs leave some out
+        const ids = ['a', 'b', 'c', 'd', 'e', 'f']
+        const x = [1, 2, 3, 3, 4, 5]
+        labs = ids.map((id, i) => makeLab(id, x[i]))
+        room = makeRoom(labs)
+        clearAll()
+        expect(countReactors(room)).to.equal(4)
+        expect(getLabLayouts(room).map((layout) => layout.map((lab) => lab.id))).to.deep.equal([
+            ['c', 'd', 'a', 'b', 'e', 'f'],
+            ['d', 'c', 'a', 'b', 'e', 'f'],
+        ])
+    })
+
+    describe('with six labs', () => {
+        beforeEach(() => {
+            stubCreeps()
+            labs = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => makeLab(id, 1, { energy: 1000 }))
+            room = makeRoom(labs)
+            clearAll()
+            setBatch('G')
+            room.memory.labBatch.labs = labs.map((lab) => lab.id)
+        })
+        const made = () => labs.slice(2).map((lab) => lab.store.G)
+
+        it('reacts in four at once, as long as the inputs last', () => {
+            fillForGhodium()
+            runLabs(room)
+            expect(made()).to.deep.equal([5, 5, 5, 5])
+            expect(room.memory.labBatch.left).to.equal(480)
+        })
+
+        it('starts no more reactions than there is input for', () => {
+            // As in the game, where the stores only change at the end of the tick
+            labs[0].store.UL = 10
+            labs[1].store.ZK = 100
+            const reactions = labs.slice(2).map((lab) => stub(lab, 'runReaction').returns(OK))
+            runLabs(room)
+            expect(reactions.filter((reaction) => reaction.called).length).to.equal(2)
+        })
+
+        it('makes no more than the batch', () => {
+            fillForGhodium()
+            room.memory.labBatch.left = 10
+            runLabs(room)
+            expect(made()).to.deep.equal([5, 5, 0, 0])
+        })
+
+        it('lends out one lab for a boost, and goes on in the others', () => {
+            fillForGhodium()
+            room.terminal.store.GH = 600
+            upgraders = [makeUpgrader(room, 200, 20)]
+            runLabs(room)
+            expect(made()).to.deep.equal([0, 5, 5, 5])
+            expect(findBoostJob(room)).to.include({ resource: 'GH', from: 'terminal', to: 'c' })
+        })
+
+        it('brings hydride for a boost from the lab that made it', () => {
+            labs[3].store.GH = 400
+            labs[4].store.GH = 40
+            upgraders = [makeUpgrader(room, 200, 20)]
+            expect(findBoostJob(room)).to.include({ resource: 'GH', from: 'd', to: 'c' })
+            // Not worth a trip
+            labs[3].store.GH = 100
+            labs[2].store.GH = 100
+            expect(findBoostJob(room)).to.equal(null)
+        })
+
+        it('empties every lab that holds something else', () => {
+            labs[5].store.ZK = 30
+            expect(findLabJob(room)).to.include({ resource: 'ZK', from: 'f', to: 'storage' })
+        })
     })
 
     it('takes out what does not belong in a lab before it brings anything', () => {
@@ -78,20 +154,24 @@ describe('lab-manager', () => {
         expect(findLabJob(room)).to.include({ amount: 500, from: 'terminal', to: 'a' })
     })
 
-    it('leaves the labs alone while the storage is below its target', () => {
+    it('leaves the labs alone only while the storage is below its floor', () => {
         stubCreeps()
         setBatch('G')
         room.terminal.store.UL = 1000
-        Object.defineProperty(room.storage.store, 'getUsedCapacity', { value: () => 100000 })
-        room.storage = {
-            id: 'storage',
-            store: Object.assign(makeStore(), { getUsedCapacity: () => 100000 }),
-        }
+        const setEnergy = (energy: number) =>
+            Object.defineProperty(room.storage.store, 'getUsedCapacity', {
+                value: () => energy,
+                configurable: true,
+            })
+        setEnergy(49000)
         expect(findLabJob(room)).to.equal(null)
+        // Far below the target of 150000
+        setEnergy(51000)
+        expect(findLabJob(room)).to.include({ resource: 'UL', to: 'a' })
     })
 
     it('keeps its mineral for the labs only where there are labs', () => {
-        expect(amountKeptForLabs(room)).to.equal(INPUT_STOCK)
+        expect(amountKeptForLabs(room)).to.equal(2 * BATCH_SIZE)
         labs.pop()
         clearAll()
         expect(amountKeptForLabs(room)).to.equal(0)
@@ -257,6 +337,22 @@ describe('lab-manager', () => {
             expect(boosts.slice(-10).filter((parts) => parts > 0).length).to.be.above(3)
             expect(game.market.credits).to.be.above(12000000)
         }).timeout(20000)
+
+        it('boosts more than twice as many parts with six labs, if it can pay for them', () => {
+            const boosted = [3, 6].map((count) => {
+                restore()
+                const { boosts } = simulateLabs({
+                    market: makeFixedMarket(market),
+                    ticks: 21000,
+                    labs: count,
+                    work: 40,
+                    // Enough to sell to pay for the other inputs
+                    hydrogen: 3,
+                })
+                return average(later(boosts))
+            })
+            expect(boosted[1]).to.be.above(2 * boosted[0])
+        }).timeout(40000)
 
         it('leaves no hydride unused at a boost when the hauler has hardly any time', () => {
             const { missed } = simulateLabs({

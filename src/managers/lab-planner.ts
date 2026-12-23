@@ -39,7 +39,7 @@ export interface BoostPlan {
 
 /** About an upgrader's life */
 export const PLAN_TICKS = 1500
-/** Reacting ticks in PLAN_TICKS: the rest goes to hauling and to boosting */
+/** Ticks in PLAN_TICKS that a lab reacts: the rest goes to hauling and to boosting */
 export const PLAN_LAB_TICKS = 1250
 /** Steps in which lab time, and hydride, are divided between two uses */
 const SHARE_STEPS = 20
@@ -169,7 +169,10 @@ export function planBoosts(opts: {
     budget: number
     needed: number
     maxCredits: number
+    /** Labs that react at the same time */
+    reactors: number
 }): BoostPlan {
+    const planLabTicks = PLAN_LAB_TICKS * opts.reactors
     const earn = new WayFinder(opts.prices, opts.own).findBestEarner()
     const ways = new WayFinder(withoutBuying(earn, opts.prices), opts.own)
         .find(HYDRIDE)
@@ -182,8 +185,8 @@ export function planBoosts(opts: {
     let bestSize = 0
     for (let step = 0; step <= (earn ? SHARE_STEPS : 0); step++) {
         const earnShare = step / SHARE_STEPS
-        const budget = opts.budget + PLAN_LAB_TICKS * earnShare * earnRate
-        const labTicks = PLAN_LAB_TICKS * (1 - earnShare)
+        const budget = opts.budget + planLabTicks * earnShare * earnRate
+        const labTicks = planLabTicks * (1 - earnShare)
         for (const a of ways) {
             for (const b of ways) {
                 for (let mix = 0; mix <= SHARE_STEPS; mix++) {

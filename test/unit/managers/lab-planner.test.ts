@@ -20,6 +20,7 @@ describe('lab-planner', () => {
             budget: 1000000,
             needed: 600,
             maxCredits: 2500,
+            reactors: 1,
             ...opts,
         })
 
