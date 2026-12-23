@@ -13,7 +13,7 @@ import { profile, wrap } from 'utils/profiling'
 import { LogisticsCreep } from './logistics-constants'
 import { areSourcesLinked, isAtLinkedSource } from 'managers/link-manager'
 import { fromBodyPlan } from 'utils/parts'
-import { moveOffExitTile } from 'utils/creep'
+import { moveOffExitTile, recycle } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
 import { recordRebalancerDelivery, recordRebalancerIdle } from 'rebalancer-control'
 import { topUpNearby } from 'utils/top-up'
@@ -56,7 +56,8 @@ export class RebalancerCreep {
         // With a link at every source there is nothing left for it to carry
         const home = Game.rooms[this.creep.memory.home]
         if (home && areSourcesLinked(home)) {
-            this.creep.suicide()
+            this.retire()
+            return
         }
 
         if (this.creep.memory.tasks.length > 0) {
@@ -86,6 +87,24 @@ export class RebalancerCreep {
                 recordRebalancerIdle(this.creep.room)
             }
             this.moveToIdlePosition()
+        }
+    }
+
+    /** Delivers what it still carries, then recycles, which returns part of its energy */
+    private retire(): void {
+        if (this.creep.store.getUsedCapacity() === 0) {
+            this.creep.memory.tasks = []
+            recycle(this.creep)
+            return
+        }
+        this.creep.memory.tasks = this.creep.memory.tasks.filter(
+            (task) => task.type !== 'pickup' && task.type !== 'withdraw',
+        )
+        if (this.creep.memory.tasks.length === 0) {
+            this.rebalance()
+        }
+        if (this.creep.memory.tasks.length > 0) {
+            TaskRunner.run(this.creep.memory.tasks[0], this.creep)
         }
     }
 

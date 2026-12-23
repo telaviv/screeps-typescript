@@ -292,3 +292,67 @@ describe('rebalancer topping up before it delivers', () => {
         expect(creep.memory.tasks[0].withdrawId).to.equal('container')
     })
 })
+
+describe('rebalancer of a base with a link at every source', () => {
+    let stubs: SinonStub[]
+    let recycle: SinonStub
+    let deliver: SinonStub
+    let runTask: SinonStub
+
+    const run = (energy: number, tasks: any[]) => {
+        const creep: any = {
+            name: 'rebalancer:W1N1:1',
+            memory: { role: 'rebalancer', home: 'W1N1', tasks },
+            room: { name: 'W1N1', memory: {} },
+            store: { getUsedCapacity: () => energy, getCapacity: () => 400 },
+            say: () => OK,
+            suicide: stub(),
+        }
+        ;(global as any).Game.rooms = { W1N1: creep.room }
+        deliver.callsFake(() => {
+            creep.memory.tasks = [{ type: 'transfer' }]
+            return true
+        })
+        new RebalancerCreep(creep).run()
+        expect(creep.suicide.called).to.equal(false)
+        return creep
+    }
+
+    beforeEach(() => {
+        recycle = stub(CreepUtils, 'recycle')
+        deliver = stub(TransferTask, 'makeRequest')
+        runTask = stub(TaskRunner, 'run')
+        stubs = [
+            recycle,
+            deliver,
+            runTask,
+            stub(CreepUtils, 'moveOffExitTile').returns(false),
+            stub(LinkManagerModule, 'areSourcesLinked').returns(true),
+            stub(VirtualStorage, 'getStorageStructures').returns([
+                { id: 'storage1', store: { getFreeCapacity: () => 500 } },
+            ] as any),
+        ]
+    })
+
+    afterEach(() => stubs.forEach((s) => s.restore()))
+
+    it('recycles once empty, without fetching more', () => {
+        const creep = run(0, [{ type: 'withdraw' }])
+        expect(recycle.calledOnce).to.equal(true)
+        expect(runTask.called).to.equal(false)
+        expect(creep.memory.tasks).to.deep.equal([])
+    })
+
+    it('delivers what it carries first, even a small load', () => {
+        run(30, [{ type: 'pickup' }])
+        expect(recycle.called).to.equal(false)
+        expect(runTask.firstCall.args[0].type).to.equal('transfer')
+    })
+
+    it('finishes a delivery under way', () => {
+        const task = { type: 'transfer' }
+        run(400, [task])
+        expect(deliver.called).to.equal(false)
+        expect(runTask.firstCall.args[0]).to.equal(task)
+    })
+})
