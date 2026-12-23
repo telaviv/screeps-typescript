@@ -225,6 +225,19 @@ describe('lab-manager', () => {
             expect(average(later(boosts))).to.be.above(12)
         }).timeout(20000)
 
+        it('never buys back the ghodium it sells', () => {
+            const { boosts, game } = simulateLabs({
+                market: makeFixedMarket({
+                    ...market,
+                    G: { ask: [2055, 0.5], bid: [1548, 0.7] },
+                }),
+                ticks: 21000,
+                hydrogen: 1.5,
+            })
+            expect(game.bought.G ?? 0).to.equal(0)
+            expect(average(later(boosts))).to.be.above(10)
+        }).timeout(20000)
+
         it('keeps boosting in the real market, with a hauler that is often busy', () => {
             const { boosts, game } = simulateLabs({
                 market: makeRealMarket(1),

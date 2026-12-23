@@ -170,9 +170,10 @@ export function planBoosts(opts: {
     needed: number
     maxCredits: number
 }): BoostPlan {
-    const finder = new WayFinder(opts.prices, opts.own)
-    const ways = finder.find(HYDRIDE).filter((way) => way.credits <= opts.maxCredits)
-    const earn = finder.findBestEarner()
+    const earn = new WayFinder(opts.prices, opts.own).findBestEarner()
+    const ways = new WayFinder(withoutBuying(earn, opts.prices), opts.own)
+        .find(HYDRIDE)
+        .filter((way) => way.credits <= opts.maxCredits)
     const sell = earn ? opts.prices[earn.resource]?.sell ?? 0 : 0
     const earnRate = earn ? (sell - earn.credits) / earn.ticks : 0
 
@@ -214,6 +215,14 @@ export function planBoosts(opts: {
         }
     }
     return best
+}
+
+/**
+ * What the labs make to sell is never bought: buying costs more than selling brings, so the labs
+ * had better keep what they make.
+ */
+function withoutBuying(earn: Way | null, prices: Prices): Prices {
+    return earn ? { ...prices, [earn.resource]: { sell: prices[earn.resource]?.sell } } : prices
 }
 
 /** All resources a way goes through, itself first */

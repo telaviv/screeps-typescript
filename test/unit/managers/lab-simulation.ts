@@ -105,6 +105,8 @@ export function simulateLabs(opts: {
     const game: any = {
         ...(global as any).Game,
         time: 100000,
+        /** Units bought of each resource */
+        bought: {},
         getObjectById: (id: string) => structures[id] ?? null,
         market: {
             credits: opts.credits ?? 14000000,
@@ -128,7 +130,10 @@ export function simulateLabs(opts: {
                 }
                 game.market.credits -= sign * amount * order.price
                 room.terminal.cooldown = 10
-                if (sign < 0) {
+                if (sign > 0) {
+                    const { resourceType } = order
+                    game.bought[resourceType] = (game.bought[resourceType] ?? 0) + amount
+                } else {
                     game.market.outgoingTransactions.unshift({ time: game.time, amount, order })
                 }
                 return OK

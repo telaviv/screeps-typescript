@@ -68,6 +68,17 @@ describe('lab-planner', () => {
         expect(boosts).to.be.above(plan({}, { budget: 400000 }).boosts)
     })
 
+    it('never buys what the labs make to sell', () => {
+        // Without hydride for sale, bought ghodium would make the most of the lab time
+        const usesBought = (sell?: number) => {
+            const { make } = plan({ GH: {}, G: { buy: 2055, sell } }, { budget: 3000000 })
+            const inputs = Array.isArray(make?.from) ? make?.from : []
+            return inputs?.some(({ resource, from }) => resource === 'G' && from === 'buy')
+        }
+        expect(usesBought()).to.equal(true)
+        expect(usesBought(1548)).to.equal(false)
+    })
+
     it('makes nothing to sell without a good profit', () => {
         expect(plan({ G: { sell: 700 } }).earn).to.equal(null)
     })
