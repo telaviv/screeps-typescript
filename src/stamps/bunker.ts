@@ -270,17 +270,19 @@ export default {
         ],
         observer: [{ x: 22, y: 22 }],
         terminal: [{ x: 21, y: 16 }],
+        // In build order: the first six stand around the road at 20,20, so a hauler there reaches
+        // them all, and each of them is in range of the others
         lab: [
             { x: 21, y: 20 },
             { x: 21, y: 19 },
             { x: 20, y: 19 },
+            { x: 19, y: 20 },
+            { x: 19, y: 21 },
+            { x: 20, y: 21 },
             { x: 20, y: 18 },
             { x: 19, y: 18 },
             { x: 18, y: 19 },
             { x: 18, y: 20 },
-            { x: 19, y: 20 },
-            { x: 19, y: 21 },
-            { x: 20, y: 21 },
         ],
         nuker: [{ x: 20, y: 17 }],
         factory: [{ x: 23, y: 16 }],
