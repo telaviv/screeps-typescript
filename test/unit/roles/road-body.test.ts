@@ -30,28 +30,16 @@ describe('road bodies', () => {
         expect(count(calculateParts(2300), WORK)).to.equal(9)
     })
 
-    it('uses the road body for an upgrader once the roads are built', () => {
-        sites = [{}]
-        expect(isRoadWork(room(), 'upgrading', 'W1N1')).to.equal(true)
-        roadsBuilt.returns(false)
-        expect(isRoadWork(room(), 'upgrading', 'W1N1')).to.equal(false)
-    })
-
-    it('uses the road body for a worker only with nothing to build', () => {
-        expect(isRoadWork(room(), 'worker', 'W1N1')).to.equal(true)
+    it('uses the road body once the roads are built, whatever else is left to build', () => {
+        expect(isRoadWork(room(), 'W1N1')).to.equal(true)
         sites = [{ structureType: STRUCTURE_EXTENSION }]
-        expect(isRoadWork(room(), 'worker', 'W1N1')).to.equal(false)
-    })
-
-    it('uses the road body for a worker when only ramparts are left to build', () => {
-        sites = [{ structureType: STRUCTURE_RAMPART }]
-        expect(isRoadWork(room(), 'worker', 'W1N1')).to.equal(true)
-        sites.push({ structureType: STRUCTURE_ROAD })
-        expect(isRoadWork(room(), 'worker', 'W1N1')).to.equal(false)
+        expect(isRoadWork(room(), 'W1N1')).to.equal(true)
+        roadsBuilt.returns(false)
+        expect(isRoadWork(room(), 'W1N1')).to.equal(false)
     })
 
     it('keeps the full body for a creep working in another room', () => {
-        expect(isRoadWork(room(), 'worker', 'W2N2')).to.equal(false)
+        expect(isRoadWork(room(), 'W2N2')).to.equal(false)
     })
 
     it('gives a mason the road body once the roads are built', () => {
