@@ -1,6 +1,7 @@
 import {
     MoveOpts,
     MoveTarget,
+    clearCachedPath,
     moveTo as moveToCartographerUnwrapped,
     generatePath as generatePathCartographer,
 } from 'screeps-cartographer'
@@ -695,7 +696,12 @@ export function moveTowardMinePathAvoidingStuck(
         }
     }
 
-    // Not on road graph or no A* path — use cartographer
+    // Not on road graph or no A* path — use cartographer. It keeps a path for as long as the
+    // targets are among those it was made for, so the one that led to this step has to go: at its
+    // end the creep would stand still until it counts as stuck, and that after every step.
+    if (here !== -1) {
+        clearCachedPath(creep)
+    }
     return moveOntoMinePath(creep, stepsAhead)
 }
 

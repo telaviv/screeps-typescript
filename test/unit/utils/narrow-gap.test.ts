@@ -4,7 +4,11 @@ import { restore, stub } from 'sinon'
 import * as constructionFeatures from '../../../src/construction-features'
 import { MatrixCacheManager } from '../../../src/matrix-cache'
 import { stepOffRoad } from '../../../src/utils/parking'
-import { moveToParkingSpot, moveWithinRoom } from '../../../src/utils/travel'
+import {
+    moveToParkingSpot,
+    moveTowardMinePathAvoidingStuck,
+    moveWithinRoom,
+} from '../../../src/utils/travel'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -337,5 +341,17 @@ describe('a gap one tile wide', () => {
         }
         expect(rebalancer.pos.isNearTo(new Position(1, 10, ROOM))).to.equal(true)
         workers.forEach((worker) => expect(worker.pos.inRangeTo(site().pos, 3)).to.equal(true))
+    })
+
+    it('does not hold up a hauler on an unfinished mine path after each step', () => {
+        const path = [1, 2, 3, 4, 5, 6, 7, 8].map((x) => ({ x, y: 11 - x, roomName: ROOM } as any))
+        const hauler = addCreep('hauler', 1, 10)
+        const visited = []
+        for (let i = 0; i < 6; i++) {
+            moveTowardMinePathAvoidingStuck(hauler, path)
+            endTick()
+            visited.push(hauler.pos.x)
+        }
+        expect(visited).to.deep.equal([2, 3, 4, 5, 6, 7])
     })
 })
