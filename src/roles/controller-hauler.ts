@@ -15,8 +15,10 @@ import { moveAlongFixedPath, moveWithinRoom } from 'utils/travel'
 
 const ROLE = 'controller-hauler'
 
-/** Ticks of a round trip for each tile between storage and container: both ways, plus detours */
-const TRIP_TICKS_PER_TILE = 3
+/** Extra time on a round trip over the stored path, for giving way to other creeps */
+const TRIP_MARGIN = 1.1
+/** Without a stored path, ticks of a round trip for each tile of range: both ways, plus detours */
+const TRIP_TICKS_PER_RANGE = 3
 /** Largest hauler, in CARRY parts */
 const MAX_CARRY = 24
 
@@ -31,9 +33,24 @@ interface ControllerHaulerMemory extends ResourceCreepMemory {
 
 type FeedingStorage = StructureStorage | StructureContainer
 
-/** Ticks a hauler takes from the storage to the controller's container and back */
-function tripTicks(storage: FeedingStorage, container: StructureContainer): number {
-    return storage.pos.getRangeTo(container) * TRIP_TICKS_PER_TILE
+/** The roads from a room's storage to the container, or none while not all roads are built */
+function getPath(roomName: string): Position[] {
+    return Memory.rooms[roomName]?.roadGraph?.controllerPath ?? []
+}
+
+/**
+ * Ticks a hauler takes from the storage to the controller's container and back. Over the stored
+ * path that is a tick for each step, and one each to load and unload.
+ */
+function tripTicks(
+    roomName: string,
+    storage: FeedingStorage,
+    container: StructureContainer,
+): number {
+    const path = getPath(roomName)
+    return path.length > 0
+        ? 2 * path.length * TRIP_MARGIN
+        : storage.pos.getRangeTo(container) * TRIP_TICKS_PER_RANGE
 }
 
 /**
@@ -76,7 +93,7 @@ export class ControllerHaulerCreep {
             parkOffRoad(this.creep)
             return
         }
-        if ((this.creep.ticksToLive ?? Infinity) < tripTicks(storage, container)) {
+        if ((this.creep.ticksToLive ?? Infinity) < tripTicks(home.name, storage, container)) {
             this.creep.suicide()
             return
         }
@@ -85,7 +102,7 @@ export class ControllerHaulerCreep {
             return
         }
         if (this.creep.withdraw(storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-            this.moveNextTo(storage, [...this.getPath()].reverse())
+            this.moveNextTo(storage, [...getPath(home.name)].reverse())
         }
     }
 
@@ -99,13 +116,8 @@ export class ControllerHaulerCreep {
             return
         }
         if (this.creep.transfer(container, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-            this.moveNextTo(container, this.getPath())
+            this.moveNextTo(container, getPath(this.creep.memory.home))
         }
-    }
-
-    /** The roads from the storage to the container, or none while not all roads are built */
-    private getPath(): Position[] {
-        return Memory.rooms[this.creep.memory.home]?.roadGraph?.controllerPath ?? []
     }
 
     private moveNextTo({ pos }: FeedingStorage, path: Position[]): void {
@@ -125,7 +137,9 @@ export function countCarryParts(
 ): number {
     const upgrader = calculateUpgraderParts(room.energyCapacityAvailable, room) ?? []
     const energyPerTick = upgrader.filter((part) => part === WORK).length * UPGRADE_CONTROLLER_POWER
-    const parts = Math.ceil((energyPerTick * tripTicks(storage, container)) / CARRY_CAPACITY)
+    const parts = Math.ceil(
+        (energyPerTick * tripTicks(room.name, storage, container)) / CARRY_CAPACITY,
+    )
     return Math.min(Math.max(parts, 1), MAX_CARRY)
 }
 

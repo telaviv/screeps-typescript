@@ -181,6 +181,20 @@ describe('controller hauler', () => {
         expect(carry()).to.equal(5)
     })
 
+    it('is sized for the real length of its path once that is stored', () => {
+        const spawnCreep = stub().returns(OK)
+        const carryFor = (tiles: number) => {
+            const controllerPath = Array.from({ length: tiles }, (_, i) => ({ x: i, y: 1 }))
+            ;(global as any).Memory = { rooms: { W1N1: { roadGraph: { controllerPath } } } }
+            roleControllerHauler.create({ room, spawnCreep } as any, 1300, true)
+            return spawnCreep.lastCall.args[0].filter((p: BodyPartConstant) => p === CARRY).length
+        }
+        // 10 energy a tick over 2 x 16 ticks and a tenth: 352 energy, in pairs of CARRY
+        expect(carryFor(16)).to.equal(8)
+        // A winding path takes more, whatever the range
+        expect(carryFor(31)).to.equal(14)
+    })
+
     it('has the container to itself: nobody else takes energy from it', () => {
         const others = { id: 'other', structureType: STRUCTURE_CONTAINER }
         room.find = (type: number, opts?: any) =>
