@@ -75,6 +75,23 @@ describe('repairs skip structures marked for teardown', () => {
         expect(EnergySinkManager.canRepairNonWalls(room, 0.5)).to.equal(true)
     })
 
+    it('leaves the roads of a room with towers to them, and looks for the towers once', () => {
+        const towers = [structure(STRUCTURE_TOWER, 20, 20, 3000, 3000)]
+        let towerSearches = 0
+        room.find = (_type: number, opts: { filter: unknown }) => {
+            if (typeof opts.filter === 'function') {
+                return room.structures.filter(opts.filter)
+            }
+            towerSearches++
+            return towers
+        }
+        room.structures = [1, 2, 3].map((x) => structure(STRUCTURE_ROAD, x, 1, 100, 5000))
+        expect(EnergySinkManager.canRepairNonWalls(room)).to.equal(false)
+        expect(towerSearches).to.equal(1)
+        room.structures.push(structure(STRUCTURE_CONTAINER, 15, 17, 100, 250000))
+        expect(EnergySinkManager.canRepairNonWalls(room)).to.equal(true)
+    })
+
     it('towers do not repair a road marked for teardown', () => {
         expect(isDamaged(structure(STRUCTURE_ROAD, 5, 5, 100, 5000))).to.equal(false)
         expect(isDamaged(structure(STRUCTURE_ROAD, 6, 6, 100, 5000))).to.equal(true)
