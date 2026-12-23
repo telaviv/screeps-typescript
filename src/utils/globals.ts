@@ -20,7 +20,7 @@ import MineralManager, { getMineralManager } from 'managers/mineral-manager'
 import WarDepartment, { SpawnWarMemory, WarStatus } from 'war-department'
 import DefenseDepartment from 'defense-department'
 import { AttackerMemory } from 'roles/attacker'
-import hash from './hash'
+import { ticksToSpawnCheck } from 'spawn/strategy/utils'
 import { getTotalDroppedResources } from 'tasks/pickup'
 import { getBuildManager } from 'managers/build-manager'
 import LinkManager from 'managers/link-manager'
@@ -449,16 +449,12 @@ function debugSpawn(roomName: string) {
     }
 
     // Check spawn timing
-    const SPAWN_CHECK_MOD = 4
-    const currentMod = (hash(spawn.id) + Game.time) % SPAWN_CHECK_MOD
+    const ticksToCheck = ticksToSpawnCheck(spawn)
     console.log(`\n--- Spawn Timing ---`)
     console.log(`Game.time: ${Game.time}`)
-    console.log(
-        `Spawn check mod: (hash(${spawn.id}) + ${Game.time}) % ${SPAWN_CHECK_MOD} = ${currentMod}`,
-    )
-    if (currentMod !== 0) {
-        console.log(`⚠️  Not a spawn check tick (waits for mod = 0)`)
-        console.log(`   Next spawn check in ${SPAWN_CHECK_MOD - currentMod} tick(s)`)
+    if (ticksToCheck > 0) {
+        console.log(`⚠️  Not a spawn check tick`)
+        console.log(`   Next spawn check in ${ticksToCheck} tick(s)`)
     } else {
         console.log(`✅ This is a spawn check tick`)
     }
@@ -651,8 +647,8 @@ function debugSpawn(roomName: string) {
 
     if (spawn.spawning) {
         console.log(`✅ Spawn is working - creating ${spawn.spawning.name}`)
-    } else if (currentMod !== 0) {
-        console.log(`⏳ Waiting for spawn check tick (${SPAWN_CHECK_MOD - currentMod} more ticks)`)
+    } else if (ticksToCheck > 0) {
+        console.log(`⏳ Waiting for spawn check tick (${ticksToCheck} more ticks)`)
     } else if (room.energyAvailable < SPAWN_ENERGY_CAPACITY) {
         console.log(`❌ Not enough energy (${room.energyAvailable}/${SPAWN_ENERGY_CAPACITY})`)
     } else if (scoutTasks.length > 0) {

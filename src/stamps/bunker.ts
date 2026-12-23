@@ -4,6 +4,7 @@ export default {
     rcl: 8,
     stationaryPoints: { storageLink: { x: 22, y: 16 } },
     buildings: {
+        // In build order. The first two touch the static link hauler's spot, so they can renew it
         spawn: [
             { x: 21, y: 15 },
             { x: 23, y: 15 },

@@ -122,7 +122,8 @@ describe('upgraders in rooms with links', () => {
                 energyCapacityAvailable: 2300,
                 controller: { level: 6 },
                 storage: { store: { getUsedCapacity: () => 60000 } },
-                find: () => [],
+                find: (_type: number, opts?: any) =>
+                    opts?.filter?.structureType === STRUCTURE_SPAWN ? [spawn] : [],
             })
             spawn = { id: 'spawn', name: 'Spawn1', room, spawning: null, spawnCreep } as any
             stub(constructionFeatures, 'getStationaryPoints').returns({ sources: { a: 1 } } as any)
@@ -170,7 +171,11 @@ describe('upgraders in rooms with links', () => {
 
         it('goes without the general worker in a room with a tower and no work for it', () => {
             ;(room as any).find = (_type: number, opts?: { filter?: any }) =>
-                opts?.filter?.structureType === STRUCTURE_TOWER ? [{}] : []
+                opts?.filter?.structureType === STRUCTURE_SPAWN
+                    ? [spawn]
+                    : opts?.filter?.structureType === STRUCTURE_TOWER
+                    ? [{}]
+                    : []
             expect(firstSpawned()).to.equal(TASK_UPGRADING)
         })
 

@@ -28,11 +28,13 @@ import {
     getObstacleKeys,
     getRamparts,
     getRoads,
+    getTowers,
     hasBuildingAt,
     hasConstructionSite,
     hasNoSpawns,
     hasStorage,
     isAtExtensionCap,
+    isAtSpawnCap,
     isAtTowerCap,
     makeConstructionSite,
     makeSpawnConstructionSite,
@@ -225,7 +227,8 @@ export default class BuildManager {
             return this.buildNextStructure(STRUCTURE_EXTENSION)
         }
 
-        if (this.canBuildTower()) {
+        // The first tower defends the base. More of them come after the spawn and the links
+        if (getTowers(this.room).length === 0 && this.canBuildTower()) {
             return this.buildNextStructure(STRUCTURE_TOWER)
         }
 
@@ -239,6 +242,11 @@ export default class BuildManager {
                 container.destroy()
             }
             return this.buildNextStructure(STRUCTURE_STORAGE)
+        }
+
+        // By RCL 7 one spawn is busy nearly all the time
+        if (this.canBuildSpawn()) {
+            return this.buildNextSpawn()
         }
 
         if (this.canBuildSwampRoad()) {
@@ -267,6 +275,11 @@ export default class BuildManager {
             }
             return this.buildNextStructure(STRUCTURE_LINK)
         }
+
+        if (this.canBuildTower()) {
+            return this.buildNextStructure(STRUCTURE_TOWER)
+        }
+
         if (this.canBuildStorage()) {
             const storage = (this.constructionFeatures[STRUCTURE_STORAGE] as Position[])[0]
             const container = this.room
@@ -601,6 +614,11 @@ export default class BuildManager {
         return !isAtTowerCap(this.room)
     }, 'BuildManager:canBuildTower')
 
+    /** Checks if another spawn can be built at the current RCL */
+    private canBuildSpawn = wrap((): boolean => {
+        return !isAtSpawnCap(this.room)
+    }, 'BuildManager:canBuildSpawn')
+
     /** Checks if a swamp road needs to be built (prioritized over plain roads) */
     private canBuildSwampRoad = wrap((): boolean => {
         const pos = this.getNextSwampRoad()
@@ -731,11 +749,8 @@ export default class BuildManager {
 
     /** Checks if more labs can be built at current RCL */
     private canBuildLab = wrap((): boolean => {
-        const labs = getLabs(this.room)
-        return (
-            labs.length <
-            (CONTROLLER_STRUCTURES[STRUCTURE_LAB][this.room.controller?.level ?? 0] ?? 0)
-        )
+        const allowed = CONTROLLER_STRUCTURES[STRUCTURE_LAB][this.room.controller?.level ?? 0] ?? 0
+        return getLabs(this.room).length < Math.min(allowed, LABS_IN_USE)
     }, 'BuildManager:canBuildLab')
 
     /** Checks if extractor can be built (disabled) */
@@ -761,6 +776,8 @@ export const getBuildManager = wrap((room: Room): BuildManager | null => {
 
 const DIRTY_BUILD_ROOMS = new Set<string>()
 const ENSURE_CONSTRUCTION_INTERVAL = 13
+/** Labs the lab manager works with. More would cost 50,000 energy each and stand idle */
+const LABS_IN_USE = 3
 
 /**
  * Registers pub-sub subscriptions for build events on all known rooms.

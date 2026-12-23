@@ -131,6 +131,42 @@ describe('Bunker Placement', () => {
         })
     })
 
+    describe('planned spawns', () => {
+        for (const name of ['E56S29', 'W46S39', 'W55S32']) {
+            it(`plans the first two next to the static link hauler in ${name}`, () => {
+                const file = path.join(__dirname, `../../fixtures/terrain/${name}.json`)
+                const fixture = JSON.parse(fs.readFileSync(file, 'utf8')) as TerrainFixture & {
+                    mineral?: Position
+                }
+                const terrain = new MockRoomTerrain(fixture.terrain)
+                const sources = fixture.sources.map((pos, i) => ({ id: `source${i}`, ...pos }))
+                const { controller, mineral = { x: 25, y: 25 } } = fixture
+                const { success, buildings } = placeBunker({
+                    terrain,
+                    roomName: name,
+                    sources,
+                    controller,
+                    mineral: fixture.mineral,
+                    stamp: bunkerStamp,
+                })
+                expect(success).to.be.true
+                const { storageLink } = calculateStationaryPoints(
+                    terrain,
+                    buildings,
+                    sources,
+                    controller,
+                    mineral,
+                )
+                const ranges = buildings
+                    .get('spawn')!
+                    .map(({ x, y }) =>
+                        Math.max(Math.abs(x - storageLink.x), Math.abs(y - storageLink.y)),
+                    )
+                expect(ranges).to.deep.equal([1, 1, 2])
+            })
+        }
+    })
+
     describe('placeBunker with E56S29 fixture', () => {
         it('should successfully place a bunker', () => {
             const terrain = new MockRoomTerrain(fixtureE56S29.terrain)

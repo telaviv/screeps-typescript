@@ -148,14 +148,14 @@ export class RoomManager {
     }
 
     /** Checks if the room can initiate a claim operation */
-    public canClaimRoom(): boolean {
+    public canClaimRoom(spawn: StructureSpawn): boolean {
         const roomsOwned = Object.keys(Game.rooms).filter(
             (roomName) => Game.rooms[roomName].controller?.my,
         )
         if (roomsOwned.length >= Game.gcl.level) {
             return false
         }
-        return this.hasClaimRoomTask() && roleClaimer.canCreate(this.room.find(FIND_MY_SPAWNS)[0])
+        return this.hasClaimRoomTask() && roleClaimer.canCreate(spawn)
     }
 
     /** Checks if the room has a pending claim task */
@@ -174,19 +174,14 @@ export class RoomManager {
     }
 
     /** Initiates a room claim operation via the war department */
-    public claimRoom(): boolean {
+    public claimRoom(spawn: StructureSpawn): boolean {
         const claimTask = this.getClaimRoomTask()
         const warDepartment = new WarDepartment(this.room)
         if (!claimTask || warDepartment.status !== 'none') {
             return false
         }
         const destination = claimTask.data.name
-        const spawns = this.room.find(FIND_MY_SPAWNS)
-        if (spawns.length === 0) {
-            Logger.error('no spawn in starting room')
-            return false
-        }
-        const err = roleScout.create(spawns[0], destination, false, { dryRun: true })
+        const err = roleScout.create(spawn, destination, false, { dryRun: true })
         if (err === OK) {
             warDepartment.claimRoom(destination)
             Logger.info('RoomManager:claimRoom:success', destination)
@@ -197,18 +192,13 @@ export class RoomManager {
     }
 
     /** Creates a scout creep for the first scout task */
-    public scoutRoom(): boolean {
+    public scoutRoom(spawn: StructureSpawn): boolean {
         const scoutTask = this.getScoutRoomTasks()[0]
         if (!scoutTask) {
             return false
         }
         const destination = scoutTask.data.room
-        const spawns = this.room.find(FIND_MY_SPAWNS)
-        if (spawns.length === 0) {
-            Logger.error('no spawn in starting room')
-            return false
-        }
-        const err = roleScout.create(spawns[0], destination, false, {}, scoutTask.data.waypoints)
+        const err = roleScout.create(spawn, destination, false, {}, scoutTask.data.waypoints)
         Logger.info('RoomManager:scoutRoom:create', err)
         if (err === OK) {
             this.roomTasks = this.roomTasks.filter((task) => task.id !== scoutTask.id)

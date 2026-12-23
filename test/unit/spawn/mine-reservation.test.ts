@@ -108,7 +108,8 @@ describe('creeps for mines', () => {
             controller: { my: true, level: 6 },
             energyAvailable: 2300,
             energyCapacityAvailable: 2300,
-            find: () => [],
+            find: (_type: number, opts?: any) =>
+                opts?.filter?.structureType === STRUCTURE_SPAWN ? [spawn] : [],
         }
         mine = {
             name: MINE,

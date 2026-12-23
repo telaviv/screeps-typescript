@@ -1,12 +1,27 @@
 import * as Logger from 'utils/logger'
 
 import { DataPoint, exponential, logarithmic, polynomial, Result } from 'regression'
-import { LATENT_WORKER_INTERVAL_MULTIPLIER } from './constants'
+import { LATENT_WORKER_INTERVAL_MULTIPLIER, SPAWN_CHECK_MOD } from './constants'
 import { MineManager } from 'managers/mine-manager'
 import { getSlidingEnergy } from 'room-window'
 import { wrap } from 'utils/profiling'
 import { isAboveStorageTarget } from 'storage-pacing'
 import RoomQuery from '../room-query'
+import { getSpawns } from 'utils/room'
+import hash from 'utils/hash'
+
+/**
+ * Ticks until the spawn next looks for a creep to make: 0 if it does so this tick. A room's spawns
+ * take turns. Creep counts are cached for the tick, so two on the same tick would both make the
+ * same creep.
+ */
+export function ticksToSpawnCheck(spawn: StructureSpawn): number {
+    const ids = getSpawns(spawn.room)
+        .map(({ id }) => id)
+        .sort()
+    const turn = (hash(ids[0]) + ids.indexOf(spawn.id) + Game.time) % SPAWN_CHECK_MOD
+    return (SPAWN_CHECK_MOD - turn) % SPAWN_CHECK_MOD
+}
 
 /** Calculates delay between spawning "latent" workers based on room's energy capacity */
 export function getLatentWorkerInterval(room: Room): number {

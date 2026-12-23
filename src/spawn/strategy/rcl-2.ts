@@ -11,7 +11,6 @@ import {
     TASK_UPGRADING,
 } from 'roles/logistics-constants'
 import {
-    SPAWN_CHECK_MOD,
     MAX_USEFUL_ENERGY,
     MAX_LIMITED_HARVESTER_CAPACITY,
     MIN_USEFUL_LINK_ENERGY,
@@ -34,6 +33,7 @@ import {
     isEnergyRestricted,
     isLatentWorkerDue,
     shouldOperateAtLimitedCapacity,
+    ticksToSpawnCheck,
 } from './utils'
 import { isTravelTask } from 'tasks/travel/utils'
 import roleEnergyHauler from 'roles/energy-hauler'
@@ -63,7 +63,6 @@ import {
     hasEnergyForController,
 } from 'utils/controller-container'
 import { getStorageStructures } from 'utils/virtual-storage'
-import hash from 'utils/hash'
 import { minAttackerCost } from 'roles/attacker'
 import roleClaimer from 'roles/claim'
 import roleControllerHauler from 'roles/controller-hauler'
@@ -95,7 +94,7 @@ export default wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    if ((hash(spawn.id) + Game.time) % SPAWN_CHECK_MOD !== 0) {
+    if (ticksToSpawnCheck(spawn) > 0) {
         return
     }
 
@@ -108,7 +107,7 @@ export default wrap((spawn: StructureSpawn): void => {
     const roomQuery = new RoomQuery(room)
 
     if (roomManager.getScoutRoomTasks().length > 0) {
-        roomManager.scoutRoom()
+        roomManager.scoutRoom(spawn)
         return
     }
 
@@ -266,13 +265,13 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
         }
     }
 
-    if (roomManager.canClaimRoom()) {
-        roomManager.claimRoom()
+    if (roomManager.canClaimRoom(spawn)) {
+        roomManager.claimRoom(spawn)
         return
     }
 
     if (roomManager.getScoutRoomTasks().length > 0) {
-        roomManager.scoutRoom()
+        roomManager.scoutRoom(spawn)
         return
     }
 
@@ -513,13 +512,13 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         }
     }
 
-    if (roomManager.canClaimRoom()) {
-        roomManager.claimRoom()
+    if (roomManager.canClaimRoom(spawn)) {
+        roomManager.claimRoom(spawn)
         return
     }
 
     if (roomManager.getScoutRoomTasks().length > 0) {
-        roomManager.scoutRoom()
+        roomManager.scoutRoom(spawn)
         return
     }
 
