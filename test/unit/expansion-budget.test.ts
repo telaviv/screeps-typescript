@@ -59,7 +59,7 @@ describe('expansion budget', () => {
     })
 
     it('projects a base that uses less than a grown one at the CPU of a grown one', () => {
-        // W1N1 uses nothing so far: 40 + 9 for it to grow + 9 for the new base
+        // W1N1 uses nothing so far: it still has to grow, and so does the new base
         history(2000, 40)
         const budget = getClaimBudget()
         expect(budget.growthCpu).to.equal(GROWN_BASE_CPU)
@@ -75,10 +75,10 @@ describe('expansion budget', () => {
 
     it('counts a base with its mines', () => {
         Game.rooms.W1N1 = base('W1N1', 6, { mines: [{ name: 'W1N2' }] as any }) as any
-        history(2000, 40, { W1N1: 5, W1N2: 3, W5N5: 2 })
+        history(2000, 40, { W1N1: 4, W1N2: 3, W5N5: 2 })
         const budget = getClaimBudget()
-        expect(budget.baseCpu).to.deep.equal({ W1N1: 8 })
-        expect(budget.growthCpu).to.equal(GROWN_BASE_CPU - 8)
+        expect(budget.baseCpu).to.deep.equal({ W1N1: 7 })
+        expect(budget.growthCpu).to.equal(GROWN_BASE_CPU - 7)
     })
 
     it('refuses a claim once bases still to grow would put CPU over the budget', () => {

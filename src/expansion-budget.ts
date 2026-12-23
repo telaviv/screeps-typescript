@@ -16,10 +16,11 @@ import { isClaimRoomTask } from 'managers/room-manager'
 /** Share of the CPU limit that bases may use on average. The rest is a buffer. */
 export const CLAIM_CPU_SHARE = 0.8
 /**
- * CPU a grown base uses with its mines: the high end of what the accounting shows. There are no
- * figures for RCL 4 and 5 yet: check it against them when there are
+ * CPU a grown base uses with its mines: one standard deviation over the average, rounded up. The 11
+ * bases at RCL 4 to 6 used 6.9 on average, with a deviation of 1.0. There are no figures for RCL 7
+ * and 8 yet: check it against them when there are
  */
-export const GROWN_BASE_CPU = 9
+export const GROWN_BASE_CPU = 8
 /** Ticks of CPU history needed before claiming, so one quiet stretch is not mistaken for room */
 export const CLAIM_MIN_CPU_TICKS = 1000
 /** Accounting windows the average CPU is taken over, besides the current one */
