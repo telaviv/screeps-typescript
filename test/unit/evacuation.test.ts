@@ -119,4 +119,15 @@ describe('evacuate()', () => {
         expect((hauler.memory as any).isLoaded).to.equal(true)
         expect(run(makeCreep(base, memory))).to.equal(true)
     })
+
+    it('keeps looters out of a room we loot, but lets them deliver', () => {
+        base.memory = { loot: { target: 'W2N1' } }
+        const memory = { role: 'looter', lootRoom: 'W2N1' }
+        expect(run(makeCreep(mine, memory, 50))).to.equal(true)
+        expect(run(makeCreep(base, memory))).to.equal(true)
+        expect(run(makeCreep(base, memory, 50))).to.equal(false)
+        hostiles = []
+        setTime(1001)
+        expect(run(makeCreep(mine, memory))).to.equal(false)
+    })
 })

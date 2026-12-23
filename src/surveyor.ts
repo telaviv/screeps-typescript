@@ -39,6 +39,7 @@ import BUNKER from 'stamps/bunker'
 import { Mine } from 'managers/mine-manager'
 import { SubscriptionEvent } from 'pub-sub/constants'
 import { destroyMovementStructures } from 'construction-movement'
+import { isBeingLooted } from 'loot'
 import { isControllerLinkNext } from 'managers/link-manager'
 import { publish } from 'pub-sub/pub-sub'
 
@@ -615,6 +616,10 @@ export function calculateBuildingDiff(
         // where something is planned. The rest is in no one's way, and unrepaired roads decay.
         // Mine roads go around big walls.
         if (!room.controller?.my && !isPlannedAt(features, builtStructure.pos)) {
+            continue
+        }
+        // What our haulers are emptying stays until they are done with the room
+        if (!room.controller?.my && 'store' in builtStructure && isBeingLooted(room.name)) {
             continue
         }
         // if there's a container temporarily replacing a storage, don't worry about it

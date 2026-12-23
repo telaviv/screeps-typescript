@@ -60,6 +60,17 @@ Key features:
 -   Manages travel between rooms
 -   Drops energy at storage or spawn structures
 
+### looter.ts
+
+**Purpose**: Haulers that empty an abandoned room into the storage of their base.
+
+Key features:
+
+-   Sent while the base has a room to loot: `loot.declare('W1N1', 'W2N1', 'energy')`
+-   Takes energy first, then boosts, then the rest, from structures and ruins without a rampart
+-   Attackers and mine crews leave what holds loot standing until the haulers are done
+-   The base does not mine the room meanwhile, only defends it
+
 ### remote-worker.ts
 
 **Purpose**: Workers that operate in remote rooms (non-home rooms).

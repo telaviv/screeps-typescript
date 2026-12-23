@@ -2,6 +2,7 @@ import * as Logger from 'utils/logger'
 
 import { DataPoint, exponential, logarithmic, polynomial, Result } from 'regression'
 import { LATENT_WORKER_INTERVAL_MULTIPLIER } from './constants'
+import { MineManager } from 'managers/mine-manager'
 import { getSlidingEnergy } from 'room-window'
 import { wrap } from 'utils/profiling'
 import { isAboveStorageTarget } from 'storage-pacing'
@@ -76,6 +77,15 @@ export function getLimitedCapacity(room: Room): number {
 }
 
 /**
+ * The mines a base sends creeps to. A room it loots is left out until it is empty: loot brings more
+ * energy for the spawn time, and may be gone later, while the sources refill. Defenders still go
+ * there.
+ */
+export function findWorkedMines(room: Room, roomQuery: RoomQuery): MineManager[] {
+    return roomQuery.getMineManagers().filter(({ name }) => name !== room.memory.loot?.target)
+}
+
+/**
  * Returns true if the room should spawn all creeps at limited capacity.
  * Combines energy restriction with the mine lower-capacity condition: any mine that
  * needs attention triggers limited capacity if it has low reservation (≤1000 ticks) and
@@ -87,7 +97,7 @@ export function shouldOperateAtLimitedCapacity(room: Room, roomQuery: RoomQuery)
     if (isEnergyRestricted(room)) return true
     if (Memory.miningEnabled && roomQuery.allRoadsBuilt()) {
         const canAffordClaimer = (room.controller?.level ?? 0) >= 3
-        for (const mm of roomQuery.getMineManagers()) {
+        for (const mm of findWorkedMines(room, roomQuery)) {
             if (!mm.needsAttention() || !mm.room) continue
             const mineQuery = new RoomQuery(mm.room)
             if (!mineQuery.allRoadsBuilt()) continue

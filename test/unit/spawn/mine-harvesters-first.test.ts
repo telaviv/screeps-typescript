@@ -6,17 +6,22 @@ import {
     createDefendersForMines,
     createHarvestersForMines,
 } from '../../../src/spawn/strategy/rcl-2'
+import * as roomWindow from '../../../src/room-window'
 import RoomQuery from '../../../src/spawn/room-query'
+import { shouldOperateAtLimitedCapacity } from '../../../src/spawn/strategy/utils'
 
 describe('createHarvestersForMines()', () => {
     let create: sinon.SinonStub
-    const spawn = { room: { energyCapacityAvailable: 2300 } } as unknown as StructureSpawn
+    const spawn = {
+        room: { energyCapacityAvailable: 2300, memory: {} },
+    } as unknown as StructureSpawn
 
     /** A mine that needs a harvester at `source`, or none if `source` is null */
     const mine = (
         source: string | null,
         opts: { reservedByOther?: boolean; hostiles?: boolean } = {},
     ) => ({
+        name: `mine-${String(source)}`,
         isReservedByOther: () => opts.reservedByOther ?? false,
         needsProtection: () => opts.hostiles ?? false,
         hasVision: () => false,
@@ -41,6 +46,17 @@ describe('createHarvestersForMines()', () => {
         expect(create.firstCall.args[1]).to.equal('src')
     })
 
+    it('leaves a room the base loots until it is empty', () => {
+        const looting = {
+            room: { ...spawn.room, memory: { loot: { target: 'mine-a' } } },
+        } as unknown as StructureSpawn
+        const mines = roomQuery([mine('a'), mine('b')])
+        expect(createHarvestersForMines(looting, mines)).to.equal(true)
+        expect(create.lastCall.args[1]).to.equal('b')
+        expect(createHarvestersForMines(looting, roomQuery([mine('a')]))).to.equal(false)
+        expect(createHarvestersForMines(spawn, roomQuery([mine('a')]))).to.equal(true)
+    })
+
     it('does nothing when every mine has its harvesters', () => {
         expect(createHarvestersForMines(spawn, roomQuery([mine(null)]))).to.equal(false)
         expect(create.called).to.equal(false)
@@ -50,6 +66,33 @@ describe('createHarvestersForMines()', () => {
         const mines = [mine('a', { hostiles: true }), mine('b', { reservedByOther: true })]
         expect(createHarvestersForMines(spawn, roomQuery(mines))).to.equal(false)
         expect(create.called).to.equal(false)
+    })
+})
+
+describe('shouldOperateAtLimitedCapacity()', () => {
+    afterEach(() => sinon.restore())
+
+    it('does not hold the base back for a mine it loots, which has no reservation', () => {
+        ;(global as any).Memory = { rooms: {}, miningEnabled: true }
+        sinon.stub(roomWindow, 'getSlidingEnergy').returns(1)
+        sinon.stub(RoomQuery.prototype, 'allRoadsBuilt').returns(true)
+        const mine = {
+            name: 'W2N1',
+            room: {},
+            needsAttention: () => true,
+            getHaulers: () => [],
+            sourceCount: () => 2,
+            hasClaimSpotAvailable: () => true,
+            controllerReservationTicksLeft: () => 0,
+        }
+        const query = {
+            getMineManagers: () => [mine],
+            allRoadsBuilt: () => true,
+        } as unknown as RoomQuery
+        const room: any = { controller: { level: 4 }, energyCapacityAvailable: 1300, memory: {} }
+        expect(shouldOperateAtLimitedCapacity(room, query)).to.equal(true)
+        room.memory.loot = { target: 'W2N1' }
+        expect(shouldOperateAtLimitedCapacity(room, query)).to.equal(false)
     })
 })
 

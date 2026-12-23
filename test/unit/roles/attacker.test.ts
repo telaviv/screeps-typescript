@@ -3,6 +3,7 @@ import * as sinon from 'sinon'
 import roleAttacker, { Attacker, calculateParts } from '../../../src/roles/attacker'
 import { filter } from 'lodash'
 import * as creepUtils from '../../../src/utils/creep'
+import * as loot from '../../../src/loot'
 import * as parking from '../../../src/utils/parking'
 import * as roomPosition from '../../../src/utils/room-position'
 import * as travel from '../../../src/utils/travel'
@@ -106,6 +107,41 @@ describe('attacker', () => {
             const cleanup = sinon.stub(roleAttacker, 'cleanup')
             roleAttacker.run(creep as unknown as Attacker)
             expect(cleanup.calledOnceWith(creep as unknown as Creep)).to.equal(true)
+        })
+
+        it('leaves the structures of a room we loot standing, but not an invader core', () => {
+            const structures: { structureType: string; hits: number }[] = [
+                { structureType: STRUCTURE_STORAGE, hits: 10000 },
+            ]
+            const room = {
+                name: 'W1N1',
+                find: (type: number) => (type === FIND_HOSTILE_STRUCTURES ? structures : []),
+                lookForAtArea: () => [],
+            }
+            ;(global as any).Game = { ...(global as any).Game, rooms: { W1N1: room } }
+            const creep = {
+                memory: { role: 'attack', roomName: 'W1N1', home: 'W2N2' },
+                room,
+                pos: { x: 25, y: 25, getRangeTo: () => 5 },
+                notifyWhenAttacked: sinon.stub(),
+                heal: sinon.stub(),
+                getActiveBodyparts: () => 0,
+            } as unknown as Attacker
+            const cleanup = sinon.stub(roleAttacker, 'cleanup')
+            const attack = sinon.stub(roleAttacker, 'attack')
+            const looted = sinon.stub(loot, 'isBeingLooted').returns(true)
+            roleAttacker.run(creep)
+            expect(attack.called).to.equal(false)
+            expect(cleanup.calledOnce).to.equal(true)
+
+            structures.push({ structureType: STRUCTURE_INVADER_CORE, hits: 1000 })
+            roleAttacker.run(creep)
+            expect(attack.lastCall.args[1]).to.equal(structures[1])
+
+            looted.returns(false)
+            structures.pop()
+            roleAttacker.run(creep)
+            expect(attack.lastCall.args[1]).to.equal(structures[0])
         })
 
         describe('with nothing to fight', () => {

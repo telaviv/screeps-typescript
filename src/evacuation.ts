@@ -3,6 +3,7 @@ import { findMyRooms, getEnemyCreeps } from 'utils/room'
 import { MatrixCacheManager } from 'matrix-cache'
 import { accountingRoom } from 'accounting'
 import { bringHome } from 'roles/remote-hauler'
+import { isLoadedLooter, LooterMemory } from 'roles/looter'
 import { moveWithinRoom } from 'utils/travel'
 import { parkOffRoad } from 'utils/parking'
 import { wrap } from 'utils/profiling'
@@ -52,13 +53,19 @@ function isDangerous(mine: string): boolean {
     })
 }
 
-/** The base each mine belongs to */
+/** The base each mine belongs to, and each room we loot that is no mine of ours */
 function getBases(): Map<string, string> {
     return TimeCache.get('evacuation:getBases', () => {
         const bases = new Map<string, string>()
         for (const base of findMyRooms()) {
             for (const mine of base.memory.mines ?? []) {
                 bases.set(mine.name, base.name)
+            }
+        }
+        for (const base of findMyRooms()) {
+            const target = base.memory.loot?.target
+            if (target && !bases.has(target)) {
+                bases.set(target, base.name)
             }
         }
         return bases
@@ -122,7 +129,7 @@ export const evacuate = wrap((creep: Creep): boolean => {
     if (creep.spawning || EXEMPT_ROLES.includes(creep.memory.role)) {
         return false
     }
-    const mine = accountingRoom(creep.memory)
+    const mine = (creep.memory as LooterMemory).lootRoom ?? accountingRoom(creep.memory)
     const base = getBases().get(mine)
     if (!base || !isDangerous(mine)) {
         return false
@@ -131,7 +138,7 @@ export const evacuate = wrap((creep: Creep): boolean => {
         leaveTo(creep, base)
         return true
     }
-    if (creep.room.name !== base || bringHome(creep)) {
+    if (creep.room.name !== base || bringHome(creep) || isLoadedLooter(creep)) {
         return false
     }
     wait(creep)

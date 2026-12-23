@@ -10,6 +10,7 @@ src/
 ├── empire.ts            # High-level empire coordination
 ├── strategy.ts          # Room Controller Level (RCL) strategy assignment
 ├── war-department.ts    # Military operations (attack, claim, spawn wars)
+├── loot.ts              # Looting of abandoned rooms
 ├── defense-department.ts # Defense logic (towers, attackers, healers)
 ├── constants.ts         # Global game constants
 ├── types.ts             # Core type definitions

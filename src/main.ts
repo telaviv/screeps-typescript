@@ -27,6 +27,7 @@ import roleScout, { Scout } from 'roles/scout'
 import roleControllerHauler, { ControllerHauler } from 'roles/controller-hauler'
 import roleStaticLinkHauler, { StaticLinkHauler } from 'roles/static-link-hauler'
 import roleStaticUpgrader, { StaticUpgrader } from 'roles/static-upgrader'
+import roleLooter, { Looter } from 'roles/looter'
 import roleWrecker, { Wrecker } from 'roles/wrecker'
 import survey, { isSurveyComplete } from './surveyor'
 import { ensureSafeMode } from './safe-mode'
@@ -345,6 +346,8 @@ function runCreepRole(creep: Creep): void {
         roleClaimer.run(creep as Claimer)
     } else if (creep.memory.role === 'wrecker') {
         roleWrecker.run(creep as Wrecker)
+    } else if (creep.memory.role === 'looter') {
+        roleLooter.run(creep as Looter)
     } else if (creep.memory.role === 'attack') {
         roleAttacker.run(creep as Attacker)
     } else if (creep.memory.role === 'scout') {

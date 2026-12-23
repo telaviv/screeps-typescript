@@ -4,6 +4,7 @@ import { getCreeps, goHome, recycle, wander } from 'utils/creep'
 import { fromBodyPlan } from 'utils/parts'
 import { getHostileConstructionSites, getInjuredCreeps } from 'utils/room'
 import { HostileRecorder } from 'hostiles'
+import { isBeingLooted } from 'loot'
 import { getNonObstacleNeighbors, isAtEdge } from 'utils/room-position'
 import { parkOffRoad } from 'utils/parking'
 import { wrap } from 'utils/profiling'
@@ -72,12 +73,27 @@ const sortHostiles =
         return hostiles
     }
 
+/**
+ * The structures an attacker destroys: all but the controller. In a room we loot only an invader
+ * core, as the rest holds what our haulers are there for and hurts no one without an owner.
+ */
+function getTargetStructures(room: Room): AnyOwnedStructure[] {
+    const isLooted = isBeingLooted(room.name)
+    return room
+        .find(FIND_HOSTILE_STRUCTURES)
+        .filter((s) =>
+            isLooted
+                ? s.structureType === STRUCTURE_INVADER_CORE
+                : s.structureType !== STRUCTURE_CONTROLLER,
+        )
+}
+
 /** Whether a room has anything for an attacker: hostile creeps, construction sites or structures */
 function hasTargets(room: Room): boolean {
     return (
         room.find(FIND_HOSTILE_CREEPS).length > 0 ||
         getHostileConstructionSites(room).length > 0 ||
-        room.find(FIND_HOSTILE_STRUCTURES).some((s) => s.structureType !== STRUCTURE_CONTROLLER)
+        getTargetStructures(room).length > 0
     )
 }
 
@@ -241,30 +257,27 @@ const roleAttacker = {
             return
         }
 
-        const structureTargets = targetRoom
-            .find(FIND_HOSTILE_STRUCTURES)
-            .filter((s) => s.structureType !== STRUCTURE_CONTROLLER) // Don't target controllers
-            .sort((a, b) => {
-                // Prioritize spawns and towers first
-                const priority = (struct: Structure): number => {
-                    if (struct.structureType === STRUCTURE_SPAWN) return 0
-                    if (struct.structureType === STRUCTURE_TOWER) return 1
-                    if (struct.structureType === STRUCTURE_EXTENSION) return 2
-                    if (struct.structureType === STRUCTURE_STORAGE) return 3
-                    if (struct.structureType === STRUCTURE_TERMINAL) return 4
-                    return 5
-                }
+        const structureTargets = getTargetStructures(targetRoom).sort((a, b) => {
+            // Prioritize spawns and towers first
+            const priority = (struct: Structure): number => {
+                if (struct.structureType === STRUCTURE_SPAWN) return 0
+                if (struct.structureType === STRUCTURE_TOWER) return 1
+                if (struct.structureType === STRUCTURE_EXTENSION) return 2
+                if (struct.structureType === STRUCTURE_STORAGE) return 3
+                if (struct.structureType === STRUCTURE_TERMINAL) return 4
+                return 5
+            }
 
-                const priorityDiff = priority(a) - priority(b)
-                if (priorityDiff !== 0) return priorityDiff
+            const priorityDiff = priority(a) - priority(b)
+            if (priorityDiff !== 0) return priorityDiff
 
-                // Then by distance
-                const distanceDiff = creep.pos.getRangeTo(a) - creep.pos.getRangeTo(b)
-                if (distanceDiff !== 0) return distanceDiff
+            // Then by distance
+            const distanceDiff = creep.pos.getRangeTo(a) - creep.pos.getRangeTo(b)
+            if (distanceDiff !== 0) return distanceDiff
 
-                // Finally by hits (weaker first)
-                return a.hits - b.hits
-            })
+            // Finally by hits (weaker first)
+            return a.hits - b.hits
+        })
 
         if (structureTargets.length > 0) {
             const structureTarget = structureTargets[0]

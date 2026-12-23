@@ -28,6 +28,7 @@ import WarDepartment, { WarStatus } from 'war-department'
 import { createImportantWarCreeps, createLatentSpawnWorkers } from './create-war-creeps'
 import { getCreeps, getLogisticsCreeps, getScouts } from 'utils/creep'
 import {
+    findWorkedMines,
     getLatentWorkerInterval,
     getLimitedCapacity,
     isEnergyRestricted,
@@ -68,6 +69,7 @@ import roleClaimer from 'roles/claim'
 import roleControllerHauler from 'roles/controller-hauler'
 import roleHarvester from 'roles/harvester'
 import roleHealer from 'roles/healer'
+import roleLooter from 'roles/looter'
 import roleRebalancer, { MAX_CARRY, MAX_CARRY_WITH_LINKS } from 'roles/rebalancer'
 import roleRemoteHauler from 'roles/remote-hauler'
 import roleScout from 'roles/scout'
@@ -276,6 +278,12 @@ export const swarmStrategy = wrap((spawn: StructureSpawn): void => {
 
     if (needsMason(room, roomQuery)) {
         roleMason.create(spawn, capacity)
+        return
+    }
+
+    // Loot is there for the taking: it brings more for the spawn time than a mine
+    if (roleLooter.isNeeded(room)) {
+        roleLooter.create(spawn, capacity)
         return
     }
 
@@ -566,6 +574,11 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         }
     }
 
+    if (roleLooter.isNeeded(room)) {
+        roleLooter.create(spawn, capacity)
+        return
+    }
+
     if (roomQuery.allRoadsBuilt() && Memory.miningEnabled) {
         if (createWorkersForMines(spawn, capacity, roomQuery)) {
             return
@@ -623,7 +636,7 @@ function createWorkersForMines(
     roomQuery: RoomQuery,
 ): boolean {
     // Mines without a harvester first, then the ones shortest of haulers
-    const mines = sortBy(roomQuery.getMineManagers(), [
+    const mines = sortBy(findWorkedMines(spawn.room, roomQuery), [
         (mm) => mm.hasEnoughHarvesters(),
         (mm) => -mm.haulerShortfallRatio(),
     ])
@@ -661,7 +674,7 @@ export function createDefendersForMines(
  * claimers and defenders there first.
  */
 export function createHarvestersForMines(spawn: StructureSpawn, roomQuery: RoomQuery): boolean {
-    for (const mineManager of roomQuery.getMineManagers()) {
+    for (const mineManager of findWorkedMines(spawn.room, roomQuery)) {
         if (mineManager.isReservedByOther() || mineManager.needsProtection()) {
             continue
         }
