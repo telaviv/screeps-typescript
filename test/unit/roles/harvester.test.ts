@@ -2,8 +2,11 @@ import { SinonStub, restore, stub } from 'sinon'
 import { expect } from 'chai'
 
 import * as CreepUtils from '../../../src/utils/creep'
+import * as features from '../../../src/construction-features'
 import * as parking from '../../../src/utils/parking'
 import * as spawnUtils from '../../../src/utils/spawn'
+import BuildManager from '../../../src/managers/build-manager'
+import { ROAD_STUCK_THRESHOLD } from '../../../src/constants'
 import roleHarvester, { calculateParts } from '../../../src/roles/harvester'
 
 const ROOM = 'W57S36'
@@ -120,6 +123,86 @@ describe('harvester arriving before the old one dies', () => {
 
     it('does not wait for another creep passing over it', () => {
         expect(moves(1, ['energy-hauler'])).to.equal(true)
+    })
+})
+
+describe('harvester walking to its mine', () => {
+    // The end of a road into the mine: the spot is at 16,14, next to its last tile
+    const road = [9, 10, 11, 12, 13, 14, 15].map((x) => ({ x, y: 14, roomName: ROOM }))
+    const base = { x: 48, y: 14, roomName: 'W57S37' }
+    let originalRoomPosition: unknown
+    let search: SinonStub
+    let allRoadsBuilt: SinonStub
+
+    beforeEach(() => {
+        originalRoomPosition = (global as any).RoomPosition
+        ;(global as any).RoomPosition = class {
+            constructor(public x: number, public y: number, public roomName: string) {}
+            // Haulers are all over the road
+            lookFor = () => [{ my: true, memory: { role: 'remote-hauler' } }]
+        }
+        ;(global as any).Game = {
+            time: 1,
+            cpu: { getUsed: () => 0 },
+            rooms: { [ROOM]: {} },
+        }
+        allRoadsBuilt = stub(BuildManager, 'allRoadsBuilt')
+        search = stub(CreepUtils, 'moveToStationaryPoint').returns(OK)
+        stub(features, 'getMinePaths').returns({
+            [`storage:source-${ROOM}-source`]: [base, ...road],
+        } as any)
+    })
+
+    afterEach(() => {
+        restore()
+        ;(global as any).RoomPosition = originalRoomPosition
+    })
+
+    /** The tile it steps to from this one, or null when it searches for a path */
+    const step = (x: number, memory = {}, roadsBuilt = true): string | null => {
+        allRoadsBuilt.returns(roadsBuilt)
+        const move = stub().returns(OK)
+        roleHarvester.run({
+            name: 'harvester',
+            room: { name: ROOM },
+            fatigue: 0,
+            pos: {
+                x,
+                y: 14,
+                roomName: ROOM,
+                inRangeTo: (to: any, range: number) => Math.abs(to.x - x) <= range,
+                getDirectionTo: (toX: number, toY: number) => `${toX},${toY}`,
+            },
+            memory: {
+                role: 'harvester',
+                pos: { x: 16, y: 14, roomName: ROOM },
+                source: 'source',
+                tasks: [],
+                ...memory,
+            },
+            move,
+        } as any)
+        expect(move.called).to.equal(!search.called)
+        return move.called ? move.firstCall.args[0] : null
+    }
+
+    it('stays on the road behind the haulers', () => {
+        expect(step(9)).to.equal('10,14')
+        expect(step(13)).to.equal('14,14')
+    })
+
+    it('goes around a creep that holds it up', () => {
+        const waited = (ticks: number) => ({ _dlPos: `11,14,${ROOM}`, _dlWait: ticks })
+        expect(step(11, waited(ROAD_STUCK_THRESHOLD - 1))).to.equal('12,14')
+        expect(step(11, waited(ROAD_STUCK_THRESHOLD))).to.equal(null)
+    })
+
+    it('leaves the road at its spot, where haulers load', () => {
+        expect(step(14)).to.equal(null)
+    })
+
+    it('searches for a path while the road is not built', () => {
+        expect(step(9, {}, false)).to.equal(null)
     })
 })
 

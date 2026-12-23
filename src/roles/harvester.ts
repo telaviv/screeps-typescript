@@ -3,16 +3,21 @@
 import { SpawnManager } from 'managers/spawn-manager'
 import * as Logger from 'utils/logger'
 
+import BuildManager from 'managers/build-manager'
+import { MinePathEntry, getMinePaths } from 'construction-features'
 import PickupRunner, { addPickupTask } from 'tasks/pickup'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
 import WithdrawRunner, { addWithdrawTask } from 'tasks/withdraw'
 import { byPartCount, fromBodyPlan, planCost } from 'utils/parts'
 import { hasNoEnergy, isFullOfEnergy } from 'utils/energy-harvesting'
 import { FlatRoomPosition } from 'types'
+import { ROAD_STUCK_THRESHOLD } from '../constants'
 import { getContainerAt } from 'utils/room-position'
 import { isPickupTask } from 'tasks/pickup/utils'
 import { isWithdrawTask } from 'tasks/withdraw/utils'
-import { moveToRoom } from 'utils/travel'
+import { getSourcePathKey } from 'utils/mine-travel'
+import { isHeldUp } from 'utils/deadlock'
+import { moveAlongFixedPath, moveToRoom } from 'utils/travel'
 import { moveToStationaryPoint } from 'utils/creep'
 import { parkOffRoad } from 'utils/parking'
 import { profile } from 'utils/profiling'
@@ -31,6 +36,9 @@ const REPLACEMENT_TICKS = 150
  * haulers that come to its container, so it may stay one further away.
  */
 const WAITING_RANGE = 2
+
+/** How close to its spot it leaves the mine's road, to go around haulers at the container */
+const SEARCH_RANGE = 2
 
 /** Body plans for harvesters, sorted from largest to smallest */
 const BODY_PLANS = [
@@ -200,10 +208,17 @@ export class HarvesterCreep {
     private moveToHarvestPos(): void {
         const mineRoom = this.harvestPos.roomName
         let err
+        const road = this.getMineRoad()
         if (this.creep.room.name !== mineRoom) {
             err = moveToRoom(this.creep, mineRoom)
-        } else {
+        } else if (
+            road.length === 0 ||
+            this.creep.pos.inRangeTo(this.harvestPos, SEARCH_RANGE) ||
+            isHeldUp(this.creep, ROAD_STUCK_THRESHOLD)
+        ) {
             err = moveToStationaryPoint(this.harvestPos, this.creep)
+        } else {
+            err = moveAlongFixedPath(this.creep, road, { pos: this.harvestPos, range: 0 })
         }
         if (err !== OK && err !== ERR_TIRED) {
             Logger.error(
@@ -213,6 +228,19 @@ export class HarvesterCreep {
                 err,
             )
         }
+    }
+
+    /**
+     * The mine's road to the source, once it is built. A path that is searched for goes around the
+     * creeps on that road, and the harvester would still walk around them after they moved on.
+     */
+    private getMineRoad(): MinePathEntry[] {
+        const { roomName } = this.harvestPos
+        const path = getMinePaths(roomName)?.[getSourcePathKey(roomName, this.creep.memory.source)]
+        if (!path || !Game.rooms[roomName] || !BuildManager.allRoadsBuilt(Game.rooms[roomName])) {
+            return []
+        }
+        return path.filter((step) => step.roomName === roomName)
     }
 
     /** Harvests energy from the assigned source */
