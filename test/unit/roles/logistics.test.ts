@@ -1,9 +1,12 @@
 import { expect } from 'chai'
 import { restore, stub, SinonStub } from 'sinon'
 import * as energyTask from '../../../src/tasks/usage-utils'
+import * as creepUtils from '../../../src/utils/creep'
+import * as roomUtils from '../../../src/utils/room'
 import * as travel from '../../../src/utils/travel'
 import RoleLogistics, { calculateParts } from '../../../src/roles/logistics'
 import { LogisticsCreep, TASK_UPGRADING } from '../../../src/roles/logistics-constants'
+import EnergySinkManager from '../../../src/managers/energy-sink-manager'
 import { getBuildManager } from '../../../src/managers/build-manager'
 import { filter } from 'lodash'
 
@@ -115,6 +118,86 @@ describe('logistics', () => {
             it('keeps going home when there is nothing to collect on the way', () => {
                 ;(new RoleLogistics(creep) as any).getResources()
                 expect(moveToRoom.calledOnceWith(creep, 'test')).to.equal(true)
+            })
+        })
+
+        describe('repairing a mine', () => {
+            const base = { name: 'base', memory: { mines: [{ name: 'test' }] } }
+            let moveToRoom: SinonStub
+            let recycle: SinonStub
+            let addEnergyTask: SinonStub
+            /** Health of the most worn structure in the mine */
+            let health: number
+
+            const collect = () => (new RoleLogistics(creep) as any).getResources()
+
+            beforeEach(() => {
+                health = 0.95
+                room.controller.my = false
+                creep.memory.preference = 'repairing'
+                creep.memory.currentTask = 'collecting'
+                ;(creep as any).suicide = stub()
+                stub(EnergySinkManager, 'canRepairNonWalls').callsFake(
+                    (_room, threshold = 0.66) => health < threshold,
+                )
+                stub(EnergySinkManager, 'findRepairTarget').returns(null)
+                stub(roomUtils, 'findMyRooms').returns([base] as any)
+                stub(creepUtils, 'moveOffExitTile').returns(false)
+                addEnergyTask = stub(energyTask, 'addEnergyTask').returns(true)
+                moveToRoom = stub(travel, 'moveToRoom').returns(OK)
+                recycle = stub(creepUtils, 'recycle')
+            })
+
+            afterEach(() => restore())
+
+            it('goes to the base once nothing is worn much', () => {
+                collect()
+                expect(moveToRoom.calledOnceWithExactly(creep, 'base')).to.equal(true)
+                expect(addEnergyTask.called).to.equal(false)
+                expect(creep.memory.recycling).to.equal(true)
+            })
+
+            it('goes to the base when it has energy left but nothing to repair', () => {
+                new RoleLogistics(creep).repair()
+                expect(moveToRoom.calledOnceWithExactly(creep, 'base')).to.equal(true)
+            })
+
+            it('stays while something is worn', () => {
+                health = 0.8
+                collect()
+                expect(moveToRoom.called).to.equal(false)
+                expect(addEnergyTask.calledOnce).to.equal(true)
+            })
+
+            it('is recycled at the base, whatever wears in the meantime', () => {
+                creep.memory.recycling = true
+                health = 0.1
+                creep.room = base as any
+                new RoleLogistics(creep).run()
+                expect(recycle.calledOnceWithExactly(creep)).to.equal(true)
+            })
+
+            it('does not start over on its way out of the mine', () => {
+                creep.memory.recycling = true
+                health = 0.1
+                new RoleLogistics(creep).run()
+                expect(moveToRoom.calledOnceWithExactly(creep, 'base')).to.equal(true)
+            })
+
+            it('dies if the mine was given up', () => {
+                ;(roomUtils.findMyRooms as SinonStub).returns([])
+                collect()
+                expect((creep as any).suicide.calledOnce).to.equal(true)
+            })
+
+            it('leaves other workers and repairers in a base alone', () => {
+                creep.memory.preference = 'worker'
+                collect()
+                creep.memory.preference = 'repairing'
+                room.controller.my = true
+                collect()
+                expect(addEnergyTask.calledTwice).to.equal(true)
+                expect(moveToRoom.called).to.equal(false)
             })
         })
 

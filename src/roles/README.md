@@ -30,6 +30,7 @@ Key features:
 -   Preference system: creeps can prefer specific task types (worker, hauler, builder, etc.)
 -   Automatic task assignment based on room needs
 -   Suicide mechanism for idle workers to free population cap
+-   The repairer of a mine goes to the base to be recycled once nothing there is below 90% health
 -   Visual emojis display current task and preference
 
 ### mason.ts

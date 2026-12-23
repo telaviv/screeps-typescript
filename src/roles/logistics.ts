@@ -27,6 +27,7 @@ import {
 } from './logistics-constants'
 import { fromBodyPlan, fromBodyPlanSafe } from 'utils/parts'
 import {
+    findMyRooms,
     getConstructionSites,
     hasHostileCreeps,
     hasNoSpawns,
@@ -53,7 +54,7 @@ import { isMiningTask } from 'tasks/mining/utils'
 import { isWorkTick } from 'storage-pacing'
 import { spawnCreep } from 'utils/spawn'
 import { stepOffRoad } from 'utils/parking'
-import { moveOffExitTile, wander } from 'utils/creep'
+import { moveOffExitTile, recycle, wander } from 'utils/creep'
 import { followMinePath } from 'utils/mine-travel'
 
 export const ROLE = 'logistics'
@@ -63,6 +64,11 @@ const SUICIDE_TIME = 40
 const RESPAWN_IDLE_LIMIT = 0
 /** Ticks idle before showing sleep emoji */
 const SLEEP_SAY_TIME = 10
+/**
+ * A mine's repairer is done once nothing there is worn below this. Something always is a little, so
+ * waiting for full health would keep it there for life.
+ */
+const REPAIRED_THRESHOLD = 0.9
 /** Controller downgrade threshold that triggers upgrading priority */
 
 /** Emoji display for each task type */
@@ -134,6 +140,10 @@ class RoleLogistics {
         // issue a move will leave the creep on the exit tile, causing the engine to teleport it
         // back to the previous room on the next tick and creating an infinite oscillation loop.
         if (moveOffExitTile(this.creep)) {
+            return
+        }
+        if (this.creep.memory.recycling) {
+            this.recycleAtBase()
             return
         }
         if (this.creep.memory.tasks.length > 0 || this.creep.memory.currentTask !== NO_TASK) {
@@ -217,6 +227,10 @@ class RoleLogistics {
     /** Attempts to find and collect energy from available sources */
     @profile
     private getResources(): void {
+        if (this.isMineRepaired()) {
+            this.recycleAtBase()
+            return
+        }
         const energyTask = addEnergyTask(this.creep, { includeMining: true })
         if (!energyTask && this.creep.room.name !== this.creep.memory.home) {
             // Nothing to collect on the way: keep going home. Falling back to no task would not
@@ -647,7 +661,11 @@ class RoleLogistics {
         const repairThreshold = this.creep.memory.noRepairLimit ? 1 : undefined
         const structure = EnergySinkManager.findRepairTarget(this.creep, repairThreshold)
         if (structure === null) {
-            this.assignWorkerPreference()
+            if (this.isMineRepaired()) {
+                this.recycleAtBase()
+            } else {
+                this.assignWorkerPreference()
+            }
             return
         }
 
@@ -662,6 +680,34 @@ class RoleLogistics {
             stepOffRoad(this.creep, { pos: structure.pos, range: 3 })
         } else {
             Logger.warning('logistics:repair:failure', this.creep.name, err)
+        }
+    }
+
+    /** Whether this is the repairer of the mine it is in, and has nothing left to do there */
+    private isMineRepaired(): boolean {
+        const { memory, room } = this.creep
+        return (
+            memory.preference === TASK_REPAIRING &&
+            room.name === memory.home &&
+            !room.controller?.my &&
+            !EnergySinkManager.canRepairNonWalls(room, REPAIRED_THRESHOLD)
+        )
+    }
+
+    /** Goes from its mine to the base to be recycled, which returns part of its energy */
+    private recycleAtBase(): void {
+        const { memory, room } = this.creep
+        memory.recycling = true
+        const base = findMyRooms().find((myRoom) =>
+            myRoom.memory.mines?.some(({ name }) => name === memory.home),
+        )
+        if (!base) {
+            // The mine was given up
+            this.creep.suicide()
+        } else if (room.name === base.name) {
+            recycle(this.creep)
+        } else {
+            moveToRoom(this.creep, base.name)
         }
     }
 

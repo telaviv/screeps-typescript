@@ -54,6 +54,8 @@ export interface LogisticsMemory extends ResourceCreepMemory {
     formerPreference?: LogisticsPreference // Added for base-repairer conversion
     noSuicide?: boolean
     noRepairLimit?: boolean
+    /** Set once a mine's repairer is done: it goes to the base to be recycled */
+    recycling?: boolean
 }
 
 export function isLogisticsCreep(creep: Creep): creep is LogisticsCreep {
