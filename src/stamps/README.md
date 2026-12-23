@@ -125,9 +125,10 @@ Special positions where creeps should stand:
 
 ### Controller Link
 
-The link goes on the tile with the most open tiles around it in upgrade range, then the closest to
-the controller, then the closest to the storage (`links.ts`). Ramparts cover it and every tile around
-it, as that is where the upgraders stand.
+The link goes on the tile where it can keep the most upgraders busy, then the one with the shortest
+walk from the storage (`links.ts`). How many that is depends on the open tiles around it in upgrade
+range, and on what the storage's link can send over that distance. Ramparts cover it and every tile
+around it, as that is where the upgraders stand.
 
 ## Usage
 

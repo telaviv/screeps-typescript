@@ -30,11 +30,11 @@ describe('controller link', () => {
     ): LinksResult =>
         calculateLinks(makeTerrain(isWall), makeBuildings(extra), points, [source], controller)
 
-    it('stands where all tiles around it are in upgrade range, closest to the storage', () => {
+    it('stands closest to the storage of the tiles that can keep as many upgraders busy', () => {
         const { controller: link, upgrader, storage } = plan(() => false)
-        expect(getRange(link, controller)).to.equal(2)
-        expect(link.y).to.equal(12)
-        expect(getRange(link, storage)).to.equal(11)
+        // Next to it are 5 tiles in upgrade range: 4 upgraders and the road
+        expect(link.y).to.equal(13)
+        expect(getRange(link, storage)).to.equal(10)
         expect(getRange(upgrader, link)).to.equal(1)
         expect(getRange(upgrader, controller)).to.be.at.most(3)
     })
@@ -44,11 +44,27 @@ describe('controller link', () => {
         expect(upgrader.y).to.equal(link.y - 1)
     })
 
-    it('goes where most tiles are open, even farther from the storage', () => {
-        // Below and beside the controller only every other tile is open
-        const isWall = (x: number, y: number) => y >= 9 && y <= 14 && (x + y) % 2 === 0
+    it('goes where more upgraders fit, even farther from the storage', () => {
+        // Below and beside the controller are only lanes, one tile wide
+        const isWall = (x: number, y: number) => y >= 9 && y <= 14 && x % 4 !== 0
         const { controller: link } = plan(isWall)
-        expect(link.y).to.equal(8)
+        expect(link.y).to.be.below(controller.y)
+    })
+
+    it('does not go farther away for more open tiles than it can feed upgraders on', () => {
+        // Below the controller only 5 tiles next to a link are in range, above it all 8
+        const isWall = (x: number, y: number) =>
+            (y === 11 && x > 24 && x < 36) || (y === 10 && (x < 28 || x > 45))
+        const { controller: link } = plan(isWall)
+        expect(link.y).to.equal(13)
+    })
+
+    it('counts the way around walls, not the distance', () => {
+        // Closest to the storage is left of the wall, but the way there leads around its upper end
+        const isWall = (x: number, y: number) =>
+            (x === 29 && y > 2 && y < 22) || (y === 21 && x < 29)
+        const { controller: link } = plan(isWall)
+        expect(link.x).to.be.above(29)
     })
 
     it('leaves roads and buildings out of the tiles it counts', () => {
@@ -63,7 +79,8 @@ describe('controller link', () => {
                 ['road', extensions.slice(5)],
             ],
         )
-        expect(link.y).to.not.equal(12)
+        // One tile up from where it stands without them
+        expect(link.y).to.equal(12)
         expect(extensions.map(toKey)).to.not.include(toKey(upgrader))
     })
 

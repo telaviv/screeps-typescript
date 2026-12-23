@@ -59,16 +59,19 @@ function sortByAdjacentContainers(positions: Position[], containers: Position[])
 /** How far from the controller a creep can upgrade it */
 export const UPGRADE_RANGE = 3
 
+/** WORK parts of an upgrader at RCL 5, the first level with a controller link: later it has more */
+const LINK_UPGRADER_WORK = 15
+
 /** Structures a creep can stand on */
 const WALKABLE_STRUCTURES: string[] = [STRUCTURE_ROAD, STRUCTURE_RAMPART, STRUCTURE_CONTAINER]
 
 /**
  * Finds the tile for the controller link, and the one the first upgrader stands on. The best link
- * has the most tiles around it that upgraders can work from. Among equals it is the one closest to
- * the controller, then the one closest to the storage. As a link is an obstacle, it goes nowhere
- * it would cut off part of the room, if there is another choice. The upgrader takes the tile with
- * the longest walk from the storage, out of the way of the others and of the hauler that fills a
- * container in place of the link. Returns null if there is no place for both.
+ * can keep the most upgraders busy, and among equals it has the shortest walk from the storage. As
+ * a link is an obstacle, it goes nowhere it would cut off part of the room, if there is another
+ * choice. The upgrader takes the tile with the longest walk from the storage, out of the way of the
+ * others and of the hauler that fills a container in place of the link. Returns null if there is no
+ * place for both.
  */
 function findControllerLink(
     terrain: Pick<RoomTerrain, 'get'>,
@@ -97,6 +100,15 @@ function findControllerLink(
     )
     const upgradeTiles = free.filter((pos) => getRange(pos, controller) <= UPGRADE_RANGE)
     const getSpots = (from: Position) => upgradeTiles.filter((pos) => getRange(pos, from) === 1)
+    // As many as have a tile next to the link, less the one with the road to it, and as the storage's
+    // link can feed: it sends less the farther away it is
+    const countUpgraders = (pos: Position) => {
+        const cooldown = LINK_COOLDOWN * Math.max(getRange(pos, storageLink), 1)
+        const sentPerTick = (LINK_CAPACITY * (1 - LINK_LOSS_RATIO)) / cooldown
+        const fed = Math.floor(sentPerTick / (LINK_UPGRADER_WORK * UPGRADE_CONTROLLER_POWER))
+        return Math.min(getSpots(pos).length - 1, fed)
+    }
+    // Reachable tiles come in the order of their walk from the storage, and sorting keeps that order
     const candidates = sortBy(
         free.filter(
             (pos) =>
@@ -104,11 +116,7 @@ function findControllerLink(
                 !isUnbuildableNextToExit(terrain, pos, STRUCTURE_LINK) &&
                 getSpots(pos).length > 0,
         ),
-        [
-            (pos) => -getSpots(pos).length,
-            (pos) => getRange(pos, controller),
-            (pos) => getRange(pos, storageLink),
-        ],
+        (pos) => -countUpgraders(pos),
     )
     const cutsNothingOff = (at: Position) =>
         findReachable([start], (pos) => isOpen(pos) && toKey(pos) !== toKey(at)).length ===
@@ -187,7 +195,7 @@ export function hasRoomForLinks(
  *
  * Determines and places the link network:
  * - Source links: Adjacent to source containers (prefers positions near multiple containers)
- * - Controller link: where the most upgraders can use it (see findControllerLink)
+ * - Controller link: where it can keep the most upgraders busy (see findControllerLink)
  * - Storage link: From bunker stamp (already placed)
  *
  * @param terrain Room terrain data
