@@ -79,7 +79,7 @@ export function getLimitedCapacity(room: Room): number {
 /**
  * The mines a base sends creeps to. A room it loots is left out until it is empty: loot brings more
  * energy for the spawn time, and may be gone later, while the sources refill. Defenders still go
- * there.
+ * there, and those who build its roads, which the looters use too.
  */
 export function findWorkedMines(room: Room, roomQuery: RoomQuery): MineManager[] {
     return roomQuery.getMineManagers().filter(({ name }) => name !== room.memory.loot?.target)

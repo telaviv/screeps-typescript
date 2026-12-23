@@ -345,16 +345,16 @@ function isWeakWall(structure: Structure): boolean {
     return structure.hits < Math.min(structure.hitsMax, STRONG_WALL_HITS)
 }
 
+/**
+ * Our construction sites in a room. Those of other players are not ours to build, and can only be
+ * removed in a room we own: counted here, one left in a mine would keep ours from ever being placed.
+ */
 export const getConstructionSites = wrap(
     (room: Room, opts?: FilterOptions<ConstructionSite, ConstructionSite>): ConstructionSite[] => {
-        return room.find(FIND_CONSTRUCTION_SITES, opts)
+        return room.find(FIND_MY_CONSTRUCTION_SITES, opts)
     },
     'room:getConstructionSites',
 )
-
-export function getMyConstructionSites(room: Room): ConstructionSite[] {
-    return room.find(FIND_MY_CONSTRUCTION_SITES)
-}
 
 export function getHostileConstructionSites(room: Room): ConstructionSite[] {
     return room.find(FIND_HOSTILE_CONSTRUCTION_SITES)

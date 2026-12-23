@@ -20,7 +20,7 @@ import { isLasting } from 'roles/harvester'
 import { DEFAULT_HAULER_ROUND_TRIP_TIME, haulerRoundTripTicks } from 'utils/mine-travel'
 import { getAllHarvesters, getCreeps, getLogisticsCreeps } from 'utils/creep'
 import { getNonObstacleNeighbors } from 'utils/room-position'
-import { findMyRooms, getHostileCreeps, getInjuredCreeps, getMyConstructionSites } from 'utils/room'
+import { findMyRooms, getConstructionSites, getHostileCreeps, getInjuredCreeps } from 'utils/room'
 import { World } from 'utils/world'
 
 /** Minimum reservation ticks before spawning more reservers */
@@ -663,7 +663,7 @@ export class MineManager {
             return 0
         }
         const progressLeft = sum(
-            getMyConstructionSites(this.room).map((site) => site.progressTotal - site.progress),
+            getConstructionSites(this.room).map((site) => site.progressTotal - site.progress),
         )
         const partsNeeded = Math.min(
             Math.ceil(progressLeft / PROGRESS_PER_BUILD_PART),

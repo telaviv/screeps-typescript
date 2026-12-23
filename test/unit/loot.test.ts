@@ -2,6 +2,7 @@ import { expect } from 'chai'
 import { restore, SinonStub, spy, stub } from 'sinon'
 
 import '../../src/managers/scout-manager'
+import BuildManager from '../../src/managers/build-manager'
 import * as creepUtils from '../../src/utils/creep'
 import * as roomUtils from '../../src/utils/room'
 import * as TimeCache from '../../src/utils/time-cache'
@@ -223,6 +224,29 @@ describe('looting', () => {
             expect(body.filter((part: string) => part === CARRY)).to.have.length(13)
             expect(body.filter((part: string) => part === MOVE)).to.have.length(13)
             expect(memory).to.deep.equal({ role: 'looter', home: 'W1N1', lootRoom: 'W2N1' })
+        })
+
+        it('has a MOVE for two CARRY once the roads of a mine lead there', () => {
+            const unfinished = new Set<string>()
+            stub(BuildManager, 'allRoadsBuilt').callsFake((room) => !unfinished.has(room.name))
+            const countCarry = () => {
+                const spawnCreep = spy()
+                roleLooter.create({ room: home, spawnCreep } as any, 1300)
+                return spawnCreep.firstCall.args[0].filter((part: string) => part === CARRY).length
+            }
+            // Finished roads say nothing about the way to a room that is not a mine of the base
+            home.memory.mines = [{ name: 'W1N2' }]
+            expect(countCarry()).to.equal(13)
+            home.memory.mines.push({ name: 'W2N1' })
+            expect(countCarry()).to.equal(16)
+            for (const name of ['W1N1', 'W2N1']) {
+                unfinished.add(name)
+                expect(countCarry()).to.equal(13)
+                unfinished.clear()
+            }
+            // Out of sight: whether its roads are finished is not known
+            delete Game.rooms.W2N1
+            expect(countCarry()).to.equal(13)
         })
     })
 

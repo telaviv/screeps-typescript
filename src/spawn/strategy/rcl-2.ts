@@ -635,6 +635,9 @@ function createWorkersForMines(
     capacity: number,
     roomQuery: RoomQuery,
 ): boolean {
+    if (createRoadWorkerForLootedMine(spawn, capacity, roomQuery)) {
+        return true
+    }
     // Mines without a harvester first, then the ones shortest of haulers
     const mines = sortBy(findWorkedMines(spawn.room, roomQuery), [
         (mm) => mm.hasEnoughHarvesters(),
@@ -702,6 +705,64 @@ function createMineHarvester(
     const capacity = Math.min(MINE_HARVESTER_CAPACITY, spawn.room.energyCapacityAvailable)
     roleHarvester.create(spawn, target.source, target.pos, { capacity, roadsBuilt, inMine: true })
     return true
+}
+
+/** Spawns a builder if the mine has more to build than its builders can handle */
+function createMineBuilder(
+    spawn: StructureSpawn,
+    capacity: number,
+    mineManager: MineManager,
+): boolean {
+    if (mineManager.hasEnoughConstructionParts()) {
+        return false
+    }
+    const parts = Math.max(mineManager.getMissingBuildParts(), MIN_MINE_BUILDER_PARTS)
+    RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, {
+        home: mineManager.name,
+        capacity: Math.min(capacity, parts * LOGISTICS_UNIT_COST),
+        // The source regularly runs dry, and the builder is still needed after that
+        noSuicide: true,
+    })
+    return true
+}
+
+/** Spawns a repairer if something in the mine is worn down and no one is there to repair it */
+function createMineRepairer(
+    spawn: StructureSpawn,
+    capacity: number,
+    mineManager: MineManager,
+): boolean {
+    if (!mineManager.needsRepairs() || mineManager.getRepairers().length > 0) {
+        return false
+    }
+    Logger.info('creating repairer', mineManager.name)
+    RoleLogistics.createCreep(spawn, TASK_REPAIRING, {
+        home: mineManager.name,
+        capacity: Math.min(capacity, MINE_REPAIRER_UNITS * LOGISTICS_UNIT_COST),
+        noRepairLimit: true,
+    })
+    return true
+}
+
+/**
+ * Spawns a builder or repairer for the roads of a mine that the base loots. The mine needs them
+ * afterwards anyway, and until then they let each looter carry more.
+ */
+function createRoadWorkerForLootedMine(
+    spawn: StructureSpawn,
+    capacity: number,
+    roomQuery: RoomQuery,
+): boolean {
+    const target = spawn.room.memory.loot?.target
+    const mineManager = roomQuery.getMineManagers().find(({ name }) => name === target)
+    if (!mineManager?.room || mineManager.needsProtection() || mineManager.isReservedByOther()) {
+        return false
+    }
+    const affordable = Math.min(capacity, spawn.room.energyAvailable)
+    return (
+        createMineBuilder(spawn, affordable, mineManager) ||
+        createMineRepairer(spawn, affordable, mineManager)
+    )
 }
 
 /**
@@ -822,14 +883,7 @@ const createMineWorkers = wrap(
             return true
         }
 
-        if (!mineManager.hasEnoughConstructionParts()) {
-            const parts = Math.max(mineManager.getMissingBuildParts(), MIN_MINE_BUILDER_PARTS)
-            RoleLogistics.createCreep(spawn, PREFERENCE_WORKER, {
-                home: mineManager.name,
-                capacity: Math.min(effectiveCapacity, parts * LOGISTICS_UNIT_COST),
-                // The source regularly runs dry, and the builder is still needed after that
-                noSuicide: true,
-            })
+        if (createMineBuilder(spawn, effectiveCapacity, mineManager)) {
             return true
         }
 
@@ -844,13 +898,7 @@ const createMineWorkers = wrap(
             return true
         }
 
-        if (mineManager.needsRepairs() && mineManager.getRepairers().length === 0) {
-            Logger.info('creating repairer', mineManager.name)
-            RoleLogistics.createCreep(spawn, TASK_REPAIRING, {
-                home: mineManager.name,
-                capacity: Math.min(capacity, MINE_REPAIRER_UNITS * LOGISTICS_UNIT_COST),
-                noRepairLimit: true,
-            })
+        if (createMineRepairer(spawn, capacity, mineManager)) {
             return true
         }
 

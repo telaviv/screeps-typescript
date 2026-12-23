@@ -2,6 +2,7 @@ import { expect } from 'chai'
 import { restore, stub, SinonStub } from 'sinon'
 
 import * as constructionFeatures from '../../src/construction-features'
+import * as loot from '../../src/loot'
 import BuildManager from '../../src/managers/build-manager'
 import * as roomUtils from '../../src/utils/room'
 import * as TimeCache from '../../src/utils/time-cache'
@@ -54,5 +55,47 @@ describe('mine roads with an edge tile in the plan', () => {
         expect(manager.ensureMineConstructionSites()).to.equal(true)
         const pos = makeSite.firstCall.args[0]
         expect([pos.x, pos.y]).to.deep.equal([20, 20])
+    })
+
+    describe('in a room someone else left', () => {
+        /** What is placed first in a mine without containers, with a site of theirs on (20, 20) */
+        const placeNext = () => {
+            const site = {
+                my: false,
+                structureType: STRUCTURE_CONTAINER,
+                pos: { x: 20, y: 20, isEqualTo: (x: number, y: number) => x === 20 && y === 20 },
+            }
+            const room = {
+                name: 'W1N1',
+                memory: { construction: { paused: false } },
+                controller: {},
+                find: (type: number) => (type === FIND_CONSTRUCTION_SITES ? [site] : []),
+                getTerrain: () => ({ get: () => 0 }),
+            } as unknown as Room
+            const points = { type: 'mine', sources: { source: { x: 30, y: 30 } } }
+            const road = [
+                { x: 20, y: 20 },
+                { x: 21, y: 20 },
+            ]
+            const manager = new BuildManager(room, {
+                type: 'mine',
+                features: { road },
+                points,
+            } as any)
+            ;(constructionFeatures.getStationaryPoints as SinonStub).returns(points)
+            manager.ensureMineConstructionSites()
+            const [pos, type] = makeSite.firstCall.args
+            return `${type} ${pos.x},${pos.y}`
+        }
+
+        it('builds the containers of the mine despite their construction sites', () => {
+            stub(loot, 'isBeingLooted').returns(false)
+            expect(placeNext()).to.equal('container 30,30')
+        })
+
+        it('starts with the roads while we loot it, on a tile without a site', () => {
+            stub(loot, 'isBeingLooted').returns(true)
+            expect(placeNext()).to.equal('road 21,20')
+        })
     })
 })

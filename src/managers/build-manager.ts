@@ -46,6 +46,7 @@ import {
 import { canAffordControllerContainer } from 'utils/controller-container'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
 import { profile, wrap } from 'utils/profiling'
+import { isBeingLooted } from 'loot'
 import { isUnbuildableNextToExit } from 'stamps/exits'
 import { Position } from 'types'
 
@@ -173,7 +174,8 @@ export default class BuildManager {
             return false
         }
 
-        if (this.canBuildSourceContainer()) {
+        // No one harvests while we loot the room, so only the roads are of use yet
+        if (!isBeingLooted(this.room.name) && this.canBuildSourceContainer()) {
             return this.buildNextSourceContainer()
         }
 
@@ -620,8 +622,10 @@ export default class BuildManager {
      * the first of them would be picked again and again, and nothing after it would be built.
      */
     private isBuildable(pos: Position, type: string): boolean {
-        // A tile takes one site at a time: a rampart has to wait for the building under it
-        if (getConstructionSites(this.room).some((site) => site.pos.isEqualTo(pos.x, pos.y))) {
+        // A tile takes one site at a time, no matter whose: a rampart has to wait for the building
+        // under it
+        const sites = this.room.find(FIND_CONSTRUCTION_SITES)
+        if (sites.some((site) => site.pos.isEqualTo(pos.x, pos.y))) {
             return false
         }
         if (pos.x > 1 && pos.x < 48 && pos.y > 1 && pos.y < 48) {

@@ -127,5 +127,53 @@ describe('a base with a room to loot', () => {
             strategy({ room } as any)
             expect(createDefender.calledOnce).to.equal(true)
         })
+
+        it(`sends workers for the roads of a mine it loots (${name} strategy)`, () => {
+            const mine = {
+                name: 'W2N1',
+                room: { name: 'W2N1' },
+                needsProtection: stub().returns(false),
+                isReservedByOther: () => false,
+                hasOnlyInvaderCore: () => true,
+                hasEnoughHarvesters: () => false,
+                haulerShortfallRatio: () => 0,
+                needsAttention: () => false,
+                hasEnoughConstructionParts: stub().returns(false),
+                getMissingBuildParts: () => 1,
+                needsRepairs: stub().returns(false),
+                getRepairers: stub().returns([]),
+            }
+            mines.returns([mine])
+            const room: any = {
+                name: 'W1N1',
+                energyAvailable: 1300,
+                energyCapacityAvailable: 1300,
+                controller: { level: 4 },
+                memory: { loot: { target: 'W2N1' } },
+                find: () => [],
+            }
+            const createCreep = RoleLogistics.createCreep as SinonStub
+            const sent = () => {
+                createCreep.resetHistory()
+                strategy({ room } as any)
+                return createCreep.args
+                    .filter(([, , opts]) => opts?.home === 'W2N1')
+                    .map(([, preference]) => preference)
+            }
+            // The haulers come first: they bring in the energy
+            expect(sent()).to.deep.equal([])
+            needed.returns(false)
+            expect(sent()).to.deep.equal(['worker'])
+            mine.needsProtection.returns(true)
+            expect(sent()).to.deep.equal([])
+            mine.needsProtection.returns(false)
+
+            mine.hasEnoughConstructionParts.returns(true)
+            expect(sent()).to.deep.equal([])
+            mine.needsRepairs.returns(true)
+            expect(sent()).to.deep.equal(['repairing'])
+            mine.getRepairers.returns([{}])
+            expect(sent()).to.deep.equal([])
+        })
     }
 })

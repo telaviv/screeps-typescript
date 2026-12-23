@@ -70,6 +70,8 @@ Key features:
 -   Takes energy first, then boosts, then the rest, from structures and ruins without a rampart
 -   Attackers and mine crews leave what holds loot standing until the haulers are done
 -   The base does not mine the room meanwhile, only defends it
+-   If the room is one of the base's mines, its roads are built first: looters then carry twice as
+    much for each MOVE
 
 ### remote-worker.ts
 

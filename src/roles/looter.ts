@@ -1,4 +1,5 @@
 import { canLoot, findPiles, finishLooting } from 'loot'
+import BuildManager from 'managers/build-manager'
 import { moveToRoom, moveWithinRoom } from 'utils/travel'
 import { fromBodyPlan } from 'utils/parts'
 import { getCreeps, recycle } from 'utils/creep'
@@ -103,6 +104,17 @@ export function isLoadedLooter(creep: Creep): boolean {
     return creep.memory.role === ROLE && creep.store.getUsedCapacity() > 0
 }
 
+/** Whether the way is a finished mine road: the room looted is one of the base's own mines */
+function hasRoadTo(home: Room, target: string): boolean {
+    const isMine = (home.memory.mines ?? []).some(({ name }) => name === target)
+    return (
+        isMine &&
+        !!Game.rooms[target] &&
+        BuildManager.allRoadsBuilt(home) &&
+        BuildManager.allRoadsBuilt(Game.rooms[target])
+    )
+}
+
 const roleLooter = {
     run: wrap((creep: Looter) => {
         new LooterCreep(creep).run()
@@ -113,14 +125,15 @@ const roleLooter = {
         return canLoot(room) && getCreeps(ROLE, room).length < (room.memory.loot?.haulers ?? 0)
     },
 
-    /** One MOVE for each CARRY: there are no roads to an abandoned room */
+    /** One MOVE for each CARRY, or for two on the roads of a mine */
     create(spawn: StructureSpawn, capacity: number): number {
         const { room } = spawn
         const loot = room.memory.loot
         if (!loot) {
             return ERR_INVALID_TARGET
         }
-        const body = fromBodyPlan(capacity, [CARRY, MOVE])
+        const plan = hasRoadTo(room, loot.target) ? [CARRY, CARRY, MOVE] : [CARRY, MOVE]
+        const body = fromBodyPlan(capacity, plan)
         return spawn.spawnCreep(body, `${ROLE}:${room.name}:${Game.time}`, {
             memory: { role: ROLE, home: room.name, lootRoom: loot.target } as LooterMemory,
         })
