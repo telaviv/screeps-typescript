@@ -14,6 +14,7 @@ import { LogisticsCreep } from './logistics-constants'
 import { fromBodyPlan } from 'utils/parts'
 import { getCreeps, moveOffExitTile, wander } from 'utils/creep'
 import { getStorageStructures, getVirtualControllerLink } from '../utils/virtual-storage'
+import { isAvoided } from 'utils/deadlock'
 import { isLabHaulTask } from 'tasks/lab-haul/utils'
 import { isMineralWithdrawTask } from 'tasks/mineral-withdraw/utils'
 import { parkOffRoad } from 'utils/parking'
@@ -185,11 +186,18 @@ export class EnergyHaulerCreep {
         const piles = room.find(FIND_DROPPED_RESOURCES, {
             filter: (resource) => resource.resourceType === RESOURCE_ENERGY,
         })
-        if (piles.some((pile) => PickupTarget.get(pile.id).resourcesAvailable() > MIN_LOAD)) {
+        if (
+            piles.some(
+                (pile) =>
+                    !isAvoided(this.creep, pile.id) &&
+                    PickupTarget.get(pile.id).resourcesAvailable() > MIN_LOAD,
+            )
+        ) {
             return true
         }
         return [...room.find(FIND_TOMBSTONES), ...room.find(FIND_RUINS)].some(
             (remains) =>
+                !isAvoided(this.creep, remains.id) &&
                 WithdrawObject.get(remains.id).resourcesAvailable(RESOURCE_ENERGY) >= MIN_LOAD,
         )
     }

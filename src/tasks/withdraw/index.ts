@@ -173,20 +173,12 @@ function getWithdrawable(task: WithdrawTask): Withdrawable {
     return Game.getObjectById(task.withdrawId) as Withdrawable
 }
 
-function isRuin(obj: any): boolean {
-    return (
-        Object.prototype.hasOwnProperty.call(obj, 'structure') &&
-        Object.prototype.hasOwnProperty.call(obj, 'ticksToDecay')
-    )
-}
-
-function isTombstone(obj: any): boolean {
-    return Object.prototype.hasOwnProperty.call(obj, 'deathTime')
-}
-
-function isTemporary(withdrawable: WithdrawObject): boolean {
-    const object = Game.getObjectById(withdrawable.withdrawable.id)
-    return isRuin(object) || isTombstone(object)
+/**
+ * Whether it is a tombstone or a ruin, whose energy is lost when it decays. The game defines these
+ * properties on the classes, so they are never the objects' own.
+ */
+function isTemporary({ withdrawable }: WithdrawObject): boolean {
+    return 'deathTime' in withdrawable || 'destroyTime' in withdrawable
 }
 
 /** Checks if a target is the room's storage or a container standing in for it */
@@ -211,9 +203,7 @@ const getEligibleTargets = wrap(
             temporary: isTemporary(target),
         }))
 
-        const nonEmpties = candidates.filter(
-            ({ available, temporary }) => available >= 50 || (available > 0 && temporary),
-        )
+        const nonEmpties = candidates.filter(({ available }) => available >= 50)
 
         const temporaries = nonEmpties.filter(({ temporary }) => temporary)
 
