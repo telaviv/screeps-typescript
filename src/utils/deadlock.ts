@@ -38,6 +38,13 @@ export function trackPosition(creep: Creep): void {
     creep.memory._dlPos = currentPosKey
 }
 
+/** Whether a creep is still where it was, after trying to move on for this many ticks */
+export function isHeldUp(creep: Creep, ticks: number): boolean {
+    const { x, y, roomName } = creep.pos
+    // eslint-disable-next-line no-underscore-dangle
+    return creep.memory._dlPos === `${x},${y},${roomName}` && (creep.memory._dlWait ?? 0) >= ticks
+}
+
 /** Whether a creep has stood still for GIVE_UP_STUCK_TICKS while trying to move */
 export function isStuck(creep: Creep): boolean {
     // eslint-disable-next-line no-underscore-dangle

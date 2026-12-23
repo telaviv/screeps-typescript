@@ -71,4 +71,9 @@ export interface RoadGraphObstacleEntry {
 export interface RoadGraph {
     nodes: { [key: string]: RoadGraphNode }
     obstacles: { [posKey: string]: RoadGraphObstacleEntry }
+    /**
+     * The roads a base's controller haulers take, from next to the storage to next to the
+     * controller link. Empty if no roads connect the two.
+     */
+    controllerPath?: Position[]
 }

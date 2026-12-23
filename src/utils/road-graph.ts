@@ -181,6 +181,27 @@ export function astar(
     return null
 }
 
+/**
+ * The shortest way over roads only, from a road next to one tile to a road next to another. Empty
+ * if no roads connect the two.
+ */
+export function findRoadsBetween(graph: RoadGraph, from: Position, to: Position): Position[] {
+    const roadsNextTo = (pos: Position): string[] =>
+        Object.keys(graph.nodes).filter((key) => {
+            const { x, y } = graph.nodes[key]
+            return Math.max(Math.abs(x - pos.x), Math.abs(y - pos.y)) === 1
+        })
+    const ends = new Set(roadsNextTo(to))
+    let best: string[] = []
+    for (const start of roadsNextTo(from)) {
+        const path = astar(graph, start, ends)
+        if (path && (best.length === 0 || path.length < best.length)) {
+            best = path
+        }
+    }
+    return best.map((key) => ({ x: graph.nodes[key].x, y: graph.nodes[key].y }))
+}
+
 export function findPathOnRoadGraph(
     graph: RoadGraph,
     start: Position,

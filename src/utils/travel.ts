@@ -9,13 +9,13 @@ import { MINE_PATH_ABANDON_THRESHOLD, ROAD_STUCK_THRESHOLD } from '../constants'
 import { MinePathEntry, getConstructionFeaturesV3, getMinePaths } from 'construction-features'
 import { MatrixCacheManager, SOFT_BLOCK_COST } from 'matrix-cache'
 import BuildManager from 'managers/build-manager'
-import { RoadGraph } from 'types'
+import { Position, RoadGraph } from 'types'
 import { MoveToReturnCode } from './creep'
 import { RoomType, getRoomType } from './room'
 import { safeRoomCallback } from './world'
 import { KEEPER_AVOID_RANGE, avoidKeeperAreas, crossesCutKeeperSide } from './keeper-areas'
 import { wrap } from './profiling'
-import { trackPosition } from './deadlock'
+import { isHeldUp, trackPosition } from './deadlock'
 import * as Logger from './logger'
 import { followMinePath, reverseMinePath } from './mine-travel'
 import { astar } from './road-graph'
@@ -697,6 +697,47 @@ export function moveTowardMinePathAvoidingStuck(
 
     // Not on road graph or no A* path — use cartographer
     return moveOntoMinePath(creep, stepsAhead)
+}
+
+/**
+ * Moves a creep along a fixed path in its room to a target next to the path's end. A creep that is
+ * not on the path joins it at the closest step, or further on if a creep stands there: going back
+ * would lead it to the creep it just went around. Only a creep that is held up leaves the path.
+ */
+export function moveAlongFixedPath(
+    creep: Creep,
+    path: Position[],
+    target: MoveTarget,
+): MoveToReturnCode {
+    const here = path.findIndex(({ x, y }) => x === creep.pos.x && y === creep.pos.y)
+    if (here === path.length - 1 || isHeldUp(creep, ROAD_STUCK_THRESHOLD)) {
+        return moveWithinRoom(creep, target)
+    }
+    if (creep.fatigue > 0) {
+        return ERR_TIRED
+    }
+    const stepTo = ({ x, y }: Position): CreepMoveReturnCode => {
+        trackPosition(creep)
+        return creep.move(creep.pos.getDirectionTo(x, y))
+    }
+    if (here !== -1) {
+        return stepTo(path[here + 1])
+    }
+    const ranges = path.map(({ x, y }) => creep.pos.getRangeTo(x, y))
+    const steps = path
+        .slice(ranges.lastIndexOf(Math.min(...ranges)))
+        .map(({ x, y }) => new RoomPosition(x, y, creep.room.name))
+        .filter((pos) => pos.lookFor(LOOK_CREEPS).length === 0)
+    if (steps.length === 0) {
+        return moveWithinRoom(creep, target)
+    }
+    if (creep.pos.getRangeTo(steps[0]) === 1) {
+        return stepTo(steps[0])
+    }
+    return moveWithinRoomToNearest(
+        creep,
+        steps.map((pos) => ({ pos, range: 0 })),
+    )
 }
 
 /** Moves within current room to the nearest of multiple targets, using per-room cost matrix */

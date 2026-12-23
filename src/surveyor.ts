@@ -24,7 +24,7 @@ import {
 } from 'construction-features'
 import { deltaToDirection } from 'utils/mine-travel'
 import BuildManager from 'managers/build-manager'
-import { buildRoadGraph, isRoadGraphCurrent } from 'utils/road-graph'
+import { buildRoadGraph, findRoadsBetween, isRoadGraphCurrent } from 'utils/road-graph'
 import {
     findSpawnlessRooms,
     findSpawnRooms,
@@ -948,10 +948,11 @@ export function getRoadGraphObstacleKeys(room: Room | string): Set<string> {
 /**
  * Lazily builds road graphs for rooms where all roads are now complete, and garbage-collects
  * graphs for rooms where roads are no longer all present (e.g. a road was destroyed).
- * Also rebuilds graphs when a building starts or stops covering a planned road.
+ * Also rebuilds graphs when a building starts or stops covering a planned road, and adds the path
+ * of the controller haulers to the graphs of bases.
  * Runs each survey tick for all currently visible rooms that have construction features.
  */
-const updateRoadGraphs = Profiling.wrap(() => {
+export const updateRoadGraphs = Profiling.wrap(() => {
     for (const room of Object.values(Game.rooms)) {
         const memory = Memory.rooms[room.name]
         if (!memory) continue
@@ -972,6 +973,14 @@ const updateRoadGraphs = Profiling.wrap(() => {
             ) {
                 Logger.warning('updateRoadGraphs:build', room.name)
                 memory.roadGraph = buildRoadGraph(features.features, obstacleKeys)
+            }
+            const storage = features.features[STRUCTURE_STORAGE]?.[0]
+            if (features.type === 'base' && storage && !memory.roadGraph.controllerPath) {
+                memory.roadGraph.controllerPath = findRoadsBetween(
+                    memory.roadGraph,
+                    storage,
+                    features.links.controller,
+                )
             }
         }
     }

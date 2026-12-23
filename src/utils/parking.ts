@@ -13,7 +13,7 @@ function isOnRoad(pos: RoomPosition): boolean {
 }
 
 /**
- * The closest tile a creep can park on: no wall, no road, no structure but a rampart, no
+ * The closest tile a creep can park on, a swamp only if there is nothing else: no wall, no road, no structure but a rampart, no
  * construction site, no creep, and not a point where a creep stands to work, like a harvest point.
  * @param maxRange - How far from the creep to look
  * @param near - What the tile has to be in range of, if anything
@@ -30,6 +30,7 @@ export function findParkingSpot(
     const right = Math.min(48, x + maxRange)
 
     const blocked = new Set<string>()
+    const swamps = new Set<string>()
     for (const item of creep.room.lookAtArea(top, left, bottom, right, true)) {
         const taken =
             (item.type === LOOK_TERRAIN && item.terrain === 'wall') ||
@@ -40,6 +41,8 @@ export function findParkingSpot(
             item.type === LOOK_POWER_CREEPS
         if (taken) {
             blocked.add(`${item.x},${item.y}`)
+        } else if (item.type === LOOK_TERRAIN && item.terrain === 'swamp') {
+            swamps.add(`${item.x},${item.y}`)
         }
     }
     const points = getStationaryPointsBase(creep.room)
@@ -64,7 +67,10 @@ export function findParkingSpot(
                 const { pos, range: nearRange } = near
                 if (Math.max(Math.abs(tx - pos.x), Math.abs(ty - pos.y)) > nearRange) continue
             }
-            const range = Math.max(Math.abs(tx - x), Math.abs(ty - y))
+            // Any swamp comes after every other tile: a loaded creep can take ten ticks to leave it
+            const range =
+                Math.max(Math.abs(tx - x), Math.abs(ty - y)) +
+                (swamps.has(`${tx},${ty}`) ? maxRange : 0)
             if (range < bestRange) {
                 best = { x: tx, y: ty }
                 bestRange = range
@@ -77,12 +83,13 @@ export function findParkingSpot(
 /**
  * Parks an idle creep off the road, so that it does not block the creeps that use it. A creep
  * already off the road stays put. Returns false if there is nowhere to park nearby.
+ * @param near - What the creep has to stay in range of, if anything
  */
-export function parkOffRoad(creep: Creep): boolean {
+export function parkOffRoad(creep: Creep, near?: MoveTarget): boolean {
     if (!isOnRoad(creep.pos)) {
         return true
     }
-    const spot = findParkingSpot(creep)
+    const spot = findParkingSpot(creep, PARKING_RANGE, near)
     if (!spot) {
         return false
     }

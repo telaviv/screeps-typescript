@@ -2,7 +2,12 @@ import { expect } from 'chai'
 
 import { ConstructionFeatures } from '../../../src/construction-features'
 import { RoadGraph } from '../../../src/types'
-import { astar, buildRoadGraph, findPathOnRoadGraph } from '../../../src/utils/road-graph'
+import {
+    astar,
+    buildRoadGraph,
+    findPathOnRoadGraph,
+    findRoadsBetween,
+} from '../../../src/utils/road-graph'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -429,5 +434,28 @@ describe('findPathOnRoadGraph', () => {
 
     it('graphKey helper produces expected format', () => {
         expect(graphKey(3, 7)).to.equal('3,7')
+    })
+})
+
+describe('findRoadsBetween', () => {
+    const from = { x: 10, y: 10 }
+    const to = { x: 15, y: 10 }
+
+    it('takes the shortest way from a road next to one tile to a road next to the other', () => {
+        const direct = [11, 12, 13, 14].map((x) => ({ x, y: 11 }))
+        const detour = [9, 10, 11, 12, 13, 14].map((x) => ({ x, y: x === 9 ? 10 : 8 }))
+        const graph = buildRoadGraph(features([...detour, ...direct]))
+        expect(findRoadsBetween(graph, from, to)).to.deep.equal(direct)
+        expect(findRoadsBetween(graph, to, from)).to.deep.equal([...direct].reverse())
+    })
+
+    it('is empty when the roads do not connect the two', () => {
+        const graph = buildRoadGraph(
+            features([
+                { x: 11, y: 10 },
+                { x: 14, y: 10 },
+            ]),
+        )
+        expect(findRoadsBetween(graph, from, to)).to.deep.equal([])
     })
 })

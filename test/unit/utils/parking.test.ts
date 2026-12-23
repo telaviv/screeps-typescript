@@ -51,6 +51,8 @@ describe('parking idle creeps off the road', () => {
         savedRoomPosition = (global as any).RoomPosition
         ;(global as any).RoomPosition = TestRoomPosition
         items = roadsAround()
+        ;(global as any).Game = { time: 1, rooms: { W1N1: { name: 'W1N1', memory: {} } } }
+        ;(global as any).Memory = { rooms: { W1N1: {} } }
         stub(constructionFeatures, 'getStationaryPointsBase').returns(null)
     })
 
@@ -91,6 +93,35 @@ describe('parking idle creeps off the road', () => {
         }
         const spot = findParkingSpot(creep())
         expect([spot!.x, spot!.y]).to.deep.equal([27, 27])
+    })
+
+    it('parks on a swamp only when there is nothing else', () => {
+        const swamp = (dx: number, dy: number) => ({
+            type: LOOK_TERRAIN,
+            terrain: 'swamp',
+            x: 25 + dx,
+            y: 25 + dy,
+        })
+        for (let dx = -5; dx <= 5; dx++) {
+            for (let dy = -5; dy <= 5; dy++) {
+                if (dx !== 5 || dy !== 5) items.push(swamp(dx, dy))
+            }
+        }
+        const spot = findParkingSpot(creep())
+        expect([spot!.x, spot!.y]).to.deep.equal([30, 30])
+
+        items.push(swamp(5, 5))
+        const last = findParkingSpot(creep())
+        expect(Math.max(Math.abs(last!.x - 25), Math.abs(last!.y - 25))).to.equal(2)
+    })
+
+    it('parks a waiting creep in range of what it waits for', () => {
+        const move = stub(travel, 'moveWithinRoom').returns(OK)
+        // Without a limit the first free tile is 2 to the top left, 7 from the target
+        const pos = new TestRoomPosition(30, 25, 'W1N1') as any
+        parkOffRoad(creep(), { pos, range: 5 })
+        const spot = move.firstCall.args[1].pos
+        expect(Math.max(Math.abs(spot.x - 30), Math.abs(spot.y - 25))).to.be.at.most(5)
     })
 
     it('never parks on a point where a creep stands to work', () => {

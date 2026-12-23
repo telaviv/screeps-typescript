@@ -45,6 +45,7 @@ describe('controller hauler', () => {
             rooms: { W1N1: room },
             getObjectById: () => null,
         }
+        ;(global as any).Memory = { rooms: {} }
         clearAll()
         stub(VirtualStorage, 'getVirtualControllerLink').callsFake(() => container)
         park = stub(Parking, 'parkOffRoad').returns(true)
@@ -131,11 +132,29 @@ describe('controller hauler', () => {
         expect(move.firstCall.args[1].pos).to.equal(container.pos)
     })
 
+    it('follows the stored path there and back once all roads are built', () => {
+        const path = [
+            { x: 22, y: 13 },
+            { x: 36, y: 22 },
+        ]
+        ;(global as any).Memory = { rooms: { W1N1: { roadGraph: { controllerPath: path } } } }
+        const follow = stub(Travel, 'moveAlongFixedPath').returns(OK)
+        run({ energy: 500, near: false })
+        expect(follow.firstCall.args[1]).to.deep.equal(path)
+        expect(follow.firstCall.args[2]).to.deep.equal({ pos: container.pos, range: 1 })
+        run({ near: false })
+        expect(follow.secondCall.args[1]).to.deep.equal([path[1], path[0]])
+        expect(follow.secondCall.args[2]).to.deep.equal({ pos: room.storage.pos, range: 1 })
+        expect(move.called).to.equal(false)
+    })
+
     it('waits near the container until its whole load fits', () => {
         free = 499
         const creep = run({ energy: 500 })
         expect(creep.transfer.called).to.equal(false)
         expect(park.called).to.equal(true)
+        // Any further away it would walk back to the container, and park again, over and over
+        expect(park.firstCall.args[1]).to.deep.equal({ pos: container.pos, range: 5 })
     })
 
     it('ends when a link has replaced the container', () => {

@@ -6,11 +6,12 @@ import {
 } from 'utils/controller-container'
 import { profile, wrap } from 'utils/profiling'
 import { PARKING_RANGE, parkOffRoad } from 'utils/parking'
+import { Position } from 'types'
 import { calculateParts as calculateUpgraderParts } from 'roles/static-upgrader'
 import { fromBodyPlan } from 'utils/parts'
 import { hasNoEnergy } from 'utils/energy-harvesting'
 import { moveOffExitTile } from 'utils/creep'
-import { moveWithinRoom } from 'utils/travel'
+import { moveAlongFixedPath, moveWithinRoom } from 'utils/travel'
 
 const ROLE = 'controller-hauler'
 
@@ -84,20 +85,34 @@ export class ControllerHaulerCreep {
             return
         }
         if (this.creep.withdraw(storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-            moveWithinRoom(this.creep, { pos: storage.pos, range: 1 })
+            this.moveNextTo(storage, [...this.getPath()].reverse())
         }
     }
 
-    /** Empties its load into the container, waiting next to the road until all of it fits */
+    /** Empties its load into the container, waiting off the road near it until all of it fits */
     private fill(container: StructureContainer): void {
         const load = this.creep.store.getUsedCapacity(RESOURCE_ENERGY)
         const fits = container.store.getFreeCapacity(RESOURCE_ENERGY) >= load
         if (!fits && this.creep.pos.inRangeTo(container, PARKING_RANGE)) {
-            parkOffRoad(this.creep)
+            // Parked any further away, it would set out for the container again
+            parkOffRoad(this.creep, { pos: container.pos, range: PARKING_RANGE })
             return
         }
         if (this.creep.transfer(container, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
-            moveWithinRoom(this.creep, { pos: container.pos, range: 1 })
+            this.moveNextTo(container, this.getPath())
+        }
+    }
+
+    /** The roads from the storage to the container, or none while not all roads are built */
+    private getPath(): Position[] {
+        return Memory.rooms[this.creep.memory.home]?.roadGraph?.controllerPath ?? []
+    }
+
+    private moveNextTo({ pos }: FeedingStorage, path: Position[]): void {
+        if (path.length > 0) {
+            moveAlongFixedPath(this.creep, path, { pos, range: 1 })
+        } else {
+            moveWithinRoom(this.creep, { pos, range: 1 })
         }
     }
 }
