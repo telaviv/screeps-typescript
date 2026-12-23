@@ -2,6 +2,7 @@ import { SinonStub, restore, stub } from 'sinon'
 import { expect } from 'chai'
 
 import * as CreepUtils from '../../../src/utils/creep'
+import * as parking from '../../../src/utils/parking'
 import * as spawnUtils from '../../../src/utils/spawn'
 import roleHarvester, { calculateParts } from '../../../src/roles/harvester'
 
@@ -66,41 +67,59 @@ describe('harvester while its container is missing', () => {
 
 describe('harvester arriving before the old one dies', () => {
     let originalRoomPosition: unknown
+    let park: SinonStub
 
-    beforeEach(() => (originalRoomPosition = (global as any).RoomPosition))
+    beforeEach(() => {
+        originalRoomPosition = (global as any).RoomPosition
+    })
 
     afterEach(() => {
         restore()
         ;(global as any).RoomPosition = originalRoomPosition
     })
 
-    const moves = (near: boolean, onSpot: string[]): boolean => {
+    /** Whether it walks to its spot from this many tiles away, with these creeps on the spot */
+    const moves = (distance: number, onSpot: string[]): boolean => {
         ;(global as any).RoomPosition = class {
             constructor(public x: number, public y: number, public roomName: string) {}
             lookFor = () => onSpot.map((role) => ({ my: true, memory: { role } }))
         }
         const move = stub(CreepUtils, 'moveToStationaryPoint').returns(OK)
+        park = stub(parking, 'parkOffRoad').returns(true)
         roleHarvester.run({
             name: 'harvester',
             room: { name: ROOM },
-            pos: { x: 29, y: 14, roomName: ROOM, inRangeTo: () => near },
+            pos: {
+                x: 30 - distance,
+                y: 14,
+                roomName: ROOM,
+                inRangeTo: (_: unknown, range: number) => distance <= range,
+            },
             memory: { role: 'harvester', pos: { x: 30, y: 14, roomName: ROOM }, tasks: [] },
         } as any)
         return move.called
     }
 
-    it('waits next to the spot while the old one is on it', () => {
-        expect(moves(true, ['harvester'])).to.equal(false)
-    })
+    // Two away as well: if it only waited next to the spot, it would leave a parking tile again
+    for (const distance of [1, 2]) {
+        it(`waits off the road ${distance} from the spot while the old one is on it`, () => {
+            expect(moves(distance, ['harvester'])).to.equal(false)
+            const [, near] = park.firstCall.args
+            expect([near.pos.x, near.pos.y, near.range]).to.deep.equal([30, 14, 2])
+        })
+    }
 
     it('walks up to it, and takes it once the old one is gone', () => {
-        expect(moves(false, ['harvester'])).to.equal(true)
+        expect(moves(3, ['harvester'])).to.equal(true)
         restore()
-        expect(moves(true, [])).to.equal(true)
+        expect(moves(1, [])).to.equal(true)
+        restore()
+        expect(moves(2, [])).to.equal(true)
+        expect(park.called).to.equal(false)
     })
 
     it('does not wait for another creep passing over it', () => {
-        expect(moves(true, ['energy-hauler'])).to.equal(true)
+        expect(moves(1, ['energy-hauler'])).to.equal(true)
     })
 })
 

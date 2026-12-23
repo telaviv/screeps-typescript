@@ -13,6 +13,7 @@ import { isPickupTask } from 'tasks/pickup/utils'
 import { isWithdrawTask } from 'tasks/withdraw/utils'
 import { moveToRoom } from 'utils/travel'
 import { moveToStationaryPoint } from 'utils/creep'
+import { parkOffRoad } from 'utils/parking'
 import { profile } from 'utils/profiling'
 import { spawnCreep } from 'utils/spawn'
 
@@ -23,6 +24,12 @@ const ROLE = 'harvester'
 
 /** Replacements are sent this long before a harvester dies, to cover spawning and travel */
 const REPLACEMENT_TICKS = 150
+
+/**
+ * How close to its spot a replacement waits. All tiles next to the spot can be roads, for the
+ * haulers that come to its container, so it may stay one further away.
+ */
+const WAITING_RANGE = 2
 
 /** Body plans for harvesters, sorted from largest to smallest */
 const BODY_PLANS = [
@@ -103,7 +110,9 @@ export class HarvesterCreep {
         }
 
         if (!this.isAtHarvestPos()) {
-            if (!this.isWaitingForSpot()) {
+            if (this.isWaitingForSpot()) {
+                parkOffRoad(this.creep, { pos: this.harvestPos, range: WAITING_RANGE })
+            } else {
                 this.moveToHarvestPos()
             }
             return
@@ -176,10 +185,10 @@ export class HarvesterCreep {
         )
     }
 
-    /** Whether it is next to its spot while the harvester it replaces still stands there */
+    /** Whether it is close to its spot while the harvester it replaces still stands there */
     private isWaitingForSpot(): boolean {
         return (
-            this.creep.pos.inRangeTo(this.harvestPos, 1) &&
+            this.creep.pos.inRangeTo(this.harvestPos, WAITING_RANGE) &&
             this.harvestPos
                 .lookFor(LOOK_CREEPS)
                 .some((creep) => creep.my && creep.memory.role === ROLE)

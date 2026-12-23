@@ -14,6 +14,7 @@ Key features:
 -   Harvests energy from assigned source at stationary position
 -   Transfers energy to nearby links when full
 -   Repairs containers at harvest position
+-   Waits off the road, close to its position, while the harvester it replaces still stands there
 -   Collects dropped energy and withdraws from containers
 -   Body plans scale from 1 WORK/1 MOVE up to 11 WORK/11 MOVE based on available energy
 
