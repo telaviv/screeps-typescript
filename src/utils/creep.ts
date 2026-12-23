@@ -257,18 +257,17 @@ export function getScouts(permanent = false): Scout[] {
     )
 }
 
-const harvesterCache: { [time: number]: Harvester[] } = {}
-export const getAllHarvesters = wrap((): Harvester[] => {
-    if (harvesterCache[Game.time]) {
-        return harvesterCache[Game.time]
-    }
-    const harvesters = Object.values(Game.creeps).filter((creep: Creep) => {
-        return creep.memory.role === 'harvester'
-    }) as Harvester[]
-
-    harvesterCache[Game.time] = harvesters
-    return harvesters
-}, 'creep:getAllHarvesters')
+export const getAllHarvesters = wrap(
+    (): Harvester[] =>
+        TimeCache.get(
+            'creep:getAllHarvesters',
+            () =>
+                Object.values(Game.creeps).filter(
+                    (creep: Creep) => creep.memory.role === 'harvester',
+                ) as Harvester[],
+        ),
+    'creep:getAllHarvesters',
+)
 
 export function getLogisticsCreeps(options: {
     room: Room
