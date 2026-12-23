@@ -326,14 +326,15 @@ export function countLasting(creeps: Creep[]): number {
 
 /**
  * Whether a room has work that calls for a general worker: something to build, or a rampart below
- * the fragile limit. Towers do the other repairs, so a room with one and no such work spares the
- * spawn time. Latent workers still come when the room has energy to spare.
+ * the fragile limit that no mason will see to (see needsMason). Towers do the other repairs, so a
+ * room with one and no such work spares the spawn time. Latent workers still come when the room has
+ * energy to spare.
  */
 export function hasGeneralWork(room: Room): boolean {
     return (
         getTowers(room).length === 0 ||
         room.find(FIND_MY_CONSTRUCTION_SITES).length > 0 ||
-        hasOwnFragileWall(room)
+        (isBelowStorageFloor(room) && hasOwnFragileWall(room))
     )
 }
 
@@ -553,9 +554,16 @@ export const linkStrategy = wrap((spawn: StructureSpawn): void => {
         return
     }
 
-    // With plenty of energy stored, minerals to sell are worth more than what the mines bring
-    if (isAboveStorageTarget(room) && createNeededMineralHarvester(spawn, capacity, roomQuery)) {
-        return
+    // With plenty of energy stored, minerals to sell and more upgrading are worth more than what the
+    // mines bring
+    if (isAboveStorageTarget(room)) {
+        if (createNeededMineralHarvester(spawn, capacity, roomQuery)) {
+            return
+        }
+        if (canCreateUpgrader && roleStaticUpgrader.isExtraNeeded(room)) {
+            roleStaticUpgrader.create(spawn, room.name, upgraderCapacity)
+            return
+        }
     }
 
     if (roomQuery.allRoadsBuilt() && Memory.miningEnabled) {

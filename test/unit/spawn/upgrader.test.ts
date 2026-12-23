@@ -12,6 +12,7 @@ import * as virtualStorage from '../../../src/utils/virtual-storage'
 import DefenseDepartment from '../../../src/defense-department'
 import { RoomManager } from '../../../src/managers/room-manager'
 import RoomQuery from '../../../src/spawn/room-query'
+import roleHarvester from '../../../src/roles/harvester'
 import SourcesManager from '../../../src/managers/sources-manager'
 import WarDepartment, { WarStatus } from '../../../src/war-department'
 import roleControllerHauler from '../../../src/roles/controller-hauler'
@@ -68,10 +69,16 @@ describe('upgraders in rooms with links', () => {
     })
 
     describe('hasGeneralWork', () => {
-        const roomWith = (found: { towers?: number; sites?: number; fragile?: boolean }) =>
+        const roomWith = (found: {
+            towers?: number
+            sites?: number
+            fragile?: boolean
+            stored?: number
+        }) =>
             ({
                 name: ROOM,
                 controller: { level: 6 },
+                storage: { store: { getUsedCapacity: () => found.stored ?? 60000 } },
                 find: (type: number, opts?: { filter: unknown }) => {
                     if (type === FIND_MY_CONSTRUCTION_SITES) {
                         return Array(found.sites ?? 0).fill({})
@@ -92,8 +99,10 @@ describe('upgraders in rooms with links', () => {
             expect(hasGeneralWork(roomWith({ towers: 1, sites: 1 }))).to.equal(true)
         })
 
-        it('has some while a rampart is below the fragile limit', () => {
-            expect(hasGeneralWork(roomWith({ towers: 1, fragile: true }))).to.equal(true)
+        it('leaves fragile ramparts to the mason, unless the base cannot afford one', () => {
+            expect(hasGeneralWork(roomWith({ towers: 1, fragile: true }))).to.equal(false)
+            const poor = roomWith({ towers: 1, fragile: true, stored: 40000 })
+            expect(hasGeneralWork(poor)).to.equal(true)
         })
 
         it('always has some without a tower to do the repairs', () => {
@@ -256,6 +265,48 @@ describe('upgraders in rooms with links', () => {
             const create = stub(roleStaticUpgrader, 'create').returns(OK)
             firstSpawned()
             expect(create.called).to.equal(true)
+        })
+
+        describe('with an upgrader at the link and a mine without a harvester', () => {
+            let createUpgrader: SinonStub
+            let createHarvester: SinonStub
+
+            beforeEach(() => {
+                ;(global as any).Memory = { rooms: {}, creeps: {}, miningEnabled: true }
+                addCreep('logistics', PREFERENCE_WORKER)
+                addStaticUpgrader(1500)
+                canCreateStatic.returns(true)
+                stub(roleStaticUpgrader, 'isExtraNeeded').returns(true)
+                stub(RoomQuery.prototype, 'getMineManagers').returns([
+                    {
+                        name: 'W2N1',
+                        needsProtection: () => false,
+                        hasEnoughHarvesters: () => false,
+                        haulerShortfallRatio: () => 0,
+                        needsAttention: () => true,
+                        getNextHarvesterTarget: () => ({ source: 'source', pos: { x: 1, y: 1 } }),
+                    },
+                ] as any)
+                createUpgrader = stub(roleStaticUpgrader, 'create').returns(OK)
+                createHarvester = stub(roleHarvester, 'create').returns(OK)
+            })
+
+            const store = (energy: number) =>
+                Object.assign(room, { storage: { store: { getUsedCapacity: () => energy } } })
+
+            it('spawns another upgrader first with more stored than the target', () => {
+                store(200000)
+                firstSpawned()
+                expect(createUpgrader.called).to.equal(true)
+                expect(createHarvester.called).to.equal(false)
+            })
+
+            it('sees to the mine first otherwise', () => {
+                store(100000)
+                firstSpawned()
+                expect(createHarvester.called).to.equal(true)
+                expect(createUpgrader.called).to.equal(false)
+            })
         })
 
         it('does not replace it earlier than that, nor twice', () => {
