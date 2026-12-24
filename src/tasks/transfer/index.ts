@@ -84,12 +84,16 @@ export const makeRequest = wrap(
  */
 function takeOverDelivery(creep: ResourceCreep): AnyStoreStructure | null {
     const room = creep.room
-    const storageIds = new Set(getStorageStructures(room.name).map((s) => s.id as string))
     const claims = TransferStructure.getAllStructures()
-    const targets = sortBy(
-        [...getSpawns(room), ...getExtensions(room), ...getTowers(room)],
-        (structure) => creep.pos.getRangeTo(structure),
+    // Idle creeps get here every tick, mostly while nobody is delivering anything
+    const claimed = [...getSpawns(room), ...getExtensions(room), ...getTowers(room)].filter(
+        ({ id }) => claims[id],
     )
+    if (claimed.length === 0) {
+        return null
+    }
+    const storageIds = new Set(getStorageStructures(room.name).map((s) => s.id as string))
+    const targets = sortBy(claimed, (structure) => creep.pos.getRangeTo(structure))
     for (const structure of targets) {
         const transfer = claims[structure.id]
         if (!transfer || storageIds.has(structure.id)) {

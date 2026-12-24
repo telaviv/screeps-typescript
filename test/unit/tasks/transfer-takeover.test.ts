@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { restore, stub } from 'sinon'
+import { restore, spy, stub } from 'sinon'
 
 import * as roomUtils from '../../../src/utils/room'
 import * as virtualStorage from '../../../src/utils/virtual-storage'
@@ -88,6 +88,15 @@ describe('taking over a delivery', () => {
         spawn.store.getFreeCapacity = () => 0
         expect(makeRequest(Game.creeps.near as any)).to.equal(null)
         expect(far.memory.tasks).to.have.length(1)
+        spawn.store.getFreeCapacity = () => 300
+    })
+
+    it('does not search while nobody is delivering', () => {
+        spawn.store.getFreeCapacity = () => 0
+        const idle = creep('idle', 22)
+        const range = spy(idle.pos, 'getRangeTo')
+        expect(makeRequest(idle)).to.equal(null)
+        expect(range.called).to.equal(false)
         spawn.store.getFreeCapacity = () => 300
     })
 

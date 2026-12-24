@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { restore, stub } from 'sinon'
+import { restore, spy, stub } from 'sinon'
 
 import * as constructionFeatures from '../../../src/construction-features'
 import { MatrixCacheManager } from '../../../src/matrix-cache'
@@ -319,6 +319,26 @@ describe('a gap one tile wide', () => {
         GLOBALS.forEach((name, i) => ((global as any)[name] = saved[i]))
         Object.assign(Room, { Terrain: savedTerrain })
         MatrixCacheManager.clearCaches(true)
+    })
+
+    it('makes a cost matrix to search for a path, not at each step', () => {
+        const matrices = spy(MatrixCacheManager, 'getRoomMatrix')
+        const countMatrices = (step: () => void) =>
+            [1, 2, 3].map(() => {
+                matrices.resetHistory()
+                step()
+                endTick()
+                return matrices.callCount
+            })
+        const worker = addCreep('worker', 3, 8)
+        // The last time is to choose between the tiles to end on
+        expect(countMatrices(() => work(worker))).to.deep.equal([1, 0, 1])
+        expect(xy(worker.pos)).to.deep.equal({ x: 6, y: 5 })
+
+        const hauler = addCreep('hauler', 2, 9)
+        const target = { pos: new RoomPosition(6, 6, ROOM), range: 1 }
+        expect(countMatrices(() => moveWithinRoom(hauler, target))).to.deep.equal([1, 0, 1])
+        expect(xy(hauler.pos)).to.deep.equal({ x: 5, y: 6 })
     })
 
     it('lets a worker in over the road, and off it once it can build', () => {

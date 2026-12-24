@@ -46,6 +46,7 @@ import {
     isControllerLinkAllowed,
 } from 'managers/link-manager'
 import { canAffordControllerContainer } from 'utils/controller-container'
+import { checkRoads } from 'utils/road-graph'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
 import { profile, wrap } from 'utils/profiling'
 import { isBeingLooted } from 'loot'
@@ -120,15 +121,14 @@ export default class BuildManager {
     }
 
     /**
-     * Checks if all planned roads are built.
+     * Checks if all planned roads are built, or were a few ticks ago (see checkRoads).
      * @param room - The room to check
      */
     static allRoadsBuilt(room: Room): boolean {
-        const buildManager = BuildManager.get(room)
-        if (!buildManager) {
-            return false
-        }
-        return buildManager.getNextRoad() === undefined
+        return checkRoads(room.name, () => {
+            const buildManager = BuildManager.get(room)
+            return !!buildManager && buildManager.getNextRoad() === undefined
+        })
     }
 
     /** Removes enemy construction sites from the room */

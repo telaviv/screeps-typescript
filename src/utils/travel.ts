@@ -797,9 +797,9 @@ export const moveWithinRoomToNearest = wrap(
         const moveCount = creep.getActiveBodyparts(MOVE)
         const totalCount = creep.body.length
         const roadPreferred = moveCount / totalCount < 0.5
-        const matrix = MatrixCacheManager.getRoomMatrix(roomName, roadPreferred)
+        // Made only when a path is searched for: a creep with a path does not need it
         const nRoomCallback = (rn: string): CostMatrix | boolean =>
-            rn === roomName ? matrix : false
+            rn === roomName ? MatrixCacheManager.getRoomMatrix(roomName, roadPreferred) : false
         const nRouteCallback = (_from: string, toRoom: string): number | undefined =>
             toRoom === roomName ? undefined : Infinity
         return moveTo(
@@ -895,10 +895,11 @@ export const moveWithinRoom = wrap(
         const moveCount = creep.getActiveBodyparts(MOVE)
         const totalCount = creep.body.length
         const roadPreferred = moveCount / totalCount < 0.5
-        const matrix = MatrixCacheManager.getRoomMatrix(creep.room.name, roadPreferred)
+        const currentRoom = creep.room.name
+        // Made only when a path is searched for: a creep with a path does not need it
         const nRoomCallback = (roomName: string): CostMatrix | boolean => {
             if (roomName === target.pos.roomName) {
-                return matrix
+                return MatrixCacheManager.getRoomMatrix(currentRoom, roadPreferred)
             }
             return false
         }
@@ -944,20 +945,22 @@ export const moveToParkingSpot = wrap(
         const range = target.range ?? 1
         const roadPreferred = creep.getActiveBodyparts(MOVE) / creep.body.length < 0.5
 
-        const baseMatrix = MatrixCacheManager.getRoomMatrix(roomName, roadPreferred)
-        const matrix = baseMatrix.clone()
-
-        const roads = target.pos.findInRange(FIND_STRUCTURES, range, {
-            filter: (s: Structure) => s.structureType === STRUCTURE_ROAD,
-        })
-        for (const { pos } of roads) {
-            if (matrix.get(pos.x, pos.y) < SOFT_BLOCK_COST) {
-                matrix.set(pos.x, pos.y, SOFT_BLOCK_COST)
+        // Called only when a path is searched for: a creep with a path does not need the matrix
+        const makeMatrix = (): CostMatrix => {
+            const matrix = MatrixCacheManager.getRoomMatrix(roomName, roadPreferred).clone()
+            const roads = target.pos.findInRange(FIND_STRUCTURES, range, {
+                filter: (s: Structure) => s.structureType === STRUCTURE_ROAD,
+            })
+            for (const { pos } of roads) {
+                if (matrix.get(pos.x, pos.y) < SOFT_BLOCK_COST) {
+                    matrix.set(pos.x, pos.y, SOFT_BLOCK_COST)
+                }
             }
+            return matrix
         }
 
         const nRoomCallback = (rn: string): CostMatrix | boolean =>
-            rn === roomName ? matrix : false
+            rn === roomName ? makeMatrix() : false
         const nRouteCallback = (_from: string, toRoom: string): number | undefined =>
             toRoom === roomName ? undefined : Infinity
 

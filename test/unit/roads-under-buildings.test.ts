@@ -2,11 +2,19 @@ import { Game } from './mock'
 global.Game = Game
 
 import { expect } from 'chai'
+import { stub } from 'sinon'
 
 import { ConstructionFeatures } from '../../src/construction-features'
 import BuildManager from '../../src/managers/build-manager'
 import { MatrixCacheManager } from '../../src/matrix-cache'
-import { astar, buildRoadGraph, isRoadGraphCurrent } from '../../src/utils/road-graph'
+import {
+    ROAD_CHECK_INTERVAL,
+    astar,
+    buildRoadGraph,
+    checkRoads,
+    clearRoadGraph,
+    isRoadGraphCurrent,
+} from '../../src/utils/road-graph'
 import * as TimeCache from '../../src/utils/time-cache'
 
 /**
@@ -158,6 +166,21 @@ describe('roads under buildings', () => {
 
         it('wants the road once the spawn is gone', () => {
             expect(allRoadsBuilt(otherRoads)).to.equal(false)
+        })
+
+        it('looks at the roads only every few ticks, or when they are planned again', () => {
+            const look = stub().returns(true)
+            clearRoadGraph()
+            for (let i = 0; i < ROAD_CHECK_INTERVAL; i++) {
+                expect(checkRoads(ROOM, look)).to.equal(true)
+                Game.time++
+            }
+            expect(look.callCount).to.equal(1)
+            look.returns(false)
+            expect(checkRoads(ROOM, look)).to.equal(false)
+            clearRoadGraph(ROOM)
+            look.returns(true)
+            expect(checkRoads(ROOM, look)).to.equal(true)
         })
     })
 })

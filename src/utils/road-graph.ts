@@ -22,13 +22,34 @@ export function setRoadGraph(roomName: string, graph: RoadGraph): void {
     roadGraphs.set(roomName, graph)
 }
 
-/** Forgets a room's road graph, or that of every room */
+/** Forgets a room's road graph and whether its roads are built, or those of every room */
 export function clearRoadGraph(roomName?: string): void {
     if (roomName === undefined) {
         roadGraphs.clear()
+        roadChecks.clear()
     } else {
         roadGraphs.delete(roomName)
+        roadChecks.delete(roomName)
     }
+}
+
+/**
+ * Ticks between looks at whether a room's roads are all built. Looking at every road took 3.6 CPU a
+ * tick over 43 rooms. A road that is gone only slows creeps down until it is noticed.
+ */
+export const ROAD_CHECK_INTERVAL = 10
+
+const roadChecks = new Map<string, { time: number; built: boolean }>()
+
+/** Whether a room's roads are all built, as of the last look, at most ROAD_CHECK_INTERVAL ago */
+export function checkRoads(roomName: string, look: () => boolean): boolean {
+    const last = roadChecks.get(roomName)
+    if (last && Game.time - last.time < ROAD_CHECK_INTERVAL) {
+        return last.built
+    }
+    const built = look()
+    roadChecks.set(roomName, { time: Game.time, built })
+    return built
 }
 
 /**
