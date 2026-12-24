@@ -11,6 +11,7 @@ import roleRemoteHauler from '../../../src/roles/remote-hauler'
 
 describe('body of a remote hauler', () => {
     beforeEach(() => {
+        ;(global as any).Game = { ...(global as any).Game, creeps: {} }
         stub(constructionFeatures, 'getStationaryPointsMine').returns({ sources: {} } as any)
     })
 

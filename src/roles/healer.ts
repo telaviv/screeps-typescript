@@ -6,6 +6,7 @@ import { Attacker } from './attacker'
 import { fromBodyPlan } from 'utils/parts'
 import { getInjuredCreeps } from 'utils/room'
 import { wrap } from 'utils/profiling'
+import { createCreepName } from 'utils/creep-name'
 
 const ROLE = 'healer'
 
@@ -109,7 +110,7 @@ const roleHealer = {
                 padding: { plan: [TOUGH, MOVE] },
             })
         }
-        return spawnManager.spawnCreep(body, `${ROLE}:${Game.time}`, {
+        return spawnManager.spawnCreep(body, createCreepName(ROLE), {
             memory: {
                 role: ROLE,
                 home: spawnManager.room.name,

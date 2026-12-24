@@ -4,6 +4,7 @@ import { createTravelTask, run as travelTaskRunner } from 'tasks/travel'
 import { profile, wrap } from 'utils/profiling'
 import { LogisticsCreep } from './logistics-constants'
 import { isTravelTask } from 'tasks/travel/utils'
+import { createCreepName } from 'utils/creep-name'
 
 const ROLE = 'scout'
 
@@ -60,7 +61,7 @@ const roleScout = {
         opts: SpawnOptions = {},
         waypoints?: string[],
     ): number {
-        const name = `${ROLE}:${Game.time}`
+        const name = createCreepName(ROLE)
         const tasks = [
             ...(waypoints ?? []).map((room) => createTravelTask(name, room, false, true)),
             createTravelTask(name, destination, permanent),

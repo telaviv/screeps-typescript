@@ -7,7 +7,7 @@ import {
     getStationaryPointsBase,
 } from 'construction-features'
 import { Position } from 'types'
-import autoIncrement from 'utils/autoincrement'
+import { createCreepName } from 'utils/creep-name'
 import { fromBodyPlanSafe } from 'utils/parts'
 import { findBoostLab } from 'managers/lab-manager'
 import { getUpgraderSpots } from 'utils/upgrader-spots'
@@ -220,13 +220,9 @@ const roleStaticUpgrader = {
             )
             throw new Error(`failed to create static-upgrader room ${roomName}`)
         }
-        const err = spawnManager.spawnCreep(
-            parts,
-            `${ROLE}:${spawnManager.room.name}:${autoIncrement()}`,
-            {
-                memory,
-            },
-        )
+        const err = spawnManager.spawnCreep(parts, createCreepName(ROLE, spawnManager.room.name), {
+            memory,
+        })
         return err
     },
 

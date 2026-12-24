@@ -168,6 +168,10 @@ describe('rebalancer deliveries', () => {
 })
 
 describe('rebalancer body', () => {
+    beforeEach(() => {
+        ;(global as any).Game = { ...(global as any).Game, creeps: {} }
+    })
+
     const bodyFor = (roadsBuilt: boolean, maxCarry?: number): BodyPartConstant[] => {
         let body: BodyPartConstant[] = []
         const spawn = {

@@ -16,7 +16,7 @@ import { getEnergy, hasNoEnergy } from 'utils/energy-harvesting'
 import { moveToRoom, moveToParkingSpot } from 'utils/travel'
 import { stepOffRoad } from 'utils/parking'
 import { profile, wrap } from 'utils/profiling'
-import autoIncrement from 'utils/autoincrement'
+import { createCreepName } from 'utils/creep-name'
 import { getWorkInterval } from 'storage-pacing'
 import { fromBodyPlan } from 'utils/parts'
 import RoomQuery from 'spawn/room-query'
@@ -272,18 +272,14 @@ export default {
             ? [CARRY, WORK, MOVE]
             : [CARRY, WORK, MOVE, MOVE]
         const parts = fromBodyPlan(capacity, plan)
-        return spawnManager.spawnCreep(
-            parts,
-            `${ROLE}:${spawnManager.room.name}:${autoIncrement()}`,
-            {
-                memory: {
-                    role: ROLE,
-                    home: spawnManager.room.name,
-                    tasks: [],
-                    idleTimestamp: null,
-                    repairTarget: null,
-                } as MasonMemory,
-            },
-        )
+        return spawnManager.spawnCreep(parts, createCreepName(ROLE, spawnManager.room.name), {
+            memory: {
+                role: ROLE,
+                home: spawnManager.room.name,
+                tasks: [],
+                idleTimestamp: null,
+                repairTarget: null,
+            } as MasonMemory,
+        })
     },
 }

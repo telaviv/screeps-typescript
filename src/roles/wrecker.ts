@@ -3,6 +3,7 @@ import * as Logger from 'utils/logger'
 import { moveTo, moveToRoom } from 'utils/travel'
 import { fromBodyPlan } from 'utils/parts'
 import { wrap } from 'utils/profiling'
+import { createCreepName } from 'utils/creep-name'
 
 const ROLE = 'wrecker'
 
@@ -62,7 +63,7 @@ const roleWrecker = {
 
     create(spawnManager: SpawnManager, roomName: string): number {
         const capacity = spawnManager.room.energyCapacityAvailable
-        return spawnManager.spawnCreep(calculateParts(capacity), `${ROLE}:${Game.time}`, {
+        return spawnManager.spawnCreep(calculateParts(capacity), createCreepName(ROLE), {
             memory: {
                 role: ROLE,
                 home: spawnManager.room.name,

@@ -3,7 +3,7 @@ import includes from 'lodash/includes'
 
 import * as Logger from 'utils/logger'
 import { moveToRoom, moveWithinRoom } from 'utils/travel'
-import autoIncrement from 'utils/autoincrement'
+import { createCreepName } from 'utils/creep-name'
 import { clearConstructionSites } from 'utils/room'
 import { getNonObstacleNeighbors } from 'utils/room-position'
 import { fromBodyPlanSafe } from 'utils/parts'
@@ -149,7 +149,7 @@ const roleClaimer = {
             memory.reserve = true
         }
 
-        const err = spawnManager.spawnCreep(parts, `${ROLE}:${autoIncrement()}`, {
+        const err = spawnManager.spawnCreep(parts, createCreepName(ROLE), {
             memory,
         })
         return err

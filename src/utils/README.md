@@ -221,6 +221,14 @@ Key features:
 -   `getClosestRoom(origin, targets, maxDistance)`: Find nearest room
 -   Room exit and neighbor calculations
 
+#### creep-name.ts
+
+Names for new creeps.
+
+**Key Functions:**
+
+-   `createCreepName(role, room?)`: Free name ending in a 3-character code, like `scout:3cx`
+
 #### autoincrement.ts
 
 **Purpose**: Auto-incrementing ID generator.

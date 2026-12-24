@@ -18,6 +18,7 @@ import { profile, wrap } from 'utils/profiling'
 import { wander } from 'utils/creep'
 import { pruneStaleMoveFromPositions } from 'construction-movement'
 import { getConstructionFeaturesV3 } from 'construction-features'
+import { createCreepName } from 'utils/creep-name'
 
 const ROLE = 'remote-worker'
 
@@ -332,7 +333,7 @@ export default {
         capacity = capacity || spawnManager.room.energyCapacityAvailable
         const parts = fromBodyPlan(capacity, [CARRY, MOVE], { fixed: [WORK, MOVE] })
         const sortedParts = [...parts.slice(1), parts[0]]
-        return spawnManager.spawnCreep(sortedParts, `${ROLE}:${Game.time}`, {
+        return spawnManager.spawnCreep(sortedParts, createCreepName(ROLE), {
             memory: {
                 role: ROLE,
                 home: destination,

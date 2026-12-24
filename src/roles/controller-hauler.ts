@@ -13,6 +13,7 @@ import { fromBodyPlan } from 'utils/parts'
 import { hasNoEnergy } from 'utils/energy-harvesting'
 import { moveOffExitTile } from 'utils/creep'
 import { moveAlongFixedPath, moveWithinRoom } from 'utils/travel'
+import { createCreepName } from 'utils/creep-name'
 
 const ROLE = 'controller-hauler'
 
@@ -161,7 +162,7 @@ const roleControllerHauler = {
         const body = roadsBuilt
             ? fromBodyPlan(capacity, [CARRY, CARRY, MOVE], { maxCopies: Math.ceil(carryParts / 2) })
             : fromBodyPlan(capacity, [CARRY, MOVE], { maxCopies: carryParts })
-        return spawnManager.spawnCreep(body, `${ROLE}:${room.name}:${Game.time}`, {
+        return spawnManager.spawnCreep(body, createCreepName(ROLE, room.name), {
             memory: {
                 role: ROLE,
                 home: room.name,

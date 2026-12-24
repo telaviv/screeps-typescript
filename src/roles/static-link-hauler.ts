@@ -9,7 +9,7 @@ import {
 import { getRenewInformation, moveToStationaryPoint } from 'utils/creep'
 import LinkManager from 'managers/link-manager'
 import { Position } from 'types'
-import autoIncrement from 'utils/autoincrement'
+import { createCreepName } from 'utils/creep-name'
 import { fromBodyPlanSafe } from 'utils/parts'
 import { hasNoEnergy } from 'utils/energy-harvesting'
 import { wrap } from 'utils/profiling'
@@ -272,7 +272,7 @@ const roleStaticLinkHauler = {
             )
             throw new Error(`failed to create static-link-hauler room ${roomName}`)
         }
-        const err = spawnManager.spawnCreep(parts, `${ROLE}:${roomName}:${autoIncrement()}`, {
+        const err = spawnManager.spawnCreep(parts, createCreepName(ROLE, roomName), {
             memory,
         })
         return err

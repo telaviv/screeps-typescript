@@ -18,6 +18,7 @@ import { moveOffExitTile, recycle } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
 import { recordRebalancerDelivery, recordRebalancerIdle } from 'rebalancer-control'
 import { topUpNearby } from 'utils/top-up'
+import { createCreepName } from 'utils/creep-name'
 
 const ROLE = 'rebalancer'
 
@@ -213,7 +214,7 @@ const roleRebalancer = {
         if (!capacity) {
             capacity = spawnManager.room.energyAvailable
         }
-        const name = `${ROLE}:${spawnManager.room.name}:${Game.time}`
+        const name = createCreepName(ROLE, spawnManager.room.name)
         const body = roadsBuilt
             ? fromBodyPlan(capacity, [CARRY, CARRY, MOVE], { maxCopies: maxCarry / 2 })
             : fromBodyPlan(capacity, [CARRY, MOVE], { maxCopies: maxCarry })

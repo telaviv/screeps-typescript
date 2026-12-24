@@ -23,6 +23,7 @@ import { PickupTarget } from 'tasks/pickup/target'
 import { WithdrawObject } from 'tasks/withdraw/object'
 import { isEnergyRestricted } from 'spawn/strategy/utils'
 import { profile } from 'utils/profiling'
+import { createCreepName } from 'utils/creep-name'
 
 const ROLE = 'energy-hauler'
 const MAX_CARRY_CAPACITY = 5000
@@ -430,7 +431,7 @@ const roleEnergyHauler = {
         if (!capacity) {
             capacity = spawnManager.room.energyCapacityAvailable
         }
-        const name = `${ROLE}:${spawnManager.room.name}:${Game.time}`
+        const name = createCreepName(ROLE, spawnManager.room.name)
         let maxCopies = MAX_CARRY_CAPACITY / CARRY_CAPACITY
         let bodyPlan = [CARRY, MOVE]
         if (roadsBuilt) {

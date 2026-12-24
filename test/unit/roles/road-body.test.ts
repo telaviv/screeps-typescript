@@ -43,7 +43,7 @@ describe('road bodies', () => {
     })
 
     it('gives a mason the road body once the roads are built', () => {
-        ;(global as any).Game = { ...(global as any).Game, time: 1 }
+        ;(global as any).Game = { ...(global as any).Game, time: 1, creeps: {} }
         const spawnCreep = sinon.stub().returns(OK)
         const spawn = { room: room(), spawnCreep } as unknown as SpawnManager
         roleMason.create(spawn, 2300)

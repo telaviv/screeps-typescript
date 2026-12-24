@@ -38,6 +38,7 @@ import {
 import { profile, wrap } from 'utils/profiling'
 import sortBy from 'lodash/sortBy'
 import { GIVE_UP_STUCK_TICKS, avoidTarget, isAvoided } from 'utils/deadlock'
+import { createCreepName } from 'utils/creep-name'
 
 declare global {
     interface Memory {
@@ -579,7 +580,7 @@ const roleRemoteHauler = {
     }, 'roleHauler:run'),
 
     create(spawnManager: SpawnManager, opts: CreateOpts): number {
-        const name = `${ROLE}:${spawnManager.room.name}:${Game.time}`
+        const name = createCreepName(ROLE, spawnManager.room.name)
         const points = getStationaryPointsMine(opts.remote)
         if (!points) {
             Logger.error('no stationary points found in room', spawnManager.room.name)

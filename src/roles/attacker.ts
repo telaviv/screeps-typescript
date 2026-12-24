@@ -9,6 +9,7 @@ import { isBeingLooted } from 'loot'
 import { getNonObstacleNeighbors, isAtEdge } from 'utils/room-position'
 import { parkOffRoad } from 'utils/parking'
 import { wrap } from 'utils/profiling'
+import { createCreepName } from 'utils/creep-name'
 
 const ROLE = 'attack'
 
@@ -498,7 +499,7 @@ function spawnAttacker(
         memory.asPair = true
         memory.paired = false
     }
-    return spawnManager.spawnCreep(parts, `${ROLE}:${Game.time}`, { memory })
+    return spawnManager.spawnCreep(parts, createCreepName(ROLE), { memory })
 }
 
 /** Body of an attacker for an unguarded invader core: [ATTACK, MOVE] for all the energy */

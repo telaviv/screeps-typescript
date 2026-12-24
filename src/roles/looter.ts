@@ -6,6 +6,7 @@ import { fromBodyPlan } from 'utils/parts'
 import { getCreeps, recycle } from 'utils/creep'
 import { parkOffRoad } from 'utils/parking'
 import { wrap } from 'utils/profiling'
+import { createCreepName } from 'utils/creep-name'
 
 const ROLE = 'looter'
 
@@ -143,7 +144,7 @@ const roleLooter = {
         }
         const plan = hasRoadTo(room, loot.target) ? [CARRY, CARRY, MOVE] : [CARRY, MOVE]
         const body = fromBodyPlan(capacity, plan)
-        return spawnManager.spawnCreep(body, `${ROLE}:${room.name}:${Game.time}`, {
+        return spawnManager.spawnCreep(body, createCreepName(ROLE, room.name), {
             memory: { role: ROLE, home: room.name, lootRoom: loot.target } as LooterMemory,
         })
     },
