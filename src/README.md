@@ -191,6 +191,7 @@ Handles military operations with status tracking:
 | Function                          | Description                                                                      |
 | --------------------------------- | -------------------------------------------------------------------------------- |
 | `canBeClaimCandidate(roomMemory)` | Check if room is suitable for claiming (2 sources, not blocked, not enemy-owned) |
+| `claimScore(figures)`             | What the room's mines and mineral add, less reach, enemies and danger            |
 
 ### hostiles.ts
 

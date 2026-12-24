@@ -6,6 +6,7 @@ import {
     MIN_MINE_SCORE,
     clearMineRoutes,
     estimateMine,
+    findMineDistances,
     findMineRoute,
     getMineScore,
     getNetAfterSetup,
@@ -126,6 +127,23 @@ describe('what a mine is worth', () => {
             // It goes around the harvester there, and through no other room
             expect(roomCallback('W2N1').tiles.get('41,10')).to.equal(255)
             expect(roomCallback('W1N1')).to.equal(false)
+        })
+
+        it('needs no plan of the rooms in between for a base that is not ours yet', () => {
+            delete g.Memory.rooms.W2N1.constructionFeaturesV3
+            expect(findMineDistances('W1N1', 'W3N1', ['W2N1'])).to.deep.equal([20, 20])
+            const [{ from, roomCallback }] = searches
+            expect(from).to.include({ x: 25, y: 25, roomName: 'W1N1' })
+            expect(roomCallback('W2N1')).to.not.equal(false)
+            expect(roomCallback('W2N2')).to.equal(false)
+        })
+
+        it('remembers those distances, also where there is no way', () => {
+            incomplete = true
+            expect(findMineDistances('W1N1', 'W3N1', ['W2N1'])).to.equal(null)
+            searches = []
+            expect(findMineDistances('W1N1', 'W3N1', ['W2N1'])).to.equal(null)
+            expect(searches).to.deep.equal([])
         })
 
         it('finds a road only once, and nothing without a way', () => {

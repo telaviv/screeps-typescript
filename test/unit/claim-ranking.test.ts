@@ -1,20 +1,22 @@
 import { expect } from 'chai'
 
 import {
+    CLAIM_SCORE,
     ClaimFigures,
     ClaimPair,
     claimScore,
     compareClaimPairs,
-    countMineSources,
 } from '../../src/claim'
 
-/** A candidate 4 rooms from the claimer and from our rooms, enemies 6 away, no danger */
-const room = (figures: Partial<ClaimFigures>): ClaimFigures => ({
+/** A candidate 4 rooms from the claimer, enemies 6 away, no danger. It could mine so many sources */
+const room = ({
+    mineSources = 4,
+    ...figures
+}: Partial<ClaimFigures> & { mineSources?: number }): ClaimFigures => ({
     distance: 4,
     danger: 0,
-    ownDistance: 4,
     enemyDistance: 6,
-    mineSources: 4,
+    mineEnergy: mineSources * CLAIM_SCORE.energyPerSource,
     mineralPrice: null,
     ...figures,
 })
@@ -26,9 +28,9 @@ const choose = (a: ClaimFigures, b: ClaimFigures) => {
     return difference > 0 ? 'A' : 'B'
 }
 
-const pair = (candidate: string, figures: Partial<ClaimFigures>): ClaimPair => {
+const pair = (candidate: string, figures: Parameters<typeof room>[0]): ClaimPair => {
     const f = room(figures)
-    return { candidate, claimer: 'W1N1', ...f, score: claimScore(f) }
+    return { candidate, claimer: 'W1N1', mines: [], ...f, score: claimScore(f) }
 }
 
 describe('claim ranking', () => {
@@ -46,15 +48,6 @@ describe('claim ranking', () => {
                     room({ mineSources: 3, enemyDistance: 8 }),
                 ),
             ).to.equal('B')
-        })
-
-        it('takes a packed room with 6 sources over a spread one with 3', () => {
-            expect(
-                choose(
-                    room({ ownDistance: 2, mineSources: 6 }),
-                    room({ ownDistance: 4, mineSources: 3 }),
-                ),
-            ).to.equal('A')
         })
 
         it('takes an ideal room with 4 danger parts over a safe mediocre one', () => {
@@ -91,10 +84,8 @@ describe('claim ranking', () => {
         })
     })
 
-    it('costs nothing for our rooms or enemies out of reach', () => {
-        expect(
-            claimScore(room({ ownDistance: null, enemyDistance: null, mineSources: 5 })),
-        ).to.equal(5)
+    it('costs nothing for enemies out of reach', () => {
+        expect(claimScore(room({ enemyDistance: null, mineSources: 5 }))).to.equal(5)
     })
 
     describe('minerals', () => {
@@ -125,35 +116,5 @@ describe('claim ranking', () => {
             .sort((a, b) => compareClaimPairs(a, b, () => 0))
             .map((p) => p.candidate)
         expect(ranked).to.deep.equal(['near', 'far', 'low'])
-    })
-
-    describe('countMineSources', () => {
-        const g = global as any
-        let saved: unknown[]
-
-        beforeEach(() => {
-            saved = [g.Game, g.Memory]
-            g.Game = { map: { describeExits: () => ({ 1: 'W2N3', 3: 'W1N2', 5: 'W2N1' }) } }
-            g.Memory = {
-                rooms: {
-                    W2N3: { scout: { sourceCount: 2 } },
-                    W1N2: { scout: { sourceCount: 1 } },
-                    W2N1: { scout: { sourceCount: 2 } },
-                },
-            }
-        })
-
-        afterEach(() => {
-            ;[g.Game, g.Memory] = saved
-        })
-
-        it('adds up sources in the exit rooms that can be mined', () => {
-            expect(countMineSources('W2N2', (r) => r !== 'W2N1')).to.equal(3)
-        })
-
-        it('counts nothing for a room it has no scout record of', () => {
-            delete g.Memory.rooms.W1N2
-            expect(countMineSources('W2N2', () => true)).to.equal(4)
-        })
     })
 })

@@ -108,8 +108,12 @@ export interface MineRoute {
 /** Routes found so far. Terrain does not change, and the key says how many roads there were */
 const routeCache = new Map<string, MineRoute>()
 
+/** The same for distances from rooms that are not ours yet: null where there is no way */
+const distanceCache = new Map<string, number[] | null>()
+
 export function clearMineRoutes(): void {
     routeCache.clear()
+    distanceCache.clear()
 }
 
 /** Length of the planned roads from the storage to the sources of an open mine */
@@ -144,21 +148,8 @@ export function findMineRoute(base: string, mine: string, via?: string): MineRou
     const newRoads = new Map<string, number>()
     const distances: number[] = []
     for (const source of sources) {
-        const { path, incomplete } = PathFinder.search(
-            start.pos,
-            { pos: new RoomPosition(source.x, source.y, mine), range: 1 },
-            {
-                // The costs roads are planned with
-                plainCost: 2,
-                swampCost: 5,
-                maxOps: 10000,
-                roomCallback: (name) => {
-                    if (name === startRoom) return createMatrix(name, roads)
-                    return name === mine ? createMatrix(name, []) : false
-                },
-            },
-        )
-        if (incomplete) {
+        const path = findPath(start.pos, new RoomPosition(source.x, source.y, mine), roads, [mine])
+        if (!path) {
             return null
         }
         distances.push(start.distance + path.length)
@@ -174,6 +165,65 @@ export function findMineRoute(base: string, mine: string, via?: string): MineRou
     const route = { distances, setupCost: containers + sum([...newRoads.values()]) }
     routeCache.set(key, route)
     return route
+}
+
+/**
+ * Length of the way from a planned base's storage to each source of a room it could mine, or null
+ * if there is no way or no plan. Unlike findMineRoute it needs no plan of the rooms in between.
+ * @param via - Rooms the way may go through, for a mine two rooms away
+ */
+export function findMineDistances(base: string, mine: string, via: string[] = []): number[] | null {
+    const key = `${base}:${via.join(',')}:${mine}`
+    const cached = distanceCache.get(key)
+    if (cached !== undefined) {
+        return cached
+    }
+    const sources = Object.values(Memory.rooms[mine]?.scout?.sourcePositions ?? {})
+    const start = findStorage(base)
+    if (!start || sources.length === 0) {
+        return null
+    }
+    const roads = getConstructionFeatures(base)?.[STRUCTURE_ROAD] ?? []
+    let distances: number[] | null = []
+    for (const source of sources) {
+        const target = new RoomPosition(source.x, source.y, mine)
+        const path = findPath(start.pos, target, roads, [mine, ...via])
+        if (!path) {
+            distances = null
+            break
+        }
+        distances.push(path.length)
+    }
+    distanceCache.set(key, distances)
+    return distances
+}
+
+/**
+ * The way a road would take to a source, or null if there is none
+ * @param roads - Planned roads in the room it starts in
+ * @param rooms - The other rooms it may go through
+ */
+function findPath(
+    start: RoomPosition,
+    source: RoomPosition,
+    roads: Position[],
+    rooms: string[],
+): RoomPosition[] | null {
+    const { path, incomplete } = PathFinder.search(
+        start,
+        { pos: source, range: 1 },
+        {
+            // The costs roads are planned with
+            plainCost: 2,
+            swampCost: 5,
+            maxOps: 10000,
+            roomCallback: (name) => {
+                if (name === start.roomName) return createMatrix(name, roads)
+                return rooms.includes(name) ? createMatrix(name, []) : false
+            },
+        },
+    )
+    return incomplete ? null : path
 }
 
 function toKey(roomName: string, x: number, y: number): string {

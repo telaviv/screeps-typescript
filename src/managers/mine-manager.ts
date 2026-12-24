@@ -15,6 +15,7 @@ import {
     MIN_MINE_SCORE,
     MineEstimate,
     estimateMine,
+    findMineDistances,
     findMineRoute,
     getMineDistances,
     getMineScore,
@@ -162,6 +163,10 @@ export const MAX_MINING_LOAD = 0.85
 export const SPARE_MINE_CPU = 3
 /** A mine is judged by the creeps a base makes at this level, if it is not that far yet */
 const MIN_SCORED_LEVEL = 4
+/** A room to claim is judged by the mines it could run at this level */
+const CLAIM_SCORED_LEVEL = 7
+/** Share of its time one spawn takes to make the creeps of a base itself, without mines */
+const BASE_SPAWN_SHARE = 0.35
 
 /** Whether an owned room is high enough to run remote mines */
 export function isMiningBase(room: Room): boolean {
@@ -181,6 +186,11 @@ export function assignMines(claimCandidates?: string[]): void {
 /** Opens, swaps and closes mines, to make the best use of CPU and spawn time: see MineDecider */
 export function openMines(): void {
     new MineDecider(findMiningBases()).openMines()
+}
+
+/** Energy a tick our mines would bring more if we claimed a room: see MineDecider */
+export function estimateClaimGain(roomName: string): ClaimGain {
+    return new MineDecider(findMyRooms()).estimateClaimGain(roomName)
 }
 
 /**
@@ -851,6 +861,14 @@ interface ValuedMine {
     load: BaseLoad
 }
 
+/** What claiming a room would add to our mines */
+export interface ClaimGain {
+    /** Energy a tick the new base's mines bring, less what the room brings as a mine of ours now */
+    net: number
+    /** The mines the new base would run that we do not have yet, the best first */
+    mines: string[]
+}
+
 /** The share of their time that a base's spawns and energy haulers are busy */
 interface BaseLoad {
     spawns: number
@@ -981,6 +999,55 @@ export class MineDecider {
             } else {
                 loads.set(base.name, load)
             }
+        }
+    }
+
+    /**
+     * What claiming a room would add to our mines, once it is at CLAIM_SCORED_LEVEL. It takes the
+     * mines worth it, the best first, next to it or two rooms away, until its spawns have no time
+     * for more. Those we mine already add nothing. Rooms that could be claimed too count as mines,
+     * since we claim one at a time.
+     */
+    estimateClaimGain(roomName: string): ClaimGain {
+        const capacity = getEnergyCapacityForRCL(CLAIM_SCORED_LEVEL)
+        const canOpen = (name: string) => name !== roomName && canMine(name) && !this.isMined(name)
+        const nextDoor = this.findNeighbors(roomName)
+        const near = nextDoor.filter(canOpen)
+        // The rooms two away, each with the mines its road could go through
+        const far = new Map<string, string[]>()
+        for (const via of near) {
+            for (const name of this.findNeighbors(via)) {
+                if (!nextDoor.includes(name) && canOpen(name) && !this.hasBaseNextDoor(name)) {
+                    far.set(name, [...(far.get(name) ?? []), via])
+                }
+            }
+        }
+        const options = [...near.map((name) => ({ name, via: [] as string[] }))]
+        far.forEach((via, name) => options.push({ name, via }))
+        const mines = options.flatMap(({ name, via }) => {
+            const distances = findMineDistances(roomName, name, via)
+            const estimate = distances && estimateMine(distances, capacity)
+            return estimate && getMineScore(estimate) >= MIN_MINE_SCORE ? [{ name, estimate }] : []
+        })
+
+        const spawns = CONTROLLER_STRUCTURES[STRUCTURE_SPAWN][CLAIM_SCORED_LEVEL]
+        let load = BASE_SPAWN_SHARE / spawns
+        const opened = sortBy(mines, ({ estimate }) => -getMineScore(estimate)).filter(
+            ({ estimate }) => {
+                const added = estimate.spawnShare / spawns
+                if (load + added > MAX_MINING_LOAD) {
+                    return false
+                }
+                load += added
+                return true
+            },
+        )
+        const lost = this.isMined(roomName) ? getMineDistances(roomName) : []
+        return {
+            net:
+                sum(opened.map(({ estimate }) => estimate.net)) -
+                (lost.length > 0 ? estimateMine(lost, capacity).net : 0),
+            mines: opened.map(({ name }) => name),
         }
     }
 

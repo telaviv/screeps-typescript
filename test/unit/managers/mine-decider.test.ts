@@ -266,6 +266,79 @@ describe('MineDecider', () => {
         })
     })
 
+    describe('what claiming a room would add', () => {
+        const net = (length: number) => mineValue.estimateMine([length], 5600).net
+        let ways: Record<string, string[] | undefined>
+
+        beforeEach(() => {
+            ways = {}
+            stub(mineValue, 'findMineDistances').callsFake((_, mine, via) => {
+                ways[mine] = via
+                return [distances[mine] ?? 60]
+            })
+        })
+
+        it('counts the mines next to it and two rooms away', () => {
+            for (const x of [1, 2, 4, 5, 6]) {
+                addMineRoom(`W${x}N1`)
+            }
+            distances.W5N1 = 80
+            const { net: gain, mines } = decide().estimateClaimGain('W3N1')
+            expect(mines).to.have.members(['W1N1', 'W2N1', 'W4N1', 'W5N1'])
+            expect(gain).to.be.closeTo(3 * net(60) + net(80), 0.001)
+            expect(ways.W2N1).to.deep.equal([])
+            expect(ways.W5N1).to.deep.equal(['W4N1'])
+        })
+
+        it('leaves out mines not worth it, those we have, and those next to our bases', () => {
+            for (const x of [1, 2, 4, 5]) {
+                addMineRoom(`W${x}N1`)
+            }
+            distances.W2N1 = 150
+            distances.W1N1 = 180
+            addBase('W6N1').memory.mines = []
+            expect(decide().estimateClaimGain('W3N1').mines).to.deep.equal(['W4N1'])
+            g.Memory.rooms.W6N1.mines = [{ name: 'W5N1' }, { name: 'W4N1', via: 'W5N1' }]
+            expect(decide().estimateClaimGain('W3N1')).to.deep.equal({ net: 0, mines: [] })
+        })
+
+        it('counts rooms that could be claimed too, whether or not we can claim more', () => {
+            addMineRoom('W4N1')
+            g.Memory.rooms.W4N1.constructionFeaturesV3.type = 'base'
+            for (const level of [0, 5]) {
+                g.Game.gcl.level = level
+                expect(decide().estimateClaimGain('W3N1').mines).to.deep.equal(['W4N1'])
+            }
+        })
+
+        it('takes off what the room brings as a mine now', () => {
+            addMineRoom('W3N1')
+            addMineRoom('W4N1')
+            addBase('W2N1').memory.mines = [{ name: 'W3N1' }]
+            distances.W3N1 = 40
+            const { net: gain } = decide().estimateClaimGain('W3N1')
+            expect(gain).to.be.closeTo(net(60) - net(40), 0.001)
+        })
+
+        it('stops when the spawns would have no time for more', () => {
+            for (const x of [1, 2, 4, 5]) {
+                addMineRoom(`W${x}N1`)
+            }
+            distances.W1N1 = 90
+            const real = mineValue.estimateMine
+            stub(mineValue, 'estimateMine').callsFake((lengths, capacity) => ({
+                ...real(lengths, capacity),
+                spawnShare: 0.45,
+            }))
+            // Two spawns: 0.35 for the base, and 0.45 for each of three mines
+            expect(decide().estimateClaimGain('W3N1').mines).to.have.members([
+                'W2N1',
+                'W4N1',
+                'W5N1',
+            ])
+        })
+    })
+
     it('opens mines two rooms away one at a time, once the others are finished', () => {
         const base = addBase('W5N1')
         for (const name of ['W4N1', 'W6N1', 'W3N1', 'W7N1']) {

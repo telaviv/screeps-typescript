@@ -6,7 +6,7 @@ import WarDepartment, { SpawnWarMemory, WarMemory, WarStatus } from 'war-departm
 import { findClaimCapableRooms, findMyRooms, findSpawnRooms, hasNoSpawns } from 'utils/room'
 import { HostileRecorder } from 'hostiles'
 import { ScoutManager } from 'managers/scout-manager'
-import { assignMines, canMine, findMiningBases, openMines } from 'managers/mine-manager'
+import { assignMines, estimateClaimGain, findMiningBases, openMines } from 'managers/mine-manager'
 
 declare global {
     interface Memory {
@@ -20,7 +20,7 @@ import {
     claimCosts,
     claimScore,
     compareClaimPairs,
-    countMineSources,
+    mineBonus,
     mineralBonus,
 } from 'claim'
 import { describeClaimTarget, getClaimTarget, getClaimTargetProblem } from 'claim-target'
@@ -77,17 +77,17 @@ function findClaimCandidates(): void {
     const show = (d: number | null) => (d === null ? `>${MAX_CLAIM_DISTANCE}` : String(d))
     const round = (n: number) => String(Math.round(n * 10) / 10)
     console.log(
-        'Ranked by score: mine sources and the mineral less the costs of reach, spacing, enemies and danger',
+        'Ranked by score: what mines and the mineral add, less the costs of reach, enemies and danger',
     )
     for (const p of pairs) {
         const cost = claimCosts(p)
         console.log(
-            `${p.candidate} score ${round(p.score)} = mines ${p.mineSources}` +
+            `${p.candidate} score ${round(p.score)} = mines ${round(mineBonus(p))}` +
+                ` (${round(p.mineEnergy)} energy a tick: ${p.mines.join(', ') || 'none'})` +
                 ` + mineral ${round(mineralBonus(p))} (${
                     Memory.rooms[p.candidate]?.scout?.mineralType ?? 'unknown'
                 })` +
                 ` - reach ${round(cost.reach)} (${p.distance} from ${p.claimer})` +
-                ` - spacing ${round(cost.spacing)} (own ${show(p.ownDistance)})` +
                 ` - enemy ${round(cost.enemy)} (enemy ${show(p.enemyDistance)})` +
                 ` - danger ${round(cost.danger)}`,
         )
@@ -433,25 +433,23 @@ export default class Empire {
         const claimers = findSpawnRooms()
             .filter((room) => room.energyCapacityAvailable >= 650)
             .map((room) => room.name)
-        const myRooms = findMyRooms().map((room) => room.name)
         const pairs: ClaimPair[] = []
         for (const candidate of candidates) {
             const ri = world.getClosestRoom(candidate, claimers, MAX_CLAIM_DISTANCE)
             if (!ri) continue
-            const ownDistance =
-                world.getClosestRoom(candidate, myRooms, MAX_CLAIM_DISTANCE)?.distance ?? null
             const mineral = Memory.rooms[candidate]?.scout?.mineralType
+            const { net, mines } = estimateClaimGain(candidate)
             const figures = {
                 distance: ri.distance,
                 danger: HostileRecorder.getDangerLevel(candidate),
-                ownDistance,
                 enemyDistance: findEnemyBaseDistance(candidate, MAX_CLAIM_DISTANCE),
-                mineSources: countMineSources(candidate, (room) => canMine(room, candidates)),
+                mineEnergy: net,
                 mineralPrice: mineral ? averageOverDays(mineral, MINERAL_PRICE_DAYS) : null,
             }
             pairs.push({
                 candidate,
                 claimer: ri.roomName,
+                mines,
                 ...figures,
                 score: claimScore(figures),
             })
