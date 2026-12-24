@@ -62,6 +62,8 @@ describe('labs in the real market', () => {
         console.log(`Upgraders without a boost: ${unboosted} of ${boosts.length}`)
         console.log(`Of those, with 300 hydride or more in the base: ${missed}`)
         console.log(`Credits: ${earned.toFixed(0)}k a day`)
+        const transported = game.transported / days / 1000
+        console.log(`Energy for transport: ${transported.toFixed(0)}k a day`)
         console.log('Left in the terminal:', { GH, G, UL, ZK })
     }).timeout(600000)
 })

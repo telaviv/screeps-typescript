@@ -9,7 +9,7 @@ import {
     planBoosts,
     reactionTicks,
 } from 'managers/lab-planner'
-import { averageOverDays, getPrices } from 'managers/market-prices'
+import { averageOverDays, getEnergyPrice, getPrices } from 'managers/market-prices'
 import { getLabs, getMineral } from 'utils/room'
 import { getBudget } from 'managers/lab-funds'
 import { getCreeps } from 'utils/creep'
@@ -30,7 +30,7 @@ export interface LabBatch {
     labs: LabId[]
     /** Tick of the last reaction, or of the start */
     lastReaction: number
-    /** The most to pay for the inputs that are bought */
+    /** The most to pay for the inputs that are bought, transport included */
     maxPrices: Partial<Record<ResourceConstant, number>>
     /** Whether it is made to earn credits: its inputs may then be bought before the budget has them */
     isForSale?: boolean
@@ -256,7 +256,7 @@ function getInputs(product: ResourceConstant): [ResourceConstant, ResourceConsta
  */
 function startBatch(room: Room): void {
     const hydridePerUpgrader = countBoostableParts(room) * LAB_BOOST_MINERAL
-    const maxHydridePrice = POINTS_PER_HYDRIDE * (averageOverDays(RESOURCE_ENERGY, 5) ?? 0)
+    const maxHydridePrice = POINTS_PER_HYDRIDE * getEnergyPrice()
     const { prices, own } = findRoomPrices(room)
     const plan = planBoosts({
         prices,
@@ -327,7 +327,7 @@ function countWork(creep: Creep): number {
  * it, it is never bought.
  */
 function findRoomPrices(room: Room): Pick<Parameters<typeof planBoosts>[0], 'prices' | 'own'> {
-    const prices = { ...getPrices() }
+    const prices = { ...getPrices(room.name) }
     const mineral = getMineral(room)
     if (!mineral) {
         return { prices, own: {} }

@@ -44,8 +44,11 @@ describe('trading for the labs', () => {
                         (!type || o.type === type) &&
                         (!resourceType || o.resourceType === resourceType),
                 ),
-            getHistory: () => [{ avgPrice: 1000, volume: 10 }],
-            calcTransactionCost: (amount: number) => amount,
+            // Energy has no price, so that transport costs nothing, unless a test sets one
+            getHistory: (resource: string) =>
+                resource === 'energy' ? [] : [{ avgPrice: 1000, volume: 10 }],
+            calcTransactionCost: (amount: number, _: string, to: string) =>
+                to === 'W9N9' ? amount * 0.1 : amount,
             deal,
         }
         ;(global as any).Game = { ...(global as any).Game, market, time: 5000 }
@@ -234,6 +237,60 @@ describe('trading for the labs', () => {
         })
     })
 
+    describe('energy for transport', () => {
+        const near = (type: string, resourceType: string, price: number) => ({
+            ...offer(type, resourceType, price),
+            roomName: 'W9N9',
+        })
+
+        beforeEach(() => {
+            market.getHistory = (resource: string) =>
+                resource === 'energy' ? [{ avgPrice: 100, volume: 10 }] : []
+        })
+
+        it('is part of the prices the plan is made with', () => {
+            orders = [offer('sell', 'ZK', 100), offer('buy', 'G', 1500)]
+            expect(getPrices('W1N1').ZK?.buy).to.equal(200)
+            expect(getPrices('W1N1').G?.sell).to.equal(1400)
+        })
+
+        it('makes a nearby offer better than a cheaper one far away', () => {
+            orders = [offer('sell', 'ZK', 100), near('sell', 'ZK', 150)]
+            setBatch({ ZK: 170 })
+            tradeForLabs(room)
+            expect(deal.lastCall.args[0]).to.equal('sell-ZK-150')
+            // Only the credits come out of the budget
+            expect(getBudget()).to.equal(300000 - 1000 * 150)
+        })
+
+        it('counts towards the most to pay', () => {
+            orders = [offer('sell', 'ZK', 100)]
+            setBatch({ ZK: 199 })
+            expect(tradeForLabs(room)).to.equal(false)
+            setBatch({ ZK: 200 })
+            expect(tradeForLabs(room)).to.equal(true)
+        })
+
+        it('makes a nearby buyer better than one who pays more far away', () => {
+            orders = [
+                offer('buy', 'G', 1500),
+                near('buy', 'G', 1450),
+                offer('sell', 'ZK', 90),
+                offer('sell', 'UL', 570),
+            ]
+            room.terminal.store.G = 500
+            tradeForLabs(room)
+            expect(deal.args).to.deep.equal([['buy-G-1450', 500, 'W1N1']])
+        })
+
+        it('is worked out for each room', () => {
+            orders = [near('sell', 'ZK', 100)]
+            expect(getPrices('W1N1').ZK?.buy).to.equal(110)
+            market.calcTransactionCost = (amount: number) => amount
+            expect(getPrices('W2N2').ZK?.buy).to.equal(200)
+        })
+    })
+
     it('reads the price of a batch, over several orders and without own ones', () => {
         orders = [
             offer('sell', 'ZK', 100, 250),
@@ -242,9 +299,9 @@ describe('trading for the labs', () => {
         ]
         orders.push(offer('sell', 'X', 50, 499))
         market.orders = { 'sell-UL-5': {} }
-        expect(getPrices().ZK).to.deep.equal({ buy: 150, sell: undefined })
-        expect(getPrices().UL).to.equal(undefined)
-        expect(getPrices().X?.buy).to.equal(undefined)
+        expect(getPrices('W1N1').ZK).to.deep.equal({ buy: 150, sell: undefined })
+        expect(getPrices('W1N1').UL?.buy).to.equal(undefined)
+        expect(getPrices('W1N1').X?.buy).to.equal(undefined)
     })
 
     it('counts what haulers carry as stock', () => {

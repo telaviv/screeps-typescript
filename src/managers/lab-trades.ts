@@ -1,6 +1,12 @@
 import * as Logger from 'utils/logger'
 import { BOOST_GOODS, HYDRIDE, WayFinder, getRecipes } from 'managers/lab-planner'
-import { MIN_DEAL_AMOUNT, averageOverDays, findOrders, getPrices } from 'managers/market-prices'
+import {
+    MIN_DEAL_AMOUNT,
+    averageOverDays,
+    findOffers,
+    getPrices,
+    transportEnergy,
+} from 'managers/market-prices'
 import { LabBatch, countStock, findBatchSize, isMakingCompounds } from 'managers/lab-manager'
 import { getBudget, getSpareCredits, recordSales, spendBudget } from 'managers/lab-funds'
 import { findMyRooms } from 'utils/room'
@@ -84,19 +90,19 @@ function sellCompounds(room: Room, keep: ResourceConstant[]): boolean {
         ) {
             return false
         }
-        const ways = new WayFinder(getPrices(), {}).findMade(resource)
+        const ways = new WayFinder(getPrices(room.name), {}).findMade(resource)
         const cost = Math.min(...ways.map((way) => way.credits))
-        const order = findOrders(ORDER_BUY, resource)[0]
-        if (!order || order.price < cost) {
+        const offer = findOffers(ORDER_BUY, resource, room.name)[0]
+        if (!offer || offer.price < cost) {
             return false
         }
-        return deal(room, order, Math.min(held, order.amount)) > 0
+        return deal(room, offer.order, Math.min(held, offer.order.amount)) > 0
     })
 }
 
 /**
- * Buys from the cheapest offer for at most the credits given. Everyday buying is taken off the
- * budget, deals are not.
+ * Buys from the cheapest offer for at most the credits given. The highest price includes transport,
+ * which is paid in energy. Everyday buying is taken off the budget, deals are not.
  */
 function buy(
     room: Room,
@@ -109,10 +115,11 @@ function buy(
     if (missing < MIN_DEAL_AMOUNT) {
         return false
     }
-    const order = findOrders(ORDER_SELL, resource)[0]
-    if (!order || order.price > maxPrice) {
+    const offer = findOffers(ORDER_SELL, resource, room.name)[0]
+    if (!offer || offer.price > maxPrice) {
         return false
     }
+    const { order } = offer
     const amount = Math.min(missing, order.amount, Math.floor(Math.max(credits, 0) / order.price))
     const bought = deal(room, order, amount)
     if (isEveryday) {
@@ -124,8 +131,7 @@ function buy(
 /** Deals for as much as the terminal has energy to transport. Returns the amount. */
 function deal(room: Room, order: Order, wanted: number): number {
     const energy = room.terminal?.store[RESOURCE_ENERGY] ?? 0
-    const energyPerUnit =
-        Game.market.calcTransactionCost(1000, room.name, order.roomName ?? '') / 1000
+    const energyPerUnit = transportEnergy(room.name, order.roomName ?? room.name)
     const amount = Math.floor(Math.min(wanted, energyPerUnit > 0 ? energy / energyPerUnit : wanted))
     if (amount < MIN_DEAL_AMOUNT) {
         return 0

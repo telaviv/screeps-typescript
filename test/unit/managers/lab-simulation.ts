@@ -120,6 +120,8 @@ export function simulateLabs(opts: {
     const game: any = {
         ...(global as any).Game,
         time: 100000,
+        /** Energy spent on transport */
+        transported: 0,
         /** Units bought of each resource */
         bought: {},
         getObjectById: (id: string) => structures[id] ?? null,
@@ -139,6 +141,7 @@ export function simulateLabs(opts: {
                 }
                 order.amount -= amount
                 store.energy -= amount * 0.9
+                game.transported += amount * 0.9
                 store[order.resourceType] += sign * amount
                 if (store[order.resourceType] < 0) {
                     throw new Error('sold more than it had')

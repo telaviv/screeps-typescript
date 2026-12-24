@@ -7,7 +7,10 @@
  * not spent on hydride can earn credits instead, by making something to sell.
  */
 
-/** What 500 units cost to buy, and what buyers pay for 500 units, each on average per unit */
+/**
+ * What 500 units cost to buy, and what 500 units bring, each on average per unit. Both count the
+ * energy for transport.
+ */
 export interface Price {
     buy?: number
     sell?: number

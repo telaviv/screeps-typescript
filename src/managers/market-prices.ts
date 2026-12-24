@@ -6,29 +6,64 @@ const PRICE_AMOUNT = 500
 export const MIN_DEAL_AMOUNT = 100
 /** Reading all orders takes a lot of CPU, so prices are kept this many ticks */
 const PRICES_TTL = 300
+/** Days of trades that energy is valued by */
+const ENERGY_PRICE_DAYS = 5
+/** Units the energy for transport is worked out for: it is rounded up, so not for a single one */
+const TRANSPORT_SAMPLE = 1000
 
-let cached: { time: number; prices: Prices } | undefined
+/** Another player's order, with what a unit costs or brings here: transport is paid by who deals */
+export interface Offer {
+    order: Order
+    /** Credits per unit, with the energy for transport at its market price */
+    price: number
+}
 
-/** Orders other players have in the market that are big enough to deal with, best price first */
-export function findOrders(type: ORDER_BUY | ORDER_SELL, resourceType: ResourceConstant): Order[] {
-    return sortOrders(type, Game.market.getAllOrders({ type, resourceType }).filter(isUsable))
+const cached = new Map<string, { time: number; prices: Prices }>()
+
+/** What a unit of energy is worth in credits: its average price */
+export function getEnergyPrice(): number {
+    return averageOverDays(RESOURCE_ENERGY, ENERGY_PRICE_DAYS) ?? 0
+}
+
+/** Energy to transport a unit between two rooms, which the one who deals pays */
+export function transportEnergy(from: string, to: string): number {
+    return Game.market.calcTransactionCost(TRANSPORT_SAMPLE, from, to) / TRANSPORT_SAMPLE
+}
+
+/** Orders other players have in the market that are big enough to deal with, best for a room first */
+export function findOffers(
+    type: ORDER_BUY | ORDER_SELL,
+    resourceType: ResourceConstant,
+    roomName: string,
+): Offer[] {
+    return toOffers(type, Game.market.getAllOrders({ type, resourceType }), roomName)
+}
+
+function toOffers(type: string, orders: Order[], roomName: string): Offer[] {
+    const energyPrice = getEnergyPrice()
+    const sign = type === ORDER_SELL ? 1 : -1
+    return orders
+        .filter(isUsable)
+        .map((order) => ({
+            order,
+            price:
+                order.price +
+                sign * energyPrice * transportEnergy(roomName, order.roomName ?? roomName),
+        }))
+        .sort((a, b) => sign * (a.price - b.price))
 }
 
 function isUsable(order: Order): boolean {
     return order.amount >= MIN_DEAL_AMOUNT && !!order.roomName && !Game.market.orders[order.id]
 }
 
-function sortOrders(type: string, orders: Order[]): Order[] {
-    return orders.sort((a, b) => (type === ORDER_SELL ? a.price - b.price : b.price - a.price))
-}
-
-/** The price per unit for PRICE_AMOUNT units, or undefined if the orders hold fewer */
-function averagePrice(orders: Order[]): number | undefined {
+/** The price per unit for PRICE_AMOUNT units, or undefined if the offers hold fewer */
+function averagePrice(offers: Offer[]): number | undefined {
     let left = PRICE_AMOUNT
     let credits = 0
-    for (const order of orders) {
+    for (const { order, price } of offers) {
         const amount = Math.min(order.amount, left)
-        credits += amount * order.price
+        credits += amount * price
         left -= amount
         if (left <= 0) {
             return credits / PRICE_AMOUNT
@@ -37,16 +72,17 @@ function averagePrice(orders: Order[]): number | undefined {
     return undefined
 }
 
-/** Prices of all minerals and compounds, at most PRICES_TTL ticks old */
-export function getPrices(): Prices {
-    if (cached && Game.time >= cached.time && Game.time - cached.time < PRICES_TTL) {
-        return cached.prices
+/** Prices of all minerals and compounds for a room, at most PRICES_TTL ticks old */
+export function getPrices(roomName: string): Prices {
+    const known = cached.get(roomName)
+    if (known && Game.time >= known.time && Game.time - known.time < PRICES_TTL) {
+        return known.prices
     }
     const recipes = getRecipes()
     const wanted = new Set<string>([...Object.keys(recipes), ...Object.values(recipes).flat()])
     const orders: Record<string, Record<string, Order[]>> = {}
     for (const order of Game.market.getAllOrders()) {
-        if (wanted.has(order.resourceType) && isUsable(order)) {
+        if (wanted.has(order.resourceType)) {
             const sides = (orders[order.resourceType] ??= { [ORDER_BUY]: [], [ORDER_SELL]: [] })
             sides[order.type].push(order)
         }
@@ -55,16 +91,16 @@ export function getPrices(): Prices {
     for (const resource of Object.keys(orders)) {
         const sides = orders[resource]
         prices[resource] = {
-            buy: averagePrice(sortOrders(ORDER_SELL, sides[ORDER_SELL])),
-            sell: averagePrice(sortOrders(ORDER_BUY, sides[ORDER_BUY])),
+            buy: averagePrice(toOffers(ORDER_SELL, sides[ORDER_SELL], roomName)),
+            sell: averagePrice(toOffers(ORDER_BUY, sides[ORDER_BUY], roomName)),
         }
     }
-    cached = { time: Game.time, prices }
-    return cached.prices
+    cached.set(roomName, { time: Game.time, prices })
+    return prices
 }
 
 export function clearPrices(): void {
-    cached = undefined
+    cached.clear()
 }
 
 /** The average price over the last days of trades, weighted by volume. Null without trades. */
