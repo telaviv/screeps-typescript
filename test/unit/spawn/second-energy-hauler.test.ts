@@ -162,6 +162,43 @@ describe('swarm strategy: the 2nd energy hauler', () => {
         })
     })
 
+    it('keeps a rebalancer while the storage is being built where its container was', () => {
+        const game = (global as any).Game
+        const creep = (name: string, memory: object) => ({
+            ...game.creeps.h,
+            name,
+            memory: { home: 'W1N1', tasks: [], ...memory },
+        })
+        game.creeps.h2 = creep('h2', { role: 'energy-hauler' })
+        game.creeps.w = creep('w', { role: 'logistics', preference: 'worker' })
+        game.creeps.u = creep('u', { role: 'logistics', preference: 'upgrading' })
+        game.creeps.b = creep('b', { role: 'logistics', preference: 'building' })
+        stub(virtualStorage, 'getStorageStructures').returns([])
+        stub(roleStaticUpgrader, 'canCreate').returns(false)
+        // Ends the strategy at the step after the rebalancers
+        stub(RoomManager.prototype, 'canClaimRoom').returns(true)
+        stub(RoomManager.prototype, 'claimRoom')
+        const createRebalancer = stub(roleRebalancer, 'create').returns(OK)
+        const spawnNext = (site: string) => {
+            TimeCache.clearAll()
+            createRebalancer.resetHistory()
+            const room = {
+                name: 'W1N1',
+                energyAvailable: 800,
+                energyCapacityAvailable: 800,
+                memory: {},
+                find: (type: number) =>
+                    type === FIND_MY_CONSTRUCTION_SITES ? [{ structureType: site }] : [],
+            }
+            ;(global as any).Memory.rooms.W1N1 = room.memory
+            swarmStrategy({ room } as unknown as SpawnManager)
+            return createRebalancer.callCount
+        }
+        expect(spawnNext(STRUCTURE_STORAGE)).to.equal(1)
+        // Before RCL 4, without the container either, there is nowhere to bring energy to
+        expect(spawnNext(STRUCTURE_ROAD)).to.equal(0)
+    })
+
     it('spawns a 2nd rebalancer once the rebalancer control asks for 2', () => {
         const game = (global as any).Game
         const creep = (name: string, memory: object) => ({

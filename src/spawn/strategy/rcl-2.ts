@@ -169,7 +169,7 @@ export const swarmStrategy = wrap((spawnManager: SpawnManager): void => {
     const haulers = getCreeps('energy-hauler', room)
     const roomManager = new RoomManager(room)
     const sourcesManager = new SourcesManager(room)
-    const hasStorage = getStorageStructures(room.name).length > 0
+    const hasStorage = hasStoragePlace(room)
     const roomQuery = new RoomQuery(room)
     const isLimited = shouldOperateAtLimitedCapacity(room, roomQuery)
     const capacity = isLimited ? getLimitedCapacity(room) : room.energyCapacityAvailable
@@ -439,6 +439,19 @@ function isSavingEnergy(room: Room, err: number | null): boolean {
     return err === ERR_NOT_ENOUGH_ENERGY && room.energyAvailable < room.energyCapacityAvailable
 }
 
+/**
+ * Whether rebalancers have a place to bring energy to: the storage, the container standing in for it
+ * or, while the storage is being built where that container was, the ground next to it. Haulers and
+ * builders take it from there. Without that a base would have only what they fetch from the sources
+ * for the thousands of ticks a storage takes.
+ */
+function hasStoragePlace(room: Room): boolean {
+    return (
+        getStorageStructures(room.name).length > 0 ||
+        getConstructionSites(room).some((site) => site.structureType === STRUCTURE_STORAGE)
+    )
+}
+
 /** Post-link spawn strategy: uses link network with static haulers/upgraders */
 export const linkStrategy = wrap((spawnManager: SpawnManager): void => {
     if (spawnManager.room.energyAvailable < MIN_USEFUL_LINK_ENERGY) {
@@ -449,7 +462,7 @@ export const linkStrategy = wrap((spawnManager: SpawnManager): void => {
     const roomManager = new RoomManager(room)
     const sourcesManager = new SourcesManager(room)
     const haulers = getCreeps('energy-hauler', room)
-    const hasStorage = getStorageStructures(room.name).length > 0
+    const hasStorage = hasStoragePlace(room)
     const roomQuery = new RoomQuery(room)
     const isLimited = shouldOperateAtLimitedCapacity(room, roomQuery)
     const capacity = isLimited ? getLimitedCapacity(room) : room.energyCapacityAvailable
