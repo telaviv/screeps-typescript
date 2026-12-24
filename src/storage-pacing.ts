@@ -25,7 +25,7 @@ const STORAGE_FLOOR: Record<number, number> = {
 /** Above this many times the floor, optional spending is not limited */
 const STORAGE_TARGET_MULTIPLIER = 3
 
-/** Ticks between repairs or upgrades while the storage is below half the floor */
+/** Ticks between building, repairs or upgrades while the storage is below half the floor */
 const EMPTY_STORAGE_INTERVAL = 4
 
 /** Records the room's stored energy about once every STORAGE_SAMPLE_INTERVAL ticks */
@@ -82,8 +82,8 @@ export function isBelowStorageFloor(room: Room): boolean {
 }
 
 /**
- * Ticks from one repair or upgrade to the next for the creeps that live on the storage: 1, or
- * EMPTY_STORAGE_INTERVAL below half the floor. Spawning does most of the pacing, but creeps spawned
+ * Ticks from one build, repair or upgrade to the next for the creeps that live on the storage: 1,
+ * or EMPTY_STORAGE_INTERVAL below half the floor. Spawning does most of the pacing, but creeps spawned
  * in better times live on for up to 1500 ticks: these slow down, so that what is left lasts until
  * they are gone. A room without a storage is not paced.
  */
@@ -95,7 +95,7 @@ export function getWorkInterval(room: Room): number {
     return stored >= storageFloor(room) / 2 ? 1 : EMPTY_STORAGE_INTERVAL
 }
 
-/** Whether creeps may repair or upgrade with the room's energy this tick */
+/** Whether creeps may build, repair or upgrade with the room's energy this tick */
 export function isWorkTick(room: Room): boolean {
     return Game.time % getWorkInterval(room) === 0
 }

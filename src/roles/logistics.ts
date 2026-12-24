@@ -52,13 +52,20 @@ import { pruneStaleMoveFromPositions } from 'construction-movement'
 import { getConstructionFeaturesV3, getMinePaths } from 'construction-features'
 import { isMiningTask } from 'tasks/mining/utils'
 import { hasBoostedUpgrader } from 'utils/boosted-upgrader'
-import { isWorkTick } from 'storage-pacing'
+import { getWorkInterval, isWorkTick } from 'storage-pacing'
 import { spawnCreep } from 'utils/spawn'
 import { stepOffRoad } from 'utils/parking'
 import { moveOffExitTile, recycle, wander } from 'utils/creep'
 import { followMinePath } from 'utils/mine-travel'
 
 export const ROLE = 'logistics'
+/** What a room needs to recover from a low storage: these are built at full speed even then */
+const RECOVERY_STRUCTURES: StructureConstant[] = [
+    STRUCTURE_SPAWN,
+    STRUCTURE_EXTENSION,
+    STRUCTURE_TOWER,
+    STRUCTURE_STORAGE,
+]
 /** Ticks of idle time before a worker logistics creep suicides */
 const SUICIDE_TIME = 40
 /** Maximum idle time before preventing new creep spawns */
@@ -415,12 +422,23 @@ class RoleLogistics {
         this.creep.memory.idleTimestamp = null
     }
 
-    /** Builds construction sites (non-wall/rampart) */
+    /**
+     * Builds construction sites (non-wall/rampart). While the room's storage is low it skips ticks,
+     * except for what the room needs to recover, which it then builds first.
+     */
     @profile
     private build(): void {
-        const targets = this.getNonWallSites(this.creep.room)
-        const target = this.creep.pos.findClosestByRange(targets)
+        const { room, pos } = this.creep
+        const sites = this.getNonWallSites(room)
+        const urgent =
+            getWorkInterval(room) > 1
+                ? sites.filter((site) => RECOVERY_STRUCTURES.includes(site.structureType))
+                : []
+        const target = pos.findClosestByRange(urgent.length > 0 ? urgent : sites)
         if (target) {
+            if (urgent.length === 0 && this.isPausing(room, target.pos)) {
+                return
+            }
             const err = this.creep.build(target)
             if (err === ERR_NOT_IN_RANGE) {
                 moveToParkingSpot(this.creep, { pos: target.pos, range: 3 })
@@ -452,8 +470,8 @@ class RoleLogistics {
     }
 
     /**
-     * Whether the creep is in reach of what it repairs or upgrades, but skips this tick because the
-     * room's storage is low
+     * Whether the creep is in reach of what it builds, repairs or upgrades, but skips this tick
+     * because the room's storage is low
      */
     private isPausing(room: Room, pos: RoomPosition): boolean {
         return !isWorkTick(room) && this.creep.pos.inRangeTo(pos, 3)

@@ -311,6 +311,41 @@ describe('logistics', () => {
             })
         })
 
+        describe('building while the storage is low', () => {
+            let stored: number
+            const factory = { structureType: STRUCTURE_FACTORY, pos: { x: 1, y: 1 } }
+            const extension = { structureType: STRUCTURE_EXTENSION, pos: { x: 9, y: 9 } }
+
+            /** The site built this tick, with the sites given nearest first */
+            const build = (time: number, ...sites: any[]) => {
+                const worker: any = creep
+                worker.build = stub().returns(OK)
+                worker.pos.findClosestByRange = (targets: any[]) => targets[0] ?? null
+                Game.time = time
+                room.controller.level = 7
+                room.storage = { store: { getUsedCapacity: () => stored } }
+                const logistics = new RoleLogistics(creep)
+                stub(logistics, 'getNonWallSites').returns(sites)
+                ;(logistics as any).build()
+                return worker.build.called ? worker.build.firstCall.args[0] : null
+            }
+
+            it('skips ticks below half the floor', () => {
+                stored = 37500
+                expect(build(1001, factory)).to.equal(factory)
+                stored = 37499
+                expect(build(1001, factory)).to.equal(null)
+                expect(build(1004, factory)).to.equal(factory)
+            })
+
+            it('builds what the room needs to recover first, at full speed', () => {
+                stored = 37499
+                expect(build(1001, factory, extension)).to.equal(extension)
+                stored = 37500
+                expect(build(1001, factory, extension)).to.equal(factory)
+            })
+        })
+
         describe('task prioritization', () => {
             beforeEach(() => {
                 ;(getBuildManager as any) = stub().returns(buildManager)
