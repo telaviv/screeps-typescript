@@ -1,6 +1,6 @@
 import sortBy from 'lodash/sortBy'
 import * as Logger from 'utils/logger'
-import { getExtensions, getSpawns, getTowers } from 'utils/room'
+import { getExtensions, getSpawns, getTowers, hasHostileCreeps } from 'utils/room'
 import { moveToRoom, moveWithinRoom } from 'utils/travel'
 import { MINIMUM_EXTENSION_ENERGY } from 'roles/logistics-constants'
 import { ResourceCreep } from 'tasks/types'
@@ -17,7 +17,7 @@ interface RequestOpts {
 }
 /**
  * Finds a structure needing energy and creates a transfer task.
- * Priority: towers (if extensions filled) > extensions > spawns.
+ * Priority: towers in need (if extensions are mostly filled) > extensions > spawns > other towers.
  */
 export const makeRequest = wrap(
     (creep: ResourceCreep, opts?: RequestOpts): AnyStoreStructure | null => {
@@ -40,16 +40,15 @@ export const makeRequest = wrap(
             return getStructure(request)
         }
 
-        if (
+        const canFillTowers =
             creep.room.energyAvailable >
             Math.min(MINIMUM_EXTENSION_ENERGY, creep.room.energyCapacityAvailable * 0.75)
-        ) {
-            const towers = fillableTowers(creep.room)
-            if (towers.length > 0) {
-                const tower = creep.pos.findClosestByRange(towers) as StructureTower
-                const request = addTransferTask(creep, tower)
-                return getStructure(request)
-            }
+        const towers = canFillTowers ? fillableTowers(creep.room) : []
+        const towersInNeed = findTowersInNeed(creep.room, towers)
+        if (towersInNeed.length > 0) {
+            const tower = creep.pos.findClosestByRange(towersInNeed) as StructureTower
+            const request = addTransferTask(creep, tower)
+            return getStructure(request)
         }
 
         const extensions = fillableExtensions(creep.room)
@@ -63,6 +62,12 @@ export const makeRequest = wrap(
         if (spawns.length > 0) {
             const spawn = creep.pos.findClosestByRange(spawns) as StructureSpawn
             const request = addTransferTask(creep, spawn)
+            return getStructure(request)
+        }
+
+        if (towers.length > 0) {
+            const tower = creep.pos.findClosestByRange(towers) as StructureTower
+            const request = addTransferTask(creep, tower)
             return getStructure(request)
         }
 
@@ -213,6 +218,18 @@ const fillableTowers = wrap((room: Room): AnyStoreStructure[] => {
         return transfer.remainingCapacity(RESOURCE_ENERGY) >= CARRY_CAPACITY
     })
 }, 'transfer:fillableTowers')
+
+/**
+ * The towers to fill before the extensions and spawns: with hostiles in the room all of them,
+ * otherwise those less than half full. Towers that repair always have room, so with weak haulers
+ * the spawn would never get the last energy it waits for.
+ */
+function findTowersInNeed(room: Room, towers: AnyStoreStructure[]): AnyStoreStructure[] {
+    if (towers.length === 0 || hasHostileCreeps(room)) {
+        return towers
+    }
+    return towers.filter(({ store }) => store[RESOURCE_ENERGY] < TOWER_CAPACITY / 2)
+}
 
 const fillableSpawns = wrap((room: Room): AnyStoreStructure[] => {
     const spawns = getSpawns(room)
