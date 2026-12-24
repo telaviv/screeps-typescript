@@ -4,6 +4,7 @@ import { restore, stub } from 'sinon'
 import * as CreepUtils from '../../../src/utils/creep'
 import * as constructionFeatures from '../../../src/construction-features'
 import * as labManager from '../../../src/managers/lab-manager'
+import * as storageDrop from '../../../src/utils/storage-drop'
 import * as virtualStorage from '../../../src/utils/virtual-storage'
 import roleStaticUpgrader, {
     StaticUpgraderCreep,
@@ -46,6 +47,7 @@ describe('spots for several static upgraders', () => {
     let room: any
     let stored: number
     let structures: any[]
+    let overflow: number[]
     let link: any
     let links: any
     let savedRoomPosition: unknown
@@ -56,6 +58,7 @@ describe('spots for several static upgraders', () => {
         creeps = []
         hasNorthExit = false
         stored = 500000
+        overflow = []
         structures = MAP.flatMap((row, dy) =>
             [...row].flatMap((tile, dx) => {
                 const types: Record<string, string> = {
@@ -111,6 +114,9 @@ describe('spots for several static upgraders', () => {
             storageLink: { x: 35, y: 10 },
         } as any)
         stub(virtualStorage, 'getVirtualControllerLink').callsFake(() => link)
+        stub(storageDrop, 'findStorageOverflow').callsFake(() =>
+            overflow.map((amount) => ({ amount } as Resource)),
+        )
         stub(labManager, 'findBoostLab').returns(null)
         stub(CreepUtils, 'getCreeps').callsFake(() => creeps)
         stub(CreepUtils, 'moveToStationaryPoint').callsFake(stepTowards)
@@ -195,7 +201,7 @@ describe('spots for several static upgraders', () => {
         expect(getUpgraderSpots(room)).to.deep.equal([{ x: 42, y: 9 }])
     })
 
-    it('has at most three at a container, the deepest ones', () => {
+    it('may use each of the three at a container', () => {
         const deepest = [
             { x: 43, y: 7 },
             { x: 43, y: 8 },
@@ -291,6 +297,24 @@ describe('spots for several static upgraders', () => {
             stored = 300000
             expect(wanted()).to.equal(3)
             // The haulers do not keep up with those there now
+            link.store.getUsedCapacity = () => 499
+            expect(wanted()).to.equal(1)
+        })
+
+        it('is more at a container without a storage, for energy that decays in its place', () => {
+            link.structureType = STRUCTURE_CONTAINER
+            link.store = { getUsedCapacity: () => 500, getCapacity: () => 2000 }
+            delete room.storage
+            // One copy of the body: 5 WORK use 5 energy a tick, which is what 5,000 loses
+            room.energyCapacityAvailable = 800
+            overflow = [3000, 1999]
+            expect(wanted()).to.equal(2)
+            overflow = [3000, 2000]
+            expect(wanted()).to.equal(3)
+            // No more than there are spots
+            overflow = [30000]
+            expect(wanted()).to.equal(3)
+            // Nor while the haulers do not keep up with those there now
             link.store.getUsedCapacity = () => 499
             expect(wanted()).to.equal(1)
         })

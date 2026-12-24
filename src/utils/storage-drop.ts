@@ -14,6 +14,14 @@ export function isNextToStorage(resource: Resource, roomName: string): boolean {
     return storagePos !== null && resource.pos.inRangeTo(storagePos, 1)
 }
 
+/** The piles of energy next to a room's storage tile: more than the storage had room for */
+export function findStorageOverflow(room: Room): Resource[] {
+    return room.find(FIND_DROPPED_RESOURCES, {
+        filter: (resource) =>
+            resource.resourceType === RESOURCE_ENERGY && isNextToStorage(resource, room.name),
+    })
+}
+
 /**
  * Leaves a creep's energy next to the storage when the storage is full and nothing else needs it,
  * as remote haulers do: builders can pick it up there, and the creep can go back for more.

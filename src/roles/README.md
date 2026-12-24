@@ -153,6 +153,7 @@ Key features:
 -   Carries energy from the storage to that container, and does nothing else
 -   One for each static upgrader there, sized to bring as much as it uses over the distance
 -   Waits while the storage is below its floor, or its RCL 3 container below half
+-   Takes the piles next to the storage first, as they decay
 
 ### static-link-hauler.ts
 
@@ -179,7 +180,8 @@ Key features:
 -   With a controller link, a room keeps one for each time its storage holds its target, as far as
     the link can feed them and there are spots inside the walls (`utils/upgrader-spots.ts`)
 -   With a container in the link's place it keeps up to two, each with its own hauler, and a third
-    while the storage holds twice its target
+    while the storage holds twice its target. Before RCL 4 up to two more, while the energy piling up
+    at the full container in the storage's place decays as fast as they would use it
 -   Fills the deepest spot first and moves up when one dies, so that nobody is shut out
 
 ## Shared Files

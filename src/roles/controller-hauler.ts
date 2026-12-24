@@ -9,6 +9,7 @@ import { profile, wrap } from 'utils/profiling'
 import { PARKING_RANGE, parkOffRoad } from 'utils/parking'
 import { Position } from 'types'
 import { calculateParts as calculateUpgraderParts } from 'roles/static-upgrader'
+import { findStorageOverflow } from 'utils/storage-drop'
 import { fromBodyPlan } from 'utils/parts'
 import { getRoadGraph } from 'utils/road-graph'
 import { hasNoEnergy } from 'utils/energy-harvesting'
@@ -102,6 +103,15 @@ export class ControllerHaulerCreep {
         }
         if (!canFeedController(home)) {
             parkOffRoad(this.creep)
+            return
+        }
+        // A pile there is energy the storage had no room for, and it decays
+        const load = this.creep.store.getFreeCapacity(RESOURCE_ENERGY)
+        const pile = findStorageOverflow(home).find(
+            (resource) => resource.amount >= load && this.creep.pos.isNearTo(resource),
+        )
+        if (pile) {
+            this.creep.pickup(pile)
             return
         }
         if (this.creep.withdraw(storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {

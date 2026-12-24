@@ -8,6 +8,7 @@ import {
 } from 'construction-features'
 import { Position } from 'types'
 import { createCreepName } from 'utils/creep-name'
+import { findStorageOverflow } from 'utils/storage-drop'
 import { fromBodyPlanSafe } from 'utils/parts'
 import { findBoostLab } from 'managers/lab-manager'
 import { getUpgraderSpots } from 'utils/upgrader-spots'
@@ -279,7 +280,8 @@ const EXTRA_UPGRADER_TARGETS = 2
  *   gives it.
  * - with a container in the link's place two, while the room has energy to spare and the container
  *   does not run low with the upgraders there now, and one more once the storage holds twice its
- *   target
+ *   target. Before there is a storage, one more for each time the energy that piles up in its
+ *   place decays as fast as an upgrader uses it.
  * - otherwise one
  */
 export function countWantedUpgraders(room: Room): number {
@@ -292,11 +294,10 @@ export function countWantedUpgraders(room: Room): number {
         if (!isFilled || !canSpendSurplus(room)) {
             return 1
         }
-        const energy = room.storage?.store.getUsedCapacity(RESOURCE_ENERGY) ?? 0
-        const hasPlenty =
-            isAboveStorageTarget(room) && energy >= EXTRA_UPGRADER_TARGETS * storageTarget(room)
-        const most = hasPlenty ? CONTAINER_UPGRADERS + 1 : CONTAINER_UPGRADERS
-        return Math.min(getUpgraderSpots(room).length, most)
+        const extra = room.storage
+            ? Number(hasPlentyStored(room, room.storage))
+            : countOverflowUpgraders(room)
+        return Math.min(getUpgraderSpots(room).length, CONTAINER_UPGRADERS + extra)
     }
     const links = getCalculatedLinks(room)
     if (
@@ -314,8 +315,7 @@ export function countWantedUpgraders(room: Room): number {
         Math.abs(storage.y - controller.y),
     )
     const sentPerTick = (LINK_CAPACITY * (1 - LINK_LOSS_RATIO)) / (LINK_COOLDOWN * distance)
-    const body = calculateParts(room.energyCapacityAvailable, room) ?? []
-    const usedPerTick = body.filter((part) => part === WORK).length * UPGRADE_CONTROLLER_POWER
+    const usedPerTick = getUpgraderUse(room)
     const stored = room.storage.store.getUsedCapacity(RESOURCE_ENERGY)
     const count = Math.min(
         Math.floor(stored / storageTarget(room)),
@@ -323,6 +323,26 @@ export function countWantedUpgraders(room: Room): number {
         Math.floor(sentPerTick / usedPerTick),
     )
     return Math.max(count, 1)
+}
+
+/** Whether the storage holds enough for one more upgrader at the container */
+function hasPlentyStored(room: Room, { store }: StructureStorage): boolean {
+    return (
+        isAboveStorageTarget(room) &&
+        store.getUsedCapacity(RESOURCE_ENERGY) >= EXTRA_UPGRADER_TARGETS * storageTarget(room)
+    )
+}
+
+/** Upgraders that would use what now decays next to the storage's tile. A pile loses 0.1% a tick */
+function countOverflowUpgraders(room: Room): number {
+    const energy = findStorageOverflow(room).reduce((total, { amount }) => total + amount, 0)
+    return Math.floor(energy / ENERGY_DECAY / getUpgraderUse(room))
+}
+
+/** Energy a tick that a new upgrader of the room would use */
+function getUpgraderUse(room: Room): number {
+    const body = calculateParts(room.energyCapacityAvailable, room) ?? []
+    return body.filter((part) => part === WORK).length * UPGRADE_CONTROLLER_POWER
 }
 
 /** WORK parts in one copy of the body plan */

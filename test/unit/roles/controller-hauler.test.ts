@@ -2,6 +2,7 @@ import { expect } from 'chai'
 import { SinonStub, restore, stub } from 'sinon'
 
 import * as Parking from '../../../src/utils/parking'
+import * as StorageDrop from '../../../src/utils/storage-drop'
 import * as Travel from '../../../src/utils/travel'
 import * as VirtualStorage from '../../../src/utils/virtual-storage'
 import roleControllerHauler, { ControllerHaulerCreep } from '../../../src/roles/controller-hauler'
@@ -18,11 +19,13 @@ describe('controller hauler', () => {
     let container: any
     let room: any
     let park: SinonStub
+    let piles: any[]
     let move: SinonStub
 
     beforeEach(() => {
         stored = 20000
         free = 2000
+        piles = []
         container = {
             id: 'container',
             structureType: STRUCTURE_CONTAINER,
@@ -49,6 +52,7 @@ describe('controller hauler', () => {
         ;(global as any).Memory = { rooms: {} }
         clearAll()
         stub(VirtualStorage, 'getVirtualControllerLink').callsFake(() => container)
+        stub(StorageDrop, 'findStorageOverflow').callsFake(() => piles)
         park = stub(Parking, 'parkOffRoad').returns(true)
         move = stub(Travel, 'moveWithinRoom').returns(OK)
     })
@@ -64,8 +68,14 @@ describe('controller hauler', () => {
             name: 'hauler',
             room,
             ticksToLive: opts.ttl ?? 1000,
-            pos: { x: 25, y: 25, inRangeTo: () => opts.near !== false },
-            store: { getUsedCapacity: () => opts.energy ?? 0 },
+            pos: {
+                x: 25,
+                y: 25,
+                inRangeTo: () => opts.near !== false,
+                isNearTo: ({ near }: any) => near,
+            },
+            store: { getUsedCapacity: () => opts.energy ?? 0, getFreeCapacity: () => 500 },
+            pickup: stub().returns(OK),
             memory: { home: 'W1N1', tasks: [] },
             withdraw: stub().returns(err),
             transfer: stub().returns(err),
@@ -80,6 +90,18 @@ describe('controller hauler', () => {
         expect(run().withdraw.calledWith(room.storage, RESOURCE_ENERGY)).to.equal(true)
         run({ near: false })
         expect(move.firstCall.args[1].pos).to.equal(room.storage.pos)
+    })
+
+    it('takes a pile next to it first, if that fills it', () => {
+        piles = [
+            { amount: 9000, near: false },
+            { amount: 499, near: true },
+        ]
+        expect(run().withdraw.called).to.equal(true)
+        piles.push({ amount: 500, near: true })
+        const creep = run()
+        expect(creep.pickup.calledOnceWith(piles[2])).to.equal(true)
+        expect(creep.withdraw.called).to.equal(false)
     })
 
     it('shows whether it is getting energy or bringing it', () => {
