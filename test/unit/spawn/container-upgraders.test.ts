@@ -11,6 +11,7 @@ import RoomQuery from '../../../src/spawn/room-query'
 import { RoomManager } from '../../../src/managers/room-manager'
 import SourcesManager from '../../../src/managers/sources-manager'
 import roleControllerHauler from '../../../src/roles/controller-hauler'
+import roleLooter from '../../../src/roles/looter'
 import roleStaticUpgrader from '../../../src/roles/static-upgrader'
 import { swarmStrategy } from '../../../src/spawn/strategy/rcl-2'
 import { SpawnManager } from '../../../src/managers/spawn-manager'
@@ -32,14 +33,15 @@ describe('a base with a container for its controller', () => {
         } as any
     }
 
-    const spawnNext = () => {
+    const spawnNext = (stored?: number) => {
         spawned = []
         TimeCache.clearAll()
         const room = {
             name: 'W1N1',
             energyAvailable: 800,
             energyCapacityAvailable: 800,
-            controller: { level: 3 },
+            controller: { level: stored === undefined ? 3 : 4 },
+            storage: stored && { store: { getUsedCapacity: () => stored } },
             memory: {},
             find: () => [],
         }
@@ -94,6 +96,15 @@ describe('a base with a container for its controller', () => {
         expect(spawnNext()).to.deep.equal(['static-upgrader'])
         restricted.returns(true)
         expect(spawnNext()).to.deep.equal([])
+    })
+
+    it('puts it before the looters and the mines once the storage holds its target', () => {
+        stub(roleLooter, 'isNeeded').returns(true)
+        stub(roleLooter, 'create').callsFake((() => spawned.push('looter')) as any)
+        expect(spawnNext(29999)).to.deep.equal(['looter'])
+        expect(spawnNext(30000)).to.deep.equal(['static-upgrader'])
+        extraNeeded.returns(false)
+        expect(spawnNext(30000)).to.deep.equal(['looter'])
     })
 
     it('then spawns a 2nd hauler to feed it', () => {

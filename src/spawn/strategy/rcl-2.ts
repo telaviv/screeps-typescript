@@ -280,6 +280,16 @@ export const swarmStrategy = wrap((spawnManager: SpawnManager): void => {
         return
     }
 
+    // With plenty of energy stored, more upgrading is worth more than what the mines bring
+    if (
+        hasStaticUpgrading &&
+        isAboveStorageTarget(room) &&
+        roleStaticUpgrader.isExtraNeeded(room)
+    ) {
+        roleStaticUpgrader.create(spawnManager, room.name, room.energyCapacityAvailable)
+        return
+    }
+
     // Loot is there for the taking: it brings more for the spawn time than a mine
     if (roleLooter.isNeeded(room)) {
         roleLooter.create(spawnManager, capacity)
