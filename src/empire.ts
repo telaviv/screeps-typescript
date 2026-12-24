@@ -23,6 +23,7 @@ import {
     countMineSources,
     mineralBonus,
 } from 'claim'
+import { describeClaimTarget, getClaimTarget, getClaimTargetProblem } from 'claim-target'
 import { averageOverDays } from 'managers/market-prices'
 import { getConstructionFeaturesV3 } from 'construction-features'
 import { isClaimBlacklisted } from 'claim-blacklist'
@@ -112,6 +113,7 @@ function expansionStatus(): void {
             `Projected CPU ${projected} = average ${average} + ${budget.growthCpu.toFixed(1)} ` +
                 `for bases to grow to ${GROWN_BASE_CPU} + ${GROWN_BASE_CPU} for the new base`,
             `Claims in progress: ${budget.claimsInProgress.join(', ') || 'none'}`,
+            describeClaimTarget(),
         ].join('\n'),
     )
     findClaimCandidates()
@@ -299,8 +301,9 @@ export default class Empire {
 
     /**
      * Automatically claims new rooms when GCL allows and the CPU budget has room for another
-     * base (see getClaimBudget). Claims the best room scouted so far, without waiting for
-     * scouting to finish: scout data expires, so scouting is never done for good.
+     * base (see getClaimBudget). Claims the room chosen from the console, if any (see
+     * claim-target), else the best room scouted so far, without waiting for scouting to finish:
+     * scout data expires, so scouting is never done for good.
      */
     @profile
     autoClaim(): void {
@@ -310,7 +313,13 @@ export default class Empire {
             Logger.info('empire:autoclaim:over-budget', budget.reason)
             return
         }
-        const candidates = this.findClaimCandidates()
+        const target = getClaimTarget()
+        const problem = target ? getClaimTargetProblem(target) : null
+        if (problem) {
+            Logger.info('empire:autoclaim:target-waits', target, problem)
+            return
+        }
+        const candidates = target ? [target] : this.findClaimCandidates()
         if (candidates.length === 0) return
 
         const tasks = RoomManager.getAllClaimTasks()

@@ -44,7 +44,7 @@ The game loop entry point that executes every game tick. Responsibilities:
 High-level empire management class that coordinates across all owned rooms:
 
 -   `findClaimCandidates()`: Identifies rooms suitable for expansion
--   `autoClaim()`: Automatically initiates room claiming when conditions are met
+-   `autoClaim()`: Automatically initiates room claiming when conditions are met. `claimTarget.set('W1N1')` in the console chooses the next room (`claim-target.ts`)
 -   `findSaviors()`: Assigns helper rooms to spawnless rooms in distress
 -   `getRoomTasks()`: Aggregates all room tasks across the empire
 
