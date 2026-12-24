@@ -9,6 +9,29 @@ function posKey(x: number, y: number): string {
 }
 
 /**
+ * The road graph of each room whose roads are all built. They are not saved in Memory, which
+ * takes CPU every tick: updateRoadGraphs makes them again when the code is loaded.
+ */
+const roadGraphs = new Map<string, RoadGraph>()
+
+export function getRoadGraph(roomName: string): RoadGraph | undefined {
+    return roadGraphs.get(roomName)
+}
+
+export function setRoadGraph(roomName: string, graph: RoadGraph): void {
+    roadGraphs.set(roomName, graph)
+}
+
+/** Forgets a room's road graph, or that of every room */
+export function clearRoadGraph(roomName?: string): void {
+    if (roomName === undefined) {
+        roadGraphs.clear()
+    } else {
+        roadGraphs.delete(roomName)
+    }
+}
+
+/**
  * Planned roads that can be walked on. The plan describes the finished base, so a planned road
  * can run under a building that has not been moved yet (e.g. the first spawn).
  */

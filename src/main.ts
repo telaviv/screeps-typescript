@@ -29,7 +29,7 @@ import roleStaticLinkHauler, { StaticLinkHauler } from 'roles/static-link-hauler
 import roleStaticUpgrader, { StaticUpgrader } from 'roles/static-upgrader'
 import roleLooter, { Looter } from 'roles/looter'
 import roleWrecker, { Wrecker } from 'roles/wrecker'
-import survey, { isSurveyComplete } from './surveyor'
+import survey, { isSurveyComplete, updateRoadGraphs } from './surveyor'
 import { ensureSafeMode } from './safe-mode'
 import {
     reportExpensiveTick,
@@ -64,6 +64,7 @@ import {
 import { keepMemory, reuseMemory } from 'utils/memory-reuse'
 import { recordSpawnTick } from 'energy-hauler-control'
 import { evacuate } from 'evacuation'
+import { unpackPlans } from 'plan-packing'
 import { recordRebalancerTick } from 'rebalancer-control'
 import migrate from 'migrations'
 import { runSpawns } from './spawn'
@@ -414,6 +415,8 @@ const initialize = wrapAlways(() => {
         // and don't need to be re-registered each tick.
         MatrixCacheManager.addSubscriptions()
         addBuildSubscriptions()
+        // Creeps follow the road graphs, which are not saved
+        updateRoadGraphs()
     }
 
     clearCreepMemory()
@@ -461,7 +464,9 @@ const runAllCreeps = () => {
  * Orchestrates initialization, room processing, creep execution, stats recording, and cache clearing.
  */
 function unwrappedLoop(): void {
-    reuseMemory()
+    if (!reuseMemory()) {
+        unpackPlans()
+    }
     startTickProfile()
     startAccountingTick()
     initialize()

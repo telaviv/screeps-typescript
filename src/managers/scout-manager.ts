@@ -714,7 +714,7 @@ class ScoutManager {
             const scout = memory.scout
             if (scout && !area.has(name) && this.gameTime - scout.updatedAt > EXPIRATION_TTL) {
                 // Only remove the scout key: the entry also holds constructionFeaturesV3,
-                // roadGraph and pending room tasks
+                // and pending room tasks
                 delete memory.scout
             }
         }

@@ -19,7 +19,7 @@ import { wrap } from './profiling'
 import { isHeldUp, trackPosition } from './deadlock'
 import * as Logger from './logger'
 import { followMinePath, reverseMinePath } from './mine-travel'
-import { astar, findRoadPathTo } from './road-graph'
+import { astar, findRoadPathTo, getRoadGraph } from './road-graph'
 
 const astarProfiled = wrap(astar, 'travel:astar')
 
@@ -610,7 +610,7 @@ export function moveTowardMinePath(creep: Creep, path: MinePathEntry[]): MoveToR
     const stepsInRoom = path.filter((e) => e.roomName === roomName)
     if (stepsInRoom.length === 0) return ERR_NOT_FOUND
 
-    const graph = Memory.rooms[roomName]?.roadGraph
+    const graph = getRoadGraph(roomName)
     const startKey = `${creep.pos.x},${creep.pos.y}`
 
     if (
@@ -666,7 +666,7 @@ export function moveTowardMinePathAvoidingStuck(
     const stepsAhead =
         here === -1 || here === stepsInRoom.length - 1 ? stepsInRoom : stepsInRoom.slice(here + 1)
 
-    const graph = Memory.rooms[roomName]?.roadGraph
+    const graph = getRoadGraph(roomName)
     const startKey = `${creep.pos.x},${creep.pos.y}`
 
     if (
@@ -752,7 +752,7 @@ export const moveWithinRoomToNearest = wrap(
         trackPosition(creep)
 
         const roomName = creep.room.name
-        const graph = Memory.rooms[roomName]?.roadGraph
+        const graph = getRoadGraph(roomName)
         if (graph && BuildManager.allRoadsBuilt(creep.room)) {
             const startKey = `${creep.pos.x},${creep.pos.y}`
             if (graph.nodes[startKey]) {
@@ -820,7 +820,7 @@ export const moveWithinRoom = wrap(
         const range = target.range ?? 1
         if (range === 1) {
             const roomName = creep.room.name
-            const graph = Memory.rooms[roomName]?.roadGraph
+            const graph = getRoadGraph(roomName)
             if (graph && Game.rooms[roomName] && BuildManager.allRoadsBuilt(Game.rooms[roomName])) {
                 const startKey = `${creep.pos.x},${creep.pos.y}`
                 if (graph.nodes[startKey]) {

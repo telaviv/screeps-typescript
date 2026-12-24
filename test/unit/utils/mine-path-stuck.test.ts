@@ -1,6 +1,7 @@
 import { expect } from 'chai'
 import { restore, stub } from 'sinon'
 import BuildManager from '../../../src/managers/build-manager'
+import { clearRoadGraph, setRoadGraph } from '../../../src/utils/road-graph'
 import { moveTowardMinePathAvoidingStuck } from '../../../src/utils/travel'
 
 describe('moveTowardMinePathAvoidingStuck', () => {
@@ -50,14 +51,18 @@ describe('moveTowardMinePathAvoidingStuck', () => {
                 }),
             }
         }
-        ;(global as any).Memory = { rooms: { [ROOM]: { roadGraph: { nodes, obstacles: {} } } } }
+        ;(global as any).Memory = { rooms: { [ROOM]: {} } }
+        setRoadGraph(ROOM, { nodes, obstacles: {} })
         ;(global as any).RoomPosition = class {
             constructor(public x: number, public y: number, public roomName: string) {}
         }
         stub(BuildManager, 'allRoadsBuilt').returns(true)
     })
 
-    afterEach(() => restore())
+    afterEach(() => {
+        restore()
+        clearRoadGraph()
+    })
 
     it('goes around a stuck creep on the next step instead of waiting where it stands', () => {
         const hauler = creepAt('hauler', 10, 10, 2)

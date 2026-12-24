@@ -10,6 +10,7 @@ import { PARKING_RANGE, parkOffRoad } from 'utils/parking'
 import { Position } from 'types'
 import { calculateParts as calculateUpgraderParts } from 'roles/static-upgrader'
 import { fromBodyPlan } from 'utils/parts'
+import { getRoadGraph } from 'utils/road-graph'
 import { hasNoEnergy } from 'utils/energy-harvesting'
 import { moveOffExitTile } from 'utils/creep'
 import { moveAlongFixedPath, moveWithinRoom } from 'utils/travel'
@@ -37,7 +38,7 @@ type FeedingStorage = StructureStorage | StructureContainer
 
 /** The roads from a room's storage to the container, or none while not all roads are built */
 function getPath(roomName: string): Position[] {
-    return Memory.rooms[roomName]?.roadGraph?.controllerPath ?? []
+    return getRoadGraph(roomName)?.controllerPath ?? []
 }
 
 /**

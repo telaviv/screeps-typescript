@@ -24,7 +24,14 @@ import {
 } from 'construction-features'
 import { deltaToDirection } from 'utils/mine-travel'
 import BuildManager from 'managers/build-manager'
-import { buildRoadGraph, findRoadsBetween, isRoadGraphCurrent } from 'utils/road-graph'
+import {
+    buildRoadGraph,
+    clearRoadGraph,
+    findRoadsBetween,
+    getRoadGraph,
+    isRoadGraphCurrent,
+    setRoadGraph,
+} from 'utils/road-graph'
 import {
     findSpawnlessRooms,
     findSpawnRooms,
@@ -42,6 +49,7 @@ import { destroyMovementStructures } from 'construction-movement'
 import { isBeingLooted } from 'loot'
 import { isControllerLinkNext } from 'managers/link-manager'
 import { publish } from 'pub-sub/pub-sub'
+import { savePacked } from 'plan-packing'
 
 import { PREFERENCE_WORKER } from 'roles/logistics-constants'
 import { getLogisticsCreeps } from 'utils/creep'
@@ -82,7 +90,6 @@ declare global {
             clearConstructionFeatures(roomName: string): void
             clearAllConstructionFeatures(): void
             rebuildRoadGraph(roomName: string): void
-            gcRoadGraphs(): void
         }
     }
 }
@@ -91,7 +98,6 @@ global.setConstructionFeaturesV3 = setConstructionFeaturesV3
 global.clearConstructionFeatures = clearConstructionFeatures
 global.clearAllConstructionFeatures = clearAllConstructionFeatures
 global.rebuildRoadGraph = rebuildRoadGraph
-global.gcRoadGraphs = gcRoadGraphs
 
 /**
  * Checks if all construction features have been calculated for a room.
@@ -138,10 +144,10 @@ export function setConstructionFeaturesV3(roomName: string): void {
     const roomMemory = Memory.rooms[roomName]
     Logger.warning('setConstructionFeaturesV3:setting', roomName)
     const featuresV3 = calculateConstructionFeaturesV3(roomName)
-    roomMemory.constructionFeaturesV3 = featuresV3
+    roomMemory.constructionFeaturesV3 = savePacked(featuresV3)
     // Features just changed — any existing graph is stale. updateRoadGraphs() will
     // rebuild it once all roads are confirmed built.
-    delete roomMemory.roadGraph
+    clearRoadGraph(roomName)
     publishConstructionFeatureChange(roomName)
 }
 
@@ -165,10 +171,11 @@ function rebuildRoadGraph(roomName: string): void {
         Logger.warning('rebuildRoadGraph: no features for room', roomName)
         return
     }
-    memory.roadGraph = buildRoadGraph(features, getRoadGraphObstacleKeys(roomName))
+    const graph = buildRoadGraph(features, getRoadGraphObstacleKeys(roomName))
+    setRoadGraph(roomName, graph)
     Logger.warning(
         'rebuildRoadGraph: built graph with',
-        Object.keys(memory.roadGraph.nodes).length,
+        Object.keys(graph.nodes).length,
         'nodes for',
         roomName,
     )
@@ -566,10 +573,10 @@ function setMineConstructionFeaturesV3(
         movement: null,
         minePaths,
     }
-    Memory.rooms[mineName].constructionFeaturesV3 = constructionFeaturesV3
+    Memory.rooms[mineName].constructionFeaturesV3 = savePacked(constructionFeaturesV3)
     // Features just changed — any existing graph is stale. updateRoadGraphs() will
     // rebuild it once all roads are confirmed built.
-    delete Memory.rooms[mineName].roadGraph
+    clearRoadGraph(mineName)
     publishConstructionFeatureChange(mineName)
 }
 
@@ -955,7 +962,8 @@ export function getRoadGraphObstacleKeys(room: Room | string): Set<string> {
  * graphs for rooms where roads are no longer all present (e.g. a road was destroyed).
  * Also rebuilds graphs when a building starts or stops covering a planned road, and adds the path
  * of the controller haulers to the graphs of bases.
- * Runs each survey tick for all currently visible rooms that have construction features.
+ * Runs when the code is loaded and each survey tick, for all currently visible rooms that have
+ * construction features.
  */
 export const updateRoadGraphs = Profiling.wrap(() => {
     for (const room of Object.values(Game.rooms)) {
@@ -967,65 +975,24 @@ export const updateRoadGraphs = Profiling.wrap(() => {
 
         const allBuilt = BuildManager.allRoadsBuilt(room)
 
-        if (memory.roadGraph && !allBuilt) {
+        let graph = getRoadGraph(room.name)
+        if (graph && !allBuilt) {
             Logger.warning('updateRoadGraphs:gc', room.name, '(road removed)')
-            delete memory.roadGraph
+            clearRoadGraph(room.name)
         } else if (allBuilt) {
             const obstacleKeys = getRoadGraphObstacleKeys(room)
-            if (
-                !memory.roadGraph ||
-                !isRoadGraphCurrent(memory.roadGraph, features.features, obstacleKeys)
-            ) {
-                Logger.warning('updateRoadGraphs:build', room.name)
-                memory.roadGraph = buildRoadGraph(features.features, obstacleKeys)
+            if (!graph || !isRoadGraphCurrent(graph, features.features, obstacleKeys)) {
+                Logger.info('updateRoadGraphs:build', room.name)
+                graph = buildRoadGraph(features.features, obstacleKeys)
+                setRoadGraph(room.name, graph)
             }
             const storage = features.features[STRUCTURE_STORAGE]?.[0]
-            if (features.type === 'base' && storage && !memory.roadGraph.controllerPath) {
-                memory.roadGraph.controllerPath = findRoadsBetween(
-                    memory.roadGraph,
-                    storage,
-                    features.links.controller,
-                )
+            if (features.type === 'base' && storage && !graph.controllerPath) {
+                graph.controllerPath = findRoadsBetween(graph, storage, features.links.controller)
             }
         }
     }
 }, 'updateRoadGraphs')
-
-/**
- * Manual console command to garbage-collect road graphs for rooms where roads are no longer
- * all built. Only operates on currently visible rooms; logs a warning for rooms not visible.
- */
-function gcRoadGraphs(): void {
-    let deleted = 0
-
-    for (const [roomName, memory] of Object.entries(Memory.rooms)) {
-        if (!memory.roadGraph) continue
-
-        const room = Game.rooms[roomName]
-        if (!room) {
-            delete memory.roadGraph
-            deleted++
-            Logger.warning('gcRoadGraphs:deleted-not-visible', roomName)
-            continue
-        }
-
-        const features = memory.constructionFeaturesV3
-        if (!features || features.type === 'none' || !features.features) {
-            delete memory.roadGraph
-            deleted++
-            Logger.warning('gcRoadGraphs:deleted-no-features', roomName)
-            continue
-        }
-
-        if (!BuildManager.allRoadsBuilt(room)) {
-            delete memory.roadGraph
-            deleted++
-            Logger.warning('gcRoadGraphs:deleted', roomName)
-        }
-    }
-
-    console.log(`gcRoadGraphs: deleted ${deleted} graph(s)`)
-}
 
 /**
  * Main survey function that runs all room analysis tasks.

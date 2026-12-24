@@ -1,3 +1,4 @@
+import { clearRoadGraph, getRoadGraph } from '../../src/utils/road-graph'
 import { restore, stub } from 'sinon'
 import { expect } from 'chai'
 
@@ -35,9 +36,12 @@ describe('the path of controller haulers', () => {
         stub(BuildManager, 'allRoadsBuilt').callsFake(() => allBuilt)
     })
 
-    afterEach(() => restore())
+    afterEach(() => {
+        restore()
+        clearRoadGraph()
+    })
 
-    const graph = () => Memory.rooms[ROOM].roadGraph
+    const graph = () => getRoadGraph(ROOM)
 
     it('is stored once all roads are built, also with a road graph from before', () => {
         updateRoadGraphs()

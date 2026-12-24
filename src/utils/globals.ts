@@ -1,3 +1,4 @@
+import { savePlansUnpacked } from 'plan-packing'
 import * as Logger from 'utils/logger'
 import { MAX_SAVIOR_DISTANCE } from '../constants'
 import { getCreeps, getLogisticsCreeps } from './creep'
@@ -1989,6 +1990,7 @@ export default function assignGlobals(): void {
     global.debugAttackers = debugAttackers
     global.checkFeatureConflicts = checkFeatureConflicts
     global.fixMineFeatures = fixMineFeatures
+    global.savePlansUnpacked = savePlansUnpacked
     global.debugRampartPosition = debugRampartPosition
     global.debugSpawn = debugSpawn
     global.debugMineWorkerSpawn = debugMineWorkerSpawn
@@ -2085,6 +2087,7 @@ declare global {
             debugAttackers: () => void
             checkFeatureConflicts: (roomName: string) => void
             fixMineFeatures: (mineName: string, baseRoomName?: string) => void
+            savePlansUnpacked: () => void
             debugRampartPosition: (roomName: string, x: number, y: number) => void
             debugSpawn: (roomName: string) => void
             debugMineWorkerSpawn: (mineName: string, baseRoomName: string) => void

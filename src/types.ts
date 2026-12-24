@@ -15,7 +15,6 @@ declare global {
             state: null | 'repair'
             repairTargets?: FlatRoomPosition[]
         }
-        roadGraph?: RoadGraph
     }
 }
 

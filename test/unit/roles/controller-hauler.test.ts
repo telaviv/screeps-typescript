@@ -8,6 +8,7 @@ import roleControllerHauler, { ControllerHaulerCreep } from '../../../src/roles/
 import { StaticUpgraderCreep } from '../../../src/roles/static-upgrader'
 import { WithdrawObject } from '../../../src/tasks/withdraw/object'
 import { clearAll } from '../../../src/utils/time-cache'
+import { clearRoadGraph, setRoadGraph } from '../../../src/utils/road-graph'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -52,7 +53,10 @@ describe('controller hauler', () => {
         move = stub(Travel, 'moveWithinRoom').returns(OK)
     })
 
-    afterEach(() => restore())
+    afterEach(() => {
+        restore()
+        clearRoadGraph()
+    })
 
     const run = (opts: { energy?: number; near?: boolean; ttl?: number } = {}) => {
         const err = opts.near === false ? ERR_NOT_IN_RANGE : OK
@@ -148,7 +152,7 @@ describe('controller hauler', () => {
             { x: 22, y: 13 },
             { x: 36, y: 22 },
         ]
-        ;(global as any).Memory = { rooms: { W1N1: { roadGraph: { controllerPath: path } } } }
+        setRoadGraph('W1N1', { nodes: {}, obstacles: {}, controllerPath: path })
         const follow = stub(Travel, 'moveAlongFixedPath').returns(OK)
         run({ energy: 500, near: false })
         expect(follow.firstCall.args[1]).to.deep.equal(path)
@@ -196,7 +200,7 @@ describe('controller hauler', () => {
         const spawnCreep = stub().returns(OK)
         const carryFor = (tiles: number) => {
             const controllerPath = Array.from({ length: tiles }, (_, i) => ({ x: i, y: 1 }))
-            ;(global as any).Memory = { rooms: { W1N1: { roadGraph: { controllerPath } } } }
+            setRoadGraph('W1N1', { nodes: {}, obstacles: {}, controllerPath })
             roleControllerHauler.create({ room, spawnCreep } as any, 1300, true)
             return spawnCreep.lastCall.args[0].filter((p: BodyPartConstant) => p === CARRY).length
         }
