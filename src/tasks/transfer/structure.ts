@@ -103,7 +103,9 @@ export class TransferStructure {
         }
         this.tasks.push(task)
         TimeCache.clearRecord(`${CACHE_KEY}:${this.structure.id}`)
-        TimeCache.clearRecord(ALL_STRUCTURES_CACHE_KEY)
+        // Adds this claim to the tick's list, as going through every creep's tasks again is slow.
+        // The list starts over from the creeps' tasks each tick, and when a claim is taken away.
+        TransferStructure.getAllStructures()[this.structure.id] = this
         return task
     }
 

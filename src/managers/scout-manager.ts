@@ -92,6 +92,9 @@ export const SCOUT_RECORD_INTERVAL = 50
  */
 export const SCOUT_CLEANUP_INTERVAL = 100
 
+/** Ticks between looks whether another scout is needed, which goes over every room in range */
+const SCOUT_REQUEST_INTERVAL = 10
+
 /** Subscriber ID for the construction feature cache */
 const FEATURE_CACHE_SUBSCRIPTION_ID = 'scout-manager-feature-cache'
 
@@ -522,6 +525,9 @@ class ScoutManager {
         }
 
         if (assigned > 0) return
+
+        // A room waits thousands of ticks for its next look, so there is no hurry to spawn a scout
+        if (this.gameTime % SCOUT_REQUEST_INTERVAL !== 0) return
 
         // All scouts are busy. Only request another while the rooms to scout call for one: scout
         // requests are spawned ahead of most other creeps, so a large fleet starves the room.

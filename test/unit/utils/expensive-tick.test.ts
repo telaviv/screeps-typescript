@@ -1,16 +1,21 @@
 import { expect } from 'chai'
-import { restore, stub } from 'sinon'
+import { restore, spy, stub } from 'sinon'
 import * as Logger from '../../../src/utils/logger'
-import { reportExpensiveTick, startTickProfile, wrap } from '../../../src/utils/profiling'
+import {
+    reportExpensiveTick,
+    startTickProfile,
+    wrap,
+    wrapAlways,
+} from '../../../src/utils/profiling'
 
 describe('reportExpensiveTick', () => {
     const g = global as any
     let saved: unknown[]
     let cpu: number
 
-    /** A profiled part that uses the given CPU */
-    const part = (key: string, used: number) =>
-        wrap(() => {
+    /** A main step of the tick that uses the given CPU */
+    const part = (key: string, used: number, measure = wrapAlways) =>
+        measure(() => {
             cpu += used
         }, key)
 
@@ -39,6 +44,24 @@ describe('reportExpensiveTick', () => {
             message.indexOf('cheap 10.0 (1 calls)'),
         )
         expect(g.Memory.profiler.data).to.deep.equal({})
+    })
+
+    it('reads the CPU of the other parts only while a profile is recorded', () => {
+        startTickProfile()
+        const getUsed = spy(g.Game.cpu, 'getUsed')
+        part('detail', 10, wrap)()
+        expect(getUsed.callCount).to.equal(0)
+        expect(cpu).to.equal(10)
+
+        g.Memory.profiler.recording = true
+        startTickProfile()
+        part('detail', 10, wrap)()
+        expect(g.Memory.profiler.data).to.deep.equal({ detail: { total: 10, calls: 1 } })
+
+        g.Memory.profiler.recording = false
+        startTickProfile()
+        part('detail', 10, wrap)()
+        expect(g.Memory.profiler.data.detail.calls).to.equal(1)
     })
 
     it('stays quiet on a normal tick, and forgets the last tick', () => {

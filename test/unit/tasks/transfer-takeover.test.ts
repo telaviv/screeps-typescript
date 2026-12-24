@@ -12,6 +12,7 @@ describe('taking over a delivery', () => {
         x,
         y,
         roomName: 'W1N1',
+        findClosestByRange: (structures: unknown[]) => structures[0],
         getRangeTo(target: any) {
             const pos = target.pos ?? target
             return Math.max(Math.abs(pos.x - x), Math.abs(pos.y - y))
@@ -88,5 +89,26 @@ describe('taking over a delivery', () => {
         expect(makeRequest(Game.creeps.near as any)).to.equal(null)
         expect(far.memory.tasks).to.have.length(1)
         spawn.store.getFreeCapacity = () => 300
+    })
+
+    it('counts claims made earlier in the tick, and starts over from the tasks each tick', () => {
+        const first = creep('first', 21)
+        const second = creep('second', 22)
+        first.store.getUsedCapacity = () => 200
+        second.store.getUsedCapacity = () => 200
+        const third = creep('third', 23)
+        makeRequest(first)
+        makeRequest(second)
+        // The spawn takes 300: 200 from the first, the last 100 from the second
+        expect(first.memory.tasks[0].amount).to.equal(200)
+        expect(second.memory.tasks[0].amount).to.equal(100)
+        expect(makeRequest(third)).to.equal(null)
+
+        // Tasks that went away are forgotten on the next tick, whatever was counted before
+        first.memory.tasks = []
+        second.memory.tasks = []
+        Game.time += 1
+        expect(makeRequest(third)).to.equal(spawn)
+        expect(third.memory.tasks[0].amount).to.equal(300)
     })
 })

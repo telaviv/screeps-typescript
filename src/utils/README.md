@@ -31,7 +31,8 @@ Key features:
 
 Key features:
 
--   `wrap(fn, name)`: Wraps function with profiling
+-   `wrap(fn, name)`: Measures a function's CPU while a profile is recorded
+-   `wrapAlways(fn, name)`: Measures it on every tick, for the log of expensive ticks
 -   `@profile` decorator for class methods
 -   `@mprofile(name)` decorator with custom name
 -   `trackProfiler()`: Records profiling data each tick

@@ -1,6 +1,7 @@
 import PriorityQueue from 'ts-priority-queue'
 
 import { ConstructionFeatures } from '../construction-features'
+import { wrap } from 'utils/profiling'
 import { Position, RoadGraph, RoadGraphNode, RoadGraphObstacleEntry } from 'types'
 
 function posKey(x: number, y: number): string {
@@ -180,6 +181,57 @@ export function astar(
 
     return null
 }
+
+/** Ticks after which a graph's remembered paths are searched for again, as a safeguard */
+export const ROAD_PATH_TTL = 1000
+
+/** A path from a road to a road next to an obstacle: what is left of `path` from index `from` */
+interface RememberedPath {
+    path: string[]
+    from: number
+}
+
+/** Paths found on each road graph, dropped with the graph when the roads change */
+const rememberedPaths = new WeakMap<
+    RoadGraph,
+    { since: number; paths: Map<string, RememberedPath | null> }
+>()
+
+/**
+ * The shortest path over roads only, from a road to one next to an obstacle, or null if there is
+ * none. Creeps ask for it again at every step, so it is remembered for all roads along the way.
+ */
+export function findRoadPathTo(
+    graph: RoadGraph,
+    startKey: string,
+    obstacleKey: string,
+): string[] | null {
+    let remembered = rememberedPaths.get(graph)
+    if (!remembered || Game.time - remembered.since >= ROAD_PATH_TTL) {
+        remembered = { since: Game.time, paths: new Map() }
+        rememberedPaths.set(graph, remembered)
+    }
+    const { paths } = remembered
+    const keyFrom = (road: string) => `${road}>${obstacleKey}`
+
+    const known = paths.get(keyFrom(startKey))
+    if (known !== undefined) {
+        return known && known.path.slice(known.from)
+    }
+    const path = searchRoadPath(graph, startKey, new Set(graph.obstacles[obstacleKey]?.roads))
+    if (!path) {
+        paths.set(keyFrom(startKey), null)
+        return null
+    }
+    path.forEach((road, from) => {
+        if (!paths.has(keyFrom(road))) {
+            paths.set(keyFrom(road), { path, from })
+        }
+    })
+    return path.slice()
+}
+
+const searchRoadPath = wrap(astar, 'travel:astar')
 
 /**
  * The shortest way over roads only, from a road next to one tile to a road next to another. Empty

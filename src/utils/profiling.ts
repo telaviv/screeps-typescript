@@ -74,7 +74,25 @@ function clear(): void {
     Memory.profiler.recording = false
 }
 
+/**
+ * Whether a profile is recorded this tick, looked up as the tick starts. Reading the CPU used takes
+ * CPU itself, some 3 per tick over all wrapped calls, so wrapped functions are only measured then.
+ */
+let recording = false
+
+/** Measures a function's CPU while a profile is recorded */
 export function wrap<T extends (...args: any[]) => any>(
+    fn: T,
+    key: string,
+): (...funcArgs: Parameters<T>) => ReturnType<T> {
+    const measured = wrapAlways(fn, key)
+    return (...args: Parameters<T>): ReturnType<T> =>
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-return
+        recording ? measured(...args) : fn(...args)
+}
+
+/** Measures a function's CPU on every tick, for the log of expensive ticks: a tick's main steps */
+export function wrapAlways<T extends (...args: any[]) => any>(
     fn: T,
     key: string,
 ): (...funcArgs: Parameters<T>) => ReturnType<T> {
@@ -94,6 +112,9 @@ export function mprofile(key: string) {
     return (target: any, propertyKey: string, descriptor: PropertyDescriptor): any => {
         const originalMethod = descriptor.value
         descriptor.value = function (...args: any) {
+            if (!recording) {
+                return originalMethod.apply(this, args)
+            }
             const startCpu = Game.cpu.getUsed()
             const ret = originalMethod.apply(this, args)
             const stopCpu = Game.cpu.getUsed()
@@ -139,6 +160,9 @@ export function profile(target: any, propertyKey: string, descriptor: PropertyDe
     // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
     const key = `${target.constructor.name}:${propertyKey}`
     descriptor.value = function (...args: any) {
+        if (!recording) {
+            return originalMethod.apply(this, args)
+        }
         const startCpu = Game.cpu.getUsed()
         const ret = originalMethod.apply(this, args)
         const stopCpu = Game.cpu.getUsed()
@@ -181,7 +205,7 @@ export function output(): void {
  */
 export const EXPENSIVE_TICK_CPU = 200
 
-/** CPU and calls of each profiled part in the current tick, whether or not the profiler records */
+/** CPU and calls of each part measured in the current tick */
 const tickParts = new Map<string, { total: number; calls: number }>()
 /** CPU already used when the loop started: compiling and loading the code, on a reload */
 let tickStartCpu = 0
@@ -190,6 +214,7 @@ let loopRan = false
 
 /** Starts a tick's part totals. Totals left by a tick that ran out of CPU are dropped */
 export function startTickProfile(): void {
+    recording = Memory.profiler?.recording ?? false
     tickParts.clear()
     tickStartCpu = Game.cpu.getUsed()
 }

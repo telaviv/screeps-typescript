@@ -155,12 +155,12 @@ describe('ScoutManager.run spawn requests', () => {
         }
     }
 
-    const runManager = () => {
+    const runManager = (time = 100) => {
         const world = {
             getClosestRooms: () => areaRooms.map((roomName) => ({ roomName, distance: 1 })),
             describeExits: gridExits,
         }
-        new ScoutManager(world as any, new Map([[HOME, 0]]), {}, 100).run()
+        new ScoutManager(world as any, new Map([[HOME, 0]]), {}, time).run()
     }
 
     const queuedRooms = () =>
@@ -215,6 +215,19 @@ describe('ScoutManager.run spawn requests', () => {
         runManager()
         runManager()
         expect(queuedRooms()).to.deep.equal(['W1N1'])
+    })
+
+    it('looks every 10 ticks whether to request one', () => {
+        runManager(101)
+        expect(queuedRooms()).to.deep.equal([])
+        runManager(110)
+        expect(queuedRooms()).to.deep.equal(['W1N1'])
+    })
+
+    it('gives a scout without work a room on any tick', () => {
+        addScout('scout1')
+        runManager(101)
+        expect(globals.Game.creeps.scout1.memory).to.have.nested.property('tasks[0].destination')
     })
 
     it('requests a second scout once there are more than 20 rooms to scout', () => {

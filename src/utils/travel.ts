@@ -19,7 +19,7 @@ import { wrap } from './profiling'
 import { isHeldUp, trackPosition } from './deadlock'
 import * as Logger from './logger'
 import { followMinePath, reverseMinePath } from './mine-travel'
-import { astar } from './road-graph'
+import { astar, findRoadPathTo } from './road-graph'
 
 const astarProfiled = wrap(astar, 'travel:astar')
 
@@ -762,9 +762,8 @@ export const moveWithinRoomToNearest = wrap(
                     const tRange = (t as { range?: number }).range ?? 1
                     if (tRange !== 1) continue
                     const obstacleKey = `${t.pos.x},${t.pos.y}`
-                    const obstacleEntry = graph.obstacles[obstacleKey]
-                    if (!obstacleEntry) continue
-                    const path = astarProfiled(graph, startKey, new Set(obstacleEntry.roads))
+                    if (!graph.obstacles[obstacleKey]) continue
+                    const path = findRoadPathTo(graph, startKey, obstacleKey)
                     if (path && (!bestPath || path.length < bestPath.length)) {
                         bestPath = path
                     }
@@ -826,10 +825,9 @@ export const moveWithinRoom = wrap(
                 const startKey = `${creep.pos.x},${creep.pos.y}`
                 if (graph.nodes[startKey]) {
                     const obstacleKey = `${target.pos.x},${target.pos.y}`
-                    const obstacleEntry = graph.obstacles[obstacleKey]
-                    if (obstacleEntry) {
+                    if (graph.obstacles[obstacleKey]) {
                         const astarStart = Memory.astarDebugEnabled ? Game.cpu.getUsed() : 0
-                        const path = astarProfiled(graph, startKey, new Set(obstacleEntry.roads))
+                        const path = findRoadPathTo(graph, startKey, obstacleKey)
                         if (Memory.astarDebugEnabled) {
                             const astarCpu = Game.cpu.getUsed() - astarStart
                             if (astarCpu > ASTAR_DEBUG_CPU_THRESHOLD) {

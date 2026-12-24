@@ -797,9 +797,28 @@ export function addBuildSubscriptions(): void {
 export function shouldRunEnsureConstructionSites(room: Room): boolean {
     if (DIRTY_BUILD_ROOMS.has(room.name)) return true
     const spawns = room.find(FIND_MY_SPAWNS).sort((a, b) => a.name.localeCompare(b.name))
-    const offset =
-        spawns.length > 0 ? spawns[0].id.split('').reduce((sum, c) => sum + c.charCodeAt(0), 0) : 0
+    return isStaggerTick(spawns.length > 0 ? spawns[0].id : '')
+}
+
+/** Spreads work done every ENSURE_CONSTRUCTION_INTERVAL ticks: its tick depends on the key */
+function isStaggerTick(key: string): boolean {
+    const offset = key.split('').reduce((sum, c) => sum + c.charCodeAt(0), 0)
     return (Game.time + offset) % ENSURE_CONSTRUCTION_INTERVAL === 0
+}
+
+/** Mines that had a construction site the last time they were looked at */
+const MINES_WITH_SITE = new Set<string>()
+
+/**
+ * Whether to look for something to build in a mine this tick: right after its construction site is
+ * finished, so that builders don't wait for the next one, and otherwise as often as in a base.
+ */
+export function shouldRunEnsureMineSites(room: Room): boolean {
+    if (getConstructionSites(room).length > 0) {
+        MINES_WITH_SITE.add(room.name)
+        return false
+    }
+    return MINES_WITH_SITE.delete(room.name) || isStaggerTick(room.name)
 }
 
 /** Clears the dirty flag for a room after ensureConstructionSites has run. */

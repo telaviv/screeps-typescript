@@ -31,7 +31,13 @@ import roleLooter, { Looter } from 'roles/looter'
 import roleWrecker, { Wrecker } from 'roles/wrecker'
 import survey, { isSurveyComplete } from './surveyor'
 import { ensureSafeMode } from './safe-mode'
-import { reportExpensiveTick, startTickProfile, trackProfiler, wrap } from 'utils/profiling'
+import {
+    reportExpensiveTick,
+    startTickProfile,
+    trackProfiler,
+    wrap,
+    wrapAlways,
+} from 'utils/profiling'
 import updateStrategy, { StrategyPhase } from './strategy'
 import DefenseDepartment from 'defense-department'
 import Empire from 'empire'
@@ -53,6 +59,7 @@ import {
     clearDirtyBuild,
     getBuildManager,
     shouldRunEnsureConstructionSites,
+    shouldRunEnsureMineSites,
 } from 'managers/build-manager'
 import { keepMemory, reuseMemory } from 'utils/memory-reuse'
 import { recordSpawnTick } from 'energy-hauler-control'
@@ -210,7 +217,7 @@ export const clearStaleRoomMemory = wrap(() => {
  * Handles construction, link management, tower/spawn operations, and mine management.
  * @param room - The owned room to process
  */
-const runMyRoom = wrap(
+const runMyRoom = wrapAlways(
     (room: Room) => chargeCpu(room.name, () => runMyRoomUnmeasured(room)),
     'main:runMyRoom',
 )
@@ -227,14 +234,14 @@ const profiledUpdateBaseDefense = wrap(
     'main:updateBaseDefenseState',
 )
 const profiledMovementEventLog = wrap(handleMovementEventLog, 'main:handleMovementEventLog')
-const profiledRunLinks = wrap((room: Room) => {
+const profiledRunLinks = wrapAlways((room: Room) => {
     const linkManager = LinkManager.createFromRoom(room)
     if (linkManager) {
         linkManager.run()
     }
 }, 'main:runLinks')
 const profiledRunTower = wrap(runTower, 'main:runTower')
-const profiledRunSpawns = wrap(runSpawns, 'main:runSpawns')
+const profiledRunSpawns = wrapAlways(runSpawns, 'main:runSpawns')
 const profiledRecordStorage = wrap(recordStorage, 'main:recordStorage')
 const profiledUpdateStrategy = wrap(updateStrategy, 'main:updateStrategy')
 const profiledRecordHostiles = wrap(
@@ -297,7 +304,7 @@ function runMyRoomUnmeasured(room: Room): void {
  * Handles construction site management for mining infrastructure.
  * @param mineName - The name of the remote mining room
  */
-const runMine = wrap(
+const runMine = wrapAlways(
     (mineName: string) => chargeCpu(mineName, () => runMineUnmeasured(mineName)),
     'main:runMine',
 )
@@ -315,7 +322,9 @@ function runMineUnmeasured(mineName: string): void {
         return
     }
     buildManager.removeEnemyConstructionSites()
-    buildManager.ensureMineConstructionSites()
+    if (shouldRunEnsureMineSites(room)) {
+        buildManager.ensureMineConstructionSites()
+    }
     handleMovementEventLog(room)
 }
 
@@ -324,7 +333,7 @@ function runMineUnmeasured(mineName: string): void {
  * Routes the creep to the appropriate role module based on memory.role.
  * @param creepName - The name of the creep to run
  */
-const runCreep = wrap((creepName: string) => {
+const runCreep = wrapAlways((creepName: string) => {
     const creep = Game.creeps[creepName]
     recordSpawnCost(creep)
     chargeCpu(accountingRoom(creep.memory), () => runCreepRole(creep))
@@ -389,16 +398,16 @@ function runCreepRole(creep: Creep): void {
     }
 }
 
-const runScoutManager = wrap(() => ScoutManager.create().run(), 'main:runScoutManager')
-const runEmpire = wrap(() => new Empire().run(), 'main:runEmpire')
-const runTaskRunnerCleanup = wrap(() => TaskRunner.cleanup(), 'main:taskRunnerCleanup')
-const runSurvey = wrap(survey, 'main:survey')
+const runScoutManager = wrapAlways(() => ScoutManager.create().run(), 'main:runScoutManager')
+const runEmpire = wrapAlways(() => new Empire().run(), 'main:runEmpire')
+const runTaskRunnerCleanup = wrapAlways(() => TaskRunner.cleanup(), 'main:taskRunnerCleanup')
+const runSurvey = wrapAlways(survey, 'main:survey')
 
 /**
  * Performs per-tick initialization tasks.
  * Sets up global state, clears stale data, runs scouts, and executes empire-level logic.
  */
-const initialize = wrap(() => {
+const initialize = wrapAlways(() => {
     if (!global.USERNAME) {
         global.USERNAME = findUsername()
         // One-time per global reset: MatrixCacheManager subscriptions are idempotent
@@ -425,7 +434,7 @@ const initialize = wrap(() => {
  * Iterates over all visible rooms and executes room-level logic.
  * Updates strategies, records hostiles, and runs owned room operations.
  */
-const runAllRooms = wrap(() => {
+const runAllRooms = wrapAlways(() => {
     Object.values(Game.rooms).forEach((room) => {
         room.memory.updated = Game.time
         profiledRecordStorage(room)
@@ -489,7 +498,7 @@ function unwrappedLoop(): void {
  * Primary entry point called by Screeps each game tick.
  * Wraps the main loop with error mapping for production environments.
  */
-const loop = wrap(() => {
+const loop = wrapAlways(() => {
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore : global trickery in tests
     // pretickProfiled()
