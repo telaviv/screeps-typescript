@@ -1,12 +1,12 @@
 import DefenseDepartment from 'defense-department'
 import { isMarkedForTeardown } from 'construction-features'
-import { getInjuredCreeps, isFragileWall } from 'utils/room'
+import { getInjuredCreeps, isFragileWall, isTowerLow } from 'utils/room'
 
 /** Interval in ticks between tower repair checks */
 const TOWER_CHECK_TIME = 5
 
 /**
- * Executes tower logic: attacks hostiles or repairs damaged roads.
+ * Executes tower logic: attacks hostiles or, with energy to spare, repairs damaged roads.
  * When overwhelming healing is detected, prioritizes healing and repairs over attacking.
  * @param tower - The tower structure to run
  */
@@ -57,7 +57,7 @@ function runTower(tower: StructureTower): void {
     const closestHostile = tower.pos.findClosestByRange(FIND_HOSTILE_CREEPS)
     if (closestHostile) {
         tower.attack(closestHostile)
-    } else if (Game.time % TOWER_CHECK_TIME === 0) {
+    } else if (Game.time % TOWER_CHECK_TIME === 0 && !isTowerLow(tower)) {
         const closestDamagedStructure = tower.pos.findClosestByRange(FIND_STRUCTURES, {
             filter: isDamaged,
         })

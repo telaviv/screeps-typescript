@@ -129,6 +129,14 @@ export function hasHostileCreeps(room: Room): boolean {
     return getHostileCreeps(room).length > 0
 }
 
+/**
+ * Whether a tower has less than half its energy. That half is kept for defense: below it the tower
+ * repairs no roads, and it is filled before the extensions and spawns.
+ */
+export function isTowerLow(tower: { store: StoreDefinition }): boolean {
+    return tower.store[RESOURCE_ENERGY] < TOWER_CAPACITY / 2
+}
+
 export function getInjuredCreeps(room: Room): Creep[] {
     return room.find(FIND_MY_CREEPS).filter((creep: Creep) => creep.hits < creep.hitsMax)
 }

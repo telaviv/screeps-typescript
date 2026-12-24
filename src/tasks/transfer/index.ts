@@ -1,6 +1,6 @@
 import sortBy from 'lodash/sortBy'
 import * as Logger from 'utils/logger'
-import { getExtensions, getSpawns, getTowers, hasHostileCreeps } from 'utils/room'
+import { getExtensions, getSpawns, getTowers, hasHostileCreeps, isTowerLow } from 'utils/room'
 import { moveToRoom, moveWithinRoom } from 'utils/travel'
 import { MINIMUM_EXTENSION_ENERGY } from 'roles/logistics-constants'
 import { ResourceCreep } from 'tasks/types'
@@ -228,7 +228,7 @@ function findTowersInNeed(room: Room, towers: AnyStoreStructure[]): AnyStoreStru
     if (towers.length === 0 || hasHostileCreeps(room)) {
         return towers
     }
-    return towers.filter(({ store }) => store[RESOURCE_ENERGY] < TOWER_CAPACITY / 2)
+    return towers.filter((tower) => isTowerLow(tower as StructureTower))
 }
 
 const fillableSpawns = wrap((room: Room): AnyStoreStructure[] => {
