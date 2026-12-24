@@ -178,6 +178,8 @@ Key features:
 -   Mostly WORK parts; no bigger than one source can feed while the storage is below its target
 -   With a controller link, a room keeps one for each time its storage holds its target, as far as
     the link can feed them and there are spots inside the walls (`utils/upgrader-spots.ts`)
+-   With a container in the link's place it keeps up to two, each with its own hauler, and a third
+    while the storage holds twice its target
 -   Fills the deepest spot first and moves up when one dies, so that nobody is shut out
 
 ## Shared Files

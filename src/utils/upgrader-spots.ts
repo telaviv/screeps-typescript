@@ -12,7 +12,7 @@ import range from 'lodash/range'
 /** The spots only change with the plan or the structures, so they are kept this many ticks */
 const SPOTS_TTL = 500
 /** Upgraders at a container that stands in for the controller link, each fed by its own hauler */
-export const MAX_CONTAINER_UPGRADERS = 2
+export const MAX_CONTAINER_UPGRADERS = 3
 
 const cached = new Map<string, { time: number; linkId: string; spots: Position[] }>()
 

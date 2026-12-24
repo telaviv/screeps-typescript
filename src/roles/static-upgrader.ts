@@ -269,14 +269,19 @@ const roleStaticUpgrader = {
 
 /** Share of the controller's container that has to be full before another upgrader shares it */
 const MIN_SHARED_CONTAINER_FILL = 0.25
+/** Upgraders at such a container, until the storage holds enough for one more */
+const CONTAINER_UPGRADERS = 2
+/** How many times its target the storage has to hold for one more upgrader at the container */
+const EXTRA_UPGRADER_TARGETS = 2
 
 /**
  * How many upgraders a room keeps:
  * - with a controller link one for each time the storage holds its target, as far as there are
  *   spots and the storage's link can feed them. At RCL 8 the controller takes no more than one
  *   gives it.
- * - with a container in the link's place one for each spot, while the room has energy to spare and
- *   the container does not run low with the upgraders there now
+ * - with a container in the link's place two, while the room has energy to spare and the container
+ *   does not run low with the upgraders there now, and one more once the storage holds twice its
+ *   target
  * - otherwise one
  */
 export function countWantedUpgraders(room: Room): number {
@@ -286,7 +291,14 @@ export function countWantedUpgraders(room: Room): number {
         const isFilled =
             store.getUsedCapacity(RESOURCE_ENERGY) >=
             store.getCapacity(RESOURCE_ENERGY) * MIN_SHARED_CONTAINER_FILL
-        return isFilled && canSpendSurplus(room) ? getUpgraderSpots(room).length : 1
+        if (!isFilled || !canSpendSurplus(room)) {
+            return 1
+        }
+        const energy = room.storage?.store.getUsedCapacity(RESOURCE_ENERGY) ?? 0
+        const hasPlenty =
+            isAboveStorageTarget(room) && energy >= EXTRA_UPGRADER_TARGETS * storageTarget(room)
+        const most = hasPlenty ? CONTAINER_UPGRADERS + 1 : CONTAINER_UPGRADERS
+        return Math.min(getUpgraderSpots(room).length, most)
     }
     const links = getCalculatedLinks(room)
     if (
