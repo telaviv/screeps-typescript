@@ -288,6 +288,7 @@ describe('upgraders in rooms with links', () => {
                         name: 'W2N1',
                         needsProtection: () => false,
                         hasEnoughHarvesters: () => false,
+                        needsReserverUrgently: () => false,
                         haulerShortfallRatio: () => 0,
                         needsAttention: () => true,
                         getNextHarvesterTarget: () => ({ source: 'source', pos: { x: 1, y: 1 } }),

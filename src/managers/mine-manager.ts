@@ -475,10 +475,11 @@ export class MineManager {
 
     /**
      * Checks if reserving cannot wait for other creeps. Without a reservation the sources only
-     * hold half the energy.
+     * hold half the energy. Without sight of the mine nothing is known about its reservation.
      */
     needsReserverUrgently(): boolean {
         return (
+            this.hasVision() &&
             this.controllerReservationTicksLeft() <= URGENT_RESERVATION_TICKS &&
             this.needsReserver()
         )

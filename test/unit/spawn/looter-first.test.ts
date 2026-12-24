@@ -95,6 +95,7 @@ describe('a base with a room to loot', () => {
                 name: 'W2N1',
                 needsProtection: () => false,
                 hasEnoughHarvesters: () => false,
+                needsReserverUrgently: () => false,
                 haulerShortfallRatio: () => 0,
                 needsAttention: stub().returns(false),
             }
@@ -137,6 +138,7 @@ describe('a base with a room to loot', () => {
                 isReservedByOther: () => false,
                 hasOnlyInvaderCore: () => true,
                 hasEnoughHarvesters: () => false,
+                needsReserverUrgently: () => false,
                 haulerShortfallRatio: () => 0,
                 needsAttention: () => false,
                 hasEnoughConstructionParts: stub().returns(false),

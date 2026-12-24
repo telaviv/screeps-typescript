@@ -581,26 +581,39 @@ describe('creeps for mines', () => {
             expect(manager().getHaulerShortfall()).to.equal(816)
         })
 
-        it('serves the mine shortest of haulers first', () => {
-            const next = 'W56S37'
-            // Wants only a reserver, which comes after haulers
-            const reservation = { username: ME, ticksToEnd: 3000 }
+        /** Adds a mine that has its haulers and wants only a reserver, while MINE has none */
+        const addMineWithHaulers = (next: string, ticksToEnd: number) => {
+            const reservation = { username: ME, ticksToEnd }
             Game.rooms[next] = {
                 ...mine,
                 name: next,
                 controller: { ...mine.controller, reservation },
             }
             base.memory.mines.unshift({ name: next })
-            const nextManager = new MineManager(next, base)
             stub(MineManager.prototype, 'hasEnoughHarvesters').returns(true)
             stub(MineManager.prototype, 'getHaulerShortfall').callsFake(function (
                 this: MineManager,
             ) {
                 return this.name === MINE ? 816 : 0
             })
-            expect(nextManager.haulerShortfallRatio()).to.equal(0)
+        }
+
+        it('serves the mine shortest of haulers first', () => {
+            addMineWithHaulers('W56S37', 3000)
+            expect(new MineManager('W56S37', base).haulerShortfallRatio()).to.equal(0)
             expect(firstSpawned()).to.equal('remote-hauler')
             expect(spawnCreep.firstCall.args[2].memory.remote).to.equal(MINE)
+        })
+
+        it('renews a reservation that is about to run out before that', () => {
+            addMineWithHaulers('W56S37', 250)
+            expect(firstSpawned()).to.equal('claimer')
+            expect(spawnCreep.firstCall.args[2].memory.roomName).to.equal('W56S37')
+        })
+
+        it('does not count a mine out of sight as one of those', () => {
+            delete Game.rooms[MINE]
+            expect(manager().needsReserverUrgently()).to.equal(false)
         })
     })
 })

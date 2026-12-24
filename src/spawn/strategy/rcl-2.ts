@@ -649,9 +649,11 @@ function createWorkersForMines(
     if (createRoadWorkerForLootedMine(spawnManager, capacity, roomQuery)) {
         return true
     }
-    // Mines without a harvester first, then the ones shortest of haulers
+    // Mines without a harvester first, then the ones about to lose their reservation, which would
+    // halve what they bring, then the ones shortest of haulers
     const mines = sortBy(findWorkedMines(spawnManager.room, roomQuery), [
         (mm) => mm.hasEnoughHarvesters(),
+        (mm) => !mm.needsReserverUrgently(),
         (mm) => -mm.haulerShortfallRatio(),
     ])
     return mines.some((mm) => mm.needsAttention() && createMineWorkers(spawnManager, capacity, mm))
