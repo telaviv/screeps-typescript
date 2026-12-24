@@ -1,11 +1,15 @@
 import { expect } from 'chai'
 
+import { Position } from '../../src/types'
+
 import {
     MIN_MINE_SCORE,
-    clearMineDistances,
+    clearMineRoutes,
     estimateMine,
-    findMineDistances,
+    findMineRoute,
     getMineScore,
+    getNetAfterSetup,
+    SETUP_TICKS,
 } from '../../src/mine-value'
 
 const RCL_4 = 1300
@@ -42,16 +46,21 @@ describe('what a mine is worth', () => {
         expect(estimateMine([70], RCL_5).spawnShare).to.be.closeTo(0.13, 0.02)
     })
 
-    describe('findMineDistances()', () => {
+    describe('findMineRoute()', () => {
         /* eslint-disable @typescript-eslint/no-explicit-any */
         const g = global as any
         let searches: any[]
         let incomplete: boolean
+        let route: Position[] | undefined
 
         beforeEach(() => {
-            clearMineDistances()
+            clearMineRoutes()
             searches = []
             incomplete = false
+            route = undefined
+            g.Game = {
+                map: { getRoomTerrain: () => ({ get: (x: number) => (x === 30 ? 2 : 0) }) },
+            }
             g.RoomPosition = class {
                 constructor(public x: number, public y: number, public roomName: string) {}
             }
@@ -64,7 +73,12 @@ describe('what a mine is worth', () => {
                 },
                 search: (from: any, goal: any, { roomCallback }: any) => {
                     searches.push({ from, goal, roomCallback })
-                    return { path: Array(20).fill({}), incomplete }
+                    const path = Array.from({ length: 20 }, (_, i) => ({
+                        x: from.x + (i < 10 ? 1 : 2),
+                        y: 5 + i,
+                        roomName: from.roomName,
+                    }))
+                    return { path: route ?? path, incomplete }
                 },
             }
             const step = (roomName: string, x: number) => ({ roomName, x, y: 10 })
@@ -101,12 +115,12 @@ describe('what a mine is worth', () => {
         })
 
         it('counts from the storage for a mine next door', () => {
-            expect(findMineDistances('W1N1', 'W2N1')).to.deep.equal([20])
+            expect(findMineRoute('W1N1', 'W2N1')?.distances).to.deep.equal([20])
             expect(searches[0].from).to.include({ x: 25, y: 25, roomName: 'W1N1' })
         })
 
         it('counts on from where the road enters the mine in between', () => {
-            expect(findMineDistances('W1N1', 'W3N1', 'W2N1')).to.deep.equal([23, 23])
+            expect(findMineRoute('W1N1', 'W3N1', 'W2N1')?.distances).to.deep.equal([23, 23])
             const [{ from, roomCallback }] = searches
             expect(from).to.include({ x: 49, y: 10, roomName: 'W2N1' })
             // It goes around the harvester there, and through no other room
@@ -116,17 +130,36 @@ describe('what a mine is worth', () => {
 
         it('finds a road only once, and nothing without a way', () => {
             incomplete = true
-            expect(findMineDistances('W1N1', 'W3N1', 'W2N1')).to.equal(null)
+            expect(findMineRoute('W1N1', 'W3N1', 'W2N1')).to.equal(null)
             incomplete = false
-            findMineDistances('W1N1', 'W3N1', 'W2N1')
+            findMineRoute('W1N1', 'W3N1', 'W2N1')
             searches = []
-            expect(findMineDistances('W1N1', 'W3N1', 'W2N1')).to.deep.equal([23, 23])
+            expect(findMineRoute('W1N1', 'W3N1', 'W2N1')?.distances).to.deep.equal([23, 23])
             expect(searches).to.deep.equal([])
+        })
+
+        it('counts what is to be built: containers, and roads that are not there yet', () => {
+            const at = (x: number) => ({ x, y: 10, roomName: 'W1N1' })
+            // A road that is planned already, a plain, a swamp, an exit, and the harvester's tile
+            route = [at(20), at(21), at(30), at(49), at(22)]
+            const { constructionFeaturesV3 } = g.Memory.rooms.W1N1
+            constructionFeaturesV3.features = { [STRUCTURE_ROAD]: [{ x: 20, y: 10 }] }
+            const setupCost = findMineRoute('W1N1', 'W2N1')?.setupCost
+            expect(setupCost).to.equal(5000 + 300 + 5 * 300)
+            // Planned roads cost the least to walk on
+            expect(searches[0].roomCallback('W1N1').tiles.get('20,10')).to.equal(1)
+        })
+
+        it('takes that off what the mine brings, spread over a day', () => {
+            const estimate = estimateMine([60], RCL_5)
+            const paid = getMineScore(estimate)
+            expect(getNetAfterSetup(estimate, SETUP_TICKS)).to.be.closeTo(estimate.net - 1, 0.001)
+            expect(getMineScore(estimate, SETUP_TICKS)).to.be.below(paid)
         })
 
         it('has nothing to go by before the mine in between is planned', () => {
             delete g.Memory.rooms.W2N1.constructionFeaturesV3
-            expect(findMineDistances('W1N1', 'W3N1', 'W2N1')).to.equal(null)
+            expect(findMineRoute('W1N1', 'W3N1', 'W2N1')).to.equal(null)
         })
     })
 })

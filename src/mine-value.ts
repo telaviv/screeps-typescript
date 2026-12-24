@@ -1,9 +1,11 @@
 import {
+    getConstructionFeatures,
     getMinePaths,
     getStationaryPointsBase,
     getStationaryPointsMine,
 } from 'construction-features'
 import { Position } from 'types'
+import sum from 'lodash/sum'
 import { getBigWallKeys } from 'utils/big-walls'
 
 /**
@@ -26,6 +28,12 @@ const REAL_COST_SHARE = 1.2
 const HAULER_BUFFER = 1.2
 /** Energy a tick to repair each tile of road */
 const ROAD_UPKEEP = 0.0035
+
+/**
+ * Ticks that what is built for a mine is paid off over, to compare it with mines there are: about a
+ * day. Those have paid already, so mines are not swapped back and forth.
+ */
+export const SETUP_TICKS = 20000
 
 const HARVESTER_COST = 750
 const HARVESTER_PARTS = 10
@@ -79,26 +87,50 @@ export function estimateMine(distances: number[], energyCapacity: number): MineE
     }
 }
 
-/** Net energy a mine should bring for each CPU it takes */
-export function getMineScore({ net, cpu }: MineEstimate): number {
-    return net / cpu
+/** Net energy a mine should bring, less what is still to be built for it, spread over SETUP_TICKS */
+export function getNetAfterSetup({ net }: MineEstimate, setupCost = 0): number {
+    return net - setupCost / SETUP_TICKS
 }
 
-/** Road lengths found so far, by base, room in between and mine. Terrain does not change */
-const distanceCache = new Map<string, number[]>()
+/** Net energy a mine should bring for each CPU it takes, less what is still to be built for it */
+export function getMineScore(estimate: MineEstimate, setupCost = 0): number {
+    return getNetAfterSetup(estimate, setupCost) / estimate.cpu
+}
 
-export function clearMineDistances(): void {
-    distanceCache.clear()
+/** The way to a mine that is not open yet */
+export interface MineRoute {
+    /** Length of the road from the base's storage to each source */
+    distances: number[]
+    /** Energy to build the containers, and the roads that are not there for something else */
+    setupCost: number
+}
+
+/** Routes found so far. Terrain does not change, and the key says how many roads there were */
+const routeCache = new Map<string, MineRoute>()
+
+export function clearMineRoutes(): void {
+    routeCache.clear()
+}
+
+/** Length of the planned roads from the storage to the sources of an open mine */
+export function getMineDistances(mine: string): number[] {
+    return (
+        Object.entries(getMinePaths(mine) ?? {})
+            .filter(([key]) => key.startsWith(`storage:source-${mine}-`))
+            // The path stops next to the harvester
+            .map(([, path]) => path.length + 1)
+    )
 }
 
 /**
- * How long the road from a base's storage to each source of a mine would be, or null if there is
- * no way, or nothing to go by yet.
+ * The way from a base's storage to the sources of a mine, or null if there is none, or nothing to
+ * go by yet. It follows the roads that are planned already where that is no detour.
  * @param via - The base's own mine that the road goes through, for a mine two rooms away
  */
-export function findMineDistances(base: string, mine: string, via?: string): number[] | null {
-    const key = `${base}:${via ?? ''}:${mine}`
-    const cached = distanceCache.get(key)
+export function findMineRoute(base: string, mine: string, via?: string): MineRoute | null {
+    const roads = getConstructionFeatures(via ?? base)?.[STRUCTURE_ROAD] ?? []
+    const key = `${base}:${via ?? ''}:${mine}:${roads.length}`
+    const cached = routeCache.get(key)
     if (cached) {
         return cached
     }
@@ -107,6 +139,9 @@ export function findMineDistances(base: string, mine: string, via?: string): num
     if (!start || sources.length === 0) {
         return null
     }
+    const startRoom = start.pos.roomName
+    const roadKeys = new Set(roads.map(({ x, y }) => toKey(startRoom, x, y)))
+    const newRoads = new Map<string, number>()
     const distances: number[] = []
     for (const source of sources) {
         const { path, incomplete } = PathFinder.search(
@@ -117,17 +152,43 @@ export function findMineDistances(base: string, mine: string, via?: string): num
                 plainCost: 2,
                 swampCost: 5,
                 maxOps: 10000,
-                roomCallback: (name) =>
-                    name === start.pos.roomName || name === mine ? getBlockedMatrix(name) : false,
+                roomCallback: (name) => {
+                    if (name === startRoom) return createMatrix(name, roads)
+                    return name === mine ? createMatrix(name, []) : false
+                },
             },
         )
         if (incomplete) {
             return null
         }
         distances.push(start.distance + path.length)
+        // The last tile is the harvester's
+        for (const { x, y, roomName } of path.slice(0, -1)) {
+            const tile = toKey(roomName, x, y)
+            if (!roadKeys.has(tile) && !isOnEdge(x, y)) {
+                newRoads.set(tile, getRoadCost(roomName, x, y))
+            }
+        }
     }
-    distanceCache.set(key, distances)
-    return distances
+    const containers = sources.length * CONSTRUCTION_COST[STRUCTURE_CONTAINER]
+    const route = { distances, setupCost: containers + sum([...newRoads.values()]) }
+    routeCache.set(key, route)
+    return route
+}
+
+function toKey(roomName: string, x: number, y: number): string {
+    return `${roomName}:${x},${y}`
+}
+
+/** Nothing can be built on the edge of a room */
+function isOnEdge(x: number, y: number): boolean {
+    return x === 0 || x === 49 || y === 0 || y === 49
+}
+
+function getRoadCost(roomName: string, x: number, y: number): number {
+    const isSwamp = Game.map.getRoomTerrain(roomName).get(x, y) === TERRAIN_MASK_SWAMP
+    const ratio = isSwamp ? CONSTRUCTION_COST_ROAD_SWAMP_RATIO : 1
+    return CONSTRUCTION_COST[STRUCTURE_ROAD] * ratio
 }
 
 interface RoadStart {
@@ -154,9 +215,12 @@ function findRoadInto(mine: string): RoadStart | null {
     return { pos: new RoomPosition(x, y, mine), distance: steps + 1 }
 }
 
-/** Blocks what roads are planned around: big walls, and where a mine's harvesters stand */
-function getBlockedMatrix(roomName: string): CostMatrix {
+/** Prefers roads, and blocks what they are planned around: big walls and a mine's harvesters */
+function createMatrix(roomName: string, roads: Position[]): CostMatrix {
     const matrix = new PathFinder.CostMatrix()
+    for (const { x, y } of roads) {
+        matrix.set(x, y, 1)
+    }
     const harvesters: Position[] = Object.values(getStationaryPointsMine(roomName)?.sources ?? {})
     for (const key of getBigWallKeys(roomName)) {
         const [x, y] = key.split(',').map(Number)

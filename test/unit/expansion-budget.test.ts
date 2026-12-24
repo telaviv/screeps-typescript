@@ -1,10 +1,6 @@
 import { expect } from 'chai'
-import {
-    CLAIM_CPU_SHARE,
-    CLAIM_MIN_CPU_TICKS,
-    GROWN_BASE_CPU,
-    getClaimBudget,
-} from '../../src/expansion-budget'
+import { CPU_BUDGET_SHARE, MIN_CPU_TICKS, getCpuUse } from '../../src/cpu-budget'
+import { GROWN_BASE_CPU, getClaimBudget } from '../../src/expansion-budget'
 
 const LIMIT = 140
 
@@ -41,20 +37,20 @@ describe('expansion budget', () => {
         const budget = getClaimBudget()
         expect(budget.allowed).to.equal(true)
         expect(budget.averageCpu).to.equal(40)
-        expect(budget.budget).to.equal(LIMIT * CLAIM_CPU_SHARE)
+        expect(budget.budget).to.equal(LIMIT * CPU_BUDGET_SHARE)
     })
 
     it('refuses a claim that would put the average over the budget', () => {
-        history(2000, LIMIT * CLAIM_CPU_SHARE - GROWN_BASE_CPU * 2 + 1)
+        history(2000, LIMIT * CPU_BUDGET_SHARE - GROWN_BASE_CPU * 2 + 1)
         const budget = getClaimBudget()
         expect(budget.allowed).to.equal(false)
         expect(budget.reason).to.contain('over the budget')
     })
 
     it('waits for enough CPU history', () => {
-        history(CLAIM_MIN_CPU_TICKS - 1, 10)
+        history(MIN_CPU_TICKS - 1, 10)
         expect(getClaimBudget().allowed).to.equal(false)
-        history(CLAIM_MIN_CPU_TICKS, 10)
+        history(MIN_CPU_TICKS, 10)
         expect(getClaimBudget().allowed).to.equal(true)
     })
 
@@ -73,16 +69,30 @@ describe('expansion budget', () => {
         expect(budget.projectedCpu).to.equal(40 + GROWN_BASE_CPU)
     })
 
-    it('counts a base with its mines', () => {
-        Game.rooms.W1N1 = base('W1N1', 6, { mines: [{ name: 'W1N2' }] as any }) as any
-        history(2000, 40, { W1N1: 4, W1N2: 3, W5N5: 2 })
+    it('leaves out mines, which make way for a new base', () => {
+        const mines = [{ name: 'W1N2' }] as any
+        Game.rooms.W1N1 = base('W1N1', 6, { mines }) as any
+        history(2000, 130, { W1N1: GROWN_BASE_CPU - 1, W1N2: 50, W5N5: 2 })
         const budget = getClaimBudget()
-        expect(budget.baseCpu).to.deep.equal({ W1N1: 7 })
-        expect(budget.growthCpu).to.equal(GROWN_BASE_CPU - 7)
+        expect(budget.baseCpu).to.deep.equal({ W1N1: GROWN_BASE_CPU - 1 })
+        expect(budget.mineCpu).to.equal(50)
+        expect(budget.growthCpu).to.equal(1)
+        expect(budget.projectedCpu).to.equal(80 + 1 + GROWN_BASE_CPU)
+        expect(budget.allowed).to.equal(true)
+    })
+
+    it('tells lasting CPU use from what goes to rooms we do not run', () => {
+        const mines = [{ name: 'W1N2' }] as any
+        Game.rooms.W1N1 = base('W1N1', 6, { mines }) as any
+        history(2000, 40, { W1N1: 4, W1N2: 3, W5N5: 2 })
+        const use = getCpuUse()
+        expect(use.average).to.equal(40)
+        expect(use.lasting).to.equal(38)
+        expect(use.mines).to.deep.equal({ W1N2: 3 })
     })
 
     it('refuses a claim once bases still to grow would put CPU over the budget', () => {
-        const budget = LIMIT * CLAIM_CPU_SHARE
+        const budget = LIMIT * CPU_BUDGET_SHARE
         history(2000, budget - GROWN_BASE_CPU * 2 + 1, { W1N1: GROWN_BASE_CPU })
         expect(getClaimBudget().allowed).to.equal(true)
         Game.rooms.W2N1 = base('W2N1', 1) as any

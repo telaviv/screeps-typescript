@@ -11,7 +11,16 @@ import {
     getStationaryPointsMine,
 } from 'construction-features'
 import { HostileRecorder, dangerOfCreeps } from 'hostiles'
-import { MIN_MINE_SCORE, estimateMine, findMineDistances, getMineScore } from 'mine-value'
+import {
+    MIN_MINE_SCORE,
+    MineEstimate,
+    estimateMine,
+    findMineRoute,
+    getMineDistances,
+    getMineScore,
+    getNetAfterSetup,
+} from 'mine-value'
+import { MIN_CPU_TICKS, getCpuUse } from 'cpu-budget'
 import BuildManager from 'managers/build-manager'
 import EnergySinkManager from 'managers/energy-sink-manager'
 import roleAttacker, { hasHealingAttacker } from 'roles/attacker'
@@ -146,6 +155,11 @@ export const MIN_MINING_LEVEL = 3
  * share of the time. Claimers take little spawn time but a lot of energy, so either can run out first.
  */
 export const MAX_MINING_LOAD = 0.85
+/**
+ * Mines are opened only while this much CPU of the budget stays free, and closed only once the
+ * average is over it, so that a mine just closed is not opened again. It is what two mines use.
+ */
+export const SPARE_MINE_CPU = 3
 /** A mine is judged by the creeps a base makes at this level, if it is not that far yet */
 const MIN_SCORED_LEVEL = 4
 
@@ -164,7 +178,7 @@ export function assignMines(claimCandidates?: string[]): void {
     new MineDecider(findMiningBases(), claimCandidates).assignMines()
 }
 
-/** Has the bases that have the spawn time for it open another mine: see MineDecider */
+/** Opens, swaps and closes mines, to make the best use of CPU and spawn time: see MineDecider */
 export function openMines(): void {
     new MineDecider(findMiningBases()).openMines()
 }
@@ -822,12 +836,17 @@ export class MineManager {
     }
 }
 
-/** A mine a base could open, and what it should be worth */
-interface MineOption {
+/** A mine a base has or could open, and what it should be worth */
+interface ValuedMine {
     base: Room
     name: string
     via?: string
+    /** Energy a tick it should bring, less what is still to be built for it */
+    net: number
+    /** The same for each CPU it takes */
     score: number
+    /** CPU to count for it: for an open mine what it uses, if that is more than it should */
+    cpu: number
     /** What it adds to the base's load */
     load: BaseLoad
 }
@@ -842,10 +861,25 @@ function addLoads(a: BaseLoad, b: BaseLoad): BaseLoad {
     return { spawns: a.spawns + b.spawns, haulers: a.haulers + b.haulers }
 }
 
+/** A base's load without some of its mines. Those of other bases make no difference to it */
+function loadWithout(load: BaseLoad, base: Room, mines: ValuedMine[]): BaseLoad {
+    const own = mines.filter((mine) => mine.base === base)
+    return {
+        spawns: load.spawns - sum(own.map((mine) => mine.load.spawns)),
+        haulers: load.haulers - sum(own.map((mine) => mine.load.haulers)),
+    }
+}
+
+function isOverloaded({ spawns, haulers }: BaseLoad): boolean {
+    return Math.max(spawns, haulers) > MAX_MINING_LOAD
+}
+
 /**
- * Decides which base runs each mine. A base keeps the mines it has. It opens a new one only if that
- * should bring enough energy for its CPU, and its spawns and energy haulers have the time. A mine is
- * next to its base, or next to a mine of its base, whose road it then shares.
+ * Decides which base runs each mine. A mine is next to its base, or next to a mine of its base,
+ * whose road it then shares. One is opened if it should bring enough energy for its CPU, the
+ * empire has that CPU, and the base's spawns and energy haulers have the time. If one of those is
+ * short, it takes the place of the worst mines, as long as it brings more energy than they do, for
+ * all of them and for each CPU. When the CPU goes over the budget, the worst mine of all is closed.
  */
 export class MineDecider {
     private readonly bases: Room[]
@@ -881,9 +915,26 @@ export class MineDecider {
     /**
      * Opens the mines worth it, the best first. A base without mines opens all it has the time for.
      * After that it opens one at a time, once the roads in its other mines are finished: by then it
-     * shows how busy those keep its spawns and energy haulers.
+     * shows how busy those keep its spawns and energy haulers. Mines are swapped, or closed for
+     * their CPU, one at a time too: it takes a while to show what that does.
      */
     openMines(): void {
+        const cpu = getCpuUse()
+        const hasCpuHistory = cpu.ticks >= MIN_CPU_TICKS
+        const open = this.bases.flatMap((base) => this.findOpenMines(base, cpu.mines))
+        if (hasCpuHistory && cpu.lasting > cpu.budget) {
+            const worst = this.findWorst(open)
+            if (worst) {
+                this.close(worst, `CPU ${cpu.lasting.toFixed(1)}`)
+            }
+            return
+        }
+        // Mines that are still being set up will use more
+        const growth = sum(open.map((mine) => mine.cpu - (cpu.mines[mine.name] ?? 0)))
+        let freeCpu = hasCpuHistory
+            ? cpu.budget - SPARE_MINE_CPU - cpu.lasting - growth
+            : Number.POSITIVE_INFINITY
+
         const loads = new Map<string, BaseLoad>()
         for (const base of this.bases) {
             const load = this.getLoad(base)
@@ -899,15 +950,24 @@ export class MineDecider {
             ready.flatMap((base) => this.findOptions(base)),
             ({ score }) => -score,
         )
-        for (const { base, name, via, score, load: added } of options) {
+        let hasSwapped = false
+        for (const option of options) {
+            const { base, name, via, score } = option
             const current = loads.get(base.name)
             if (!current || this.isMined(name)) {
                 continue
             }
-            const load = addLoads(current, added)
-            if (Math.max(load.spawns, load.haulers) > MAX_MINING_LOAD) {
+            const replaced = this.findReplaced(option, current, freeCpu, open)
+            if (!replaced || (replaced.length > 0 && hasSwapped)) {
                 continue
             }
+            for (const mine of replaced) {
+                this.close(mine, `for ${name}`)
+                hasSwapped = true
+                freeCpu += mine.cpu
+                loads.delete(mine.base.name)
+            }
+            const load = loadWithout(addLoads(current, option.load), base, replaced)
             Logger.warning(
                 'mine-decider:open',
                 ...[base.name, name, via, score.toFixed(1)],
@@ -915,12 +975,85 @@ export class MineDecider {
             )
             const mines = [...(base.memory.mines ?? []), via ? { name, via } : { name }]
             base.memory.mines = sortBy(mines, (mine) => -getSourceCount(mine.name))
+            freeCpu -= option.cpu
             if (hadMines.has(base.name)) {
                 loads.delete(base.name)
             } else {
                 loads.set(base.name, load)
             }
         }
+    }
+
+    /**
+     * The mines that a new one would take the place of, the worst ones: none if there is room for it
+     * as it is. Null if it would not bring more energy than those, or less for each CPU than one.
+     */
+    private findReplaced(
+        option: ValuedMine,
+        current: BaseLoad,
+        freeCpu: number,
+        open: ValuedMine[],
+    ): ValuedMine[] | null {
+        const replaced: ValuedMine[] = []
+        const added = addLoads(current, option.load)
+        let load = added
+        let cpu = freeCpu - option.cpu
+        while (isOverloaded(load) || cpu < 0) {
+            const others = open.filter(
+                ({ base, name }) =>
+                    name !== option.via && (!isOverloaded(load) || base === option.base),
+            )
+            const worst = this.findWorst(others, replaced)
+            if (!worst || worst.score >= option.score) {
+                return null
+            }
+            replaced.push(worst)
+            if (sum(replaced.map(({ net }) => net)) >= option.net) {
+                return null
+            }
+            cpu += worst.cpu
+            load = loadWithout(added, option.base, replaced)
+        }
+        return replaced
+    }
+
+    /**
+     * The open mine that brings the least energy for its CPU, of those that no road to another mine
+     * goes through
+     * @param closed - Mines to leave out, as if they were closed already
+     */
+    private findWorst(mines: ValuedMine[], closed: ValuedMine[] = []): ValuedMine | undefined {
+        const isOpen = (name: string) =>
+            this.isMined(name) && !closed.some((mine) => mine.name === name)
+        const candidates = mines.filter(
+            ({ base, name }) =>
+                isOpen(name) &&
+                !base.memory.mines?.some((mine) => mine.via === name && isOpen(mine.name)),
+        )
+        return sortBy(candidates, ({ score }) => score)[0]
+    }
+
+    /** Its creeps go on working there until they die, but are not replaced */
+    private close({ base, name, score }: ValuedMine, reason: string): void {
+        Logger.warning('mine-decider:close', base.name, name, score.toFixed(1), reason)
+        const mines = (base.memory.mines ?? []).filter((mine) => mine.name !== name)
+        if (mines.length > 0) {
+            base.memory.mines = mines
+        } else {
+            delete base.memory.mines
+        }
+    }
+
+    /** The mines a base has, but for those whose roads are not planned yet */
+    private findOpenMines(base: Room, cpuUse: Record<string, number>): ValuedMine[] {
+        return (base.memory.mines ?? []).flatMap(({ name, via }) => {
+            const distances = getMineDistances(name)
+            if (distances.length === 0) {
+                return []
+            }
+            const mine = this.value(base, name, via, this.estimate(base, distances))
+            return [{ ...mine, cpu: Math.max(mine.cpu, cpuUse[name] ?? 0) }]
+        })
     }
 
     /** How busy a base is, or undefined if it has mines and that was not measured yet */
@@ -932,8 +1065,8 @@ export class MineDecider {
     }
 
     /** The rooms a base could mine that nobody mines yet and that would be worth it */
-    private findOptions(base: Room): MineOption[] {
-        const options: MineOption[] = this.findNeighbors(base.name).flatMap((name) =>
+    private findOptions(base: Room): ValuedMine[] {
+        const options: ValuedMine[] = this.findNeighbors(base.name).flatMap((name) =>
             this.makeOption(base, name),
         )
         for (const { name: via, via: isFar } of base.memory.mines ?? []) {
@@ -949,23 +1082,46 @@ export class MineDecider {
         return options
     }
 
-    private makeOption(base: Room, name: string, via?: string): MineOption[] {
+    private makeOption(base: Room, name: string, via?: string): ValuedMine[] {
         if (this.isMined(name) || !this.isMineable(name)) {
             return []
         }
-        const distances = findMineDistances(base.name, name, via)
-        if (!distances) {
+        const route = findMineRoute(base.name, name, via)
+        if (!route) {
             return []
         }
-        // A mine takes a while to pay off, and by then the base has grown
+        const estimate = this.estimate(base, route.distances)
+        // What is built for it is paid once, so that only counts to choose between mines
+        return getMineScore(estimate) >= MIN_MINE_SCORE
+            ? [this.value(base, name, via, estimate, route.setupCost)]
+            : []
+    }
+
+    /** What a mine should bring a base. That takes a while to pay off: by then the base has grown */
+    private estimate(base: Room, distances: number[]): MineEstimate {
         const level = Math.max(base.controller?.level ?? 0, MIN_SCORED_LEVEL)
-        const estimate = estimateMine(distances, getEnergyCapacityForRCL(level))
-        const score = getMineScore(estimate)
-        const load = {
-            spawns: estimate.spawnShare / getSpawnManager(base).count(),
-            haulers: estimateHaulerLoad(base, estimate.creepCost),
+        return estimateMine(distances, getEnergyCapacityForRCL(level))
+    }
+
+    private value(
+        base: Room,
+        name: string,
+        via: string | undefined,
+        estimate: MineEstimate,
+        setupCost = 0,
+    ): ValuedMine {
+        return {
+            base,
+            name,
+            via,
+            net: getNetAfterSetup(estimate, setupCost),
+            score: getMineScore(estimate, setupCost),
+            cpu: estimate.cpu,
+            load: {
+                spawns: estimate.spawnShare / getSpawnManager(base).count(),
+                haulers: estimateHaulerLoad(base, estimate.creepCost),
+            },
         }
-        return score >= MIN_MINE_SCORE ? [{ base, name, via, score, load }] : []
     }
 
     private findNeighbors(roomName: string): string[] {

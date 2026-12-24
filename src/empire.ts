@@ -104,6 +104,7 @@ function expansionStatus(): void {
         .join(', ')
     const projected = budget.projectedCpu.toFixed(1)
     const average = budget.averageCpu.toFixed(1)
+    const mines = budget.mineCpu.toFixed(1)
     console.log(
         [
             `GCL ${Game.gcl.level}, owned rooms ${findMyRooms().length}, autoclaim ${
@@ -112,8 +113,9 @@ function expansionStatus(): void {
             `Claim allowed: ${budget.allowed} (${budget.reason})`,
             `Average CPU ${average} over ${budget.ticks} ticks, ` +
                 `budget ${budget.budget.toFixed(0)} of limit ${Game.cpu.limit}`,
-            `Bases, CPU with mines: ${bases}`,
-            `Projected CPU ${projected} = average ${average} + ${budget.growthCpu.toFixed(1)} ` +
+            `Bases, CPU without mines: ${bases}. Mines: ${mines}`,
+            `Projected CPU without mines ${projected} = average ${average} - ${mines} for mines` +
+                ` + ${budget.growthCpu.toFixed(1)} ` +
                 `for bases to grow to ${GROWN_BASE_CPU} + ${GROWN_BASE_CPU} for the new base`,
             `Claims in progress: ${budget.claimsInProgress.join(', ') || 'none'}`,
             describeClaimTarget(),
@@ -256,7 +258,7 @@ export default class Empire {
         assignMines()
     }
 
-    /** Opens another mine wherever one is worth it and the spawns have the time by now */
+    /** Opens, swaps and closes mines, to make the best use of CPU and spawn time */
     private openMines(): void {
         if (Memory.miningEnabled && Game.time % MINE_CHECK_INTERVAL === 0) {
             openMines()

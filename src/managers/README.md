@@ -27,7 +27,10 @@ Key features:
 
 -   `MineManager` class for individual mine management
 -   `MineDecider` class opens a mine where the energy it should bring is worth its CPU (see
-    `mine-value.ts`) and the base's spawns and energy haulers have the time, the best first
+    `mine-value.ts`), the empire has that CPU (see `cpu-budget.ts`) and the base's spawns and energy
+    haulers have the time, the best first
+-   Where one of those is short, a better mine takes the place of worse ones. Over the CPU budget,
+    the worst mine is closed
 -   A mine two rooms away has `via`, the base's mine its road goes through
 -   `Mine` interface tracks mine state (hauler count, capacity, timestamps)
 -   Checks: vision, reservation status, harvester/hauler/builder needs
