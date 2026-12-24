@@ -18,6 +18,7 @@ describe('looting', () => {
     let target: any
     let structures: any[]
     let ruins: any[]
+    let drops: any[]
     let toRoom: SinonStub
     let within: SinonStub
     let recycle: SinonStub
@@ -41,6 +42,7 @@ describe('looting', () => {
             memory: { role: 'looter', home: 'W1N1', lootRoom: 'W2N1', ...opts.memory },
             withdraw: stub().returns(opts.err ?? OK),
             transfer: stub().returns(opts.err ?? OK),
+            pickup: stub().returns(opts.err ?? OK),
             say: spy(),
         }
     }
@@ -59,10 +61,17 @@ describe('looting', () => {
             { structureType: STRUCTURE_RAMPART },
         ]
         ruins = []
+        drops = []
         target = {
             name: 'W2N1',
             find: (type: number) =>
-                type === FIND_HOSTILE_STRUCTURES ? structures : type === FIND_RUINS ? ruins : [],
+                ((
+                    {
+                        [FIND_HOSTILE_STRUCTURES]: structures,
+                        [FIND_RUINS]: ruins,
+                        [FIND_DROPPED_RESOURCES]: drops,
+                    } as Record<number, any[]>
+                )[type] ?? []),
         }
         home = {
             name: 'W1N1',
@@ -121,6 +130,20 @@ describe('looting', () => {
             ruins = [pile('ruin', { energy: 500 })]
             expect(list('energy')).to.deep.equal(['energy500'])
         })
+
+        it('takes what fell out of a ruin, but not the energy a mine leaves on the ground', () => {
+            structures = []
+            const drop = (resourceType: string, amount: number) => ({
+                resourceType,
+                amount,
+                pos: { x: 17, y: 19, lookFor: () => [] },
+            })
+            drops = [drop('energy', 900), drop('KO', 5900), drop('XLHO2', 14000)]
+            expect(list('all')).to.deep.equal(['XLHO214000', 'KO5900'])
+            const creep = run(makeCreep(target))
+            expect(creep.pickup.calledOnceWith(drops[2])).to.equal(true)
+            expect(creep.withdraw.called).to.equal(false)
+        })
     })
 
     describe('a looter', () => {
@@ -163,6 +186,17 @@ describe('looting', () => {
             run(makeCreep(target, { energy: 300 }))
             expect(home.memory.loot).to.equal(undefined)
             expect(toRoom.lastCall.args[1]).to.equal('W1N1')
+        })
+
+        it('goes on with the boosts once the energy it was sent for is gone', () => {
+            home.memory.loot.what = 'energy'
+            structures = [pile(STRUCTURE_STORAGE, { XLHO2: 14900, O: 15000 })]
+            const creep = run(makeCreep(target))
+            expect(creep.withdraw.calledOnceWith(structures[0], 'XLHO2')).to.equal(true)
+            expect(home.memory.loot.what).to.equal('boosts')
+            structures = [pile(STRUCTURE_STORAGE, { O: 15000 })]
+            run(makeCreep(target))
+            expect(home.memory.loot).to.equal(undefined)
         })
 
         it('does not set out on a trip it cannot finish', () => {

@@ -33,9 +33,9 @@ export interface LootMemory {
     haulers: number
 }
 
-/** A structure or ruin to loot, and what to take from it first */
+/** A structure, ruin or dropped resource to loot, and what to take from it first */
 export interface LootPile {
-    from: AnyStoreStructure | Ruin
+    from: AnyStoreStructure | Ruin | Resource
     resource: ResourceConstant
     amount: number
 }
@@ -73,7 +73,8 @@ function isCovered({ pos }: RoomObject): boolean {
 
 /**
  * Everything worth a trip in a room, the best first. Containers have no owner, so those of a mine
- * we have there are left to its own haulers.
+ * we have there are left to its own haulers, and so is energy on the ground. Anything else there
+ * fell out of a ruin when that decayed.
  */
 export function findPiles(room: Room, what: Loot): LootPile[] {
     const stores = [
@@ -82,14 +83,19 @@ export function findPiles(room: Room, what: Loot): LootPile[] {
             .filter((s) => 'store' in s && !SEALED.includes(s.structureType)),
         ...room.find(FIND_RUINS),
     ] as (AnyStoreStructure | Ruin)[]
+    const dropped: LootPile[] = room
+        .find(FIND_DROPPED_RESOURCES)
+        .filter(({ resourceType }) => resourceType !== RESOURCE_ENERGY)
+        .map((from) => ({ from, resource: from.resourceType, amount: from.amount }))
     return stores
-        .flatMap((from) =>
+        .flatMap((from): LootPile[] =>
             (Object.keys(from.store) as ResourceConstant[]).map((resource) => ({
                 from,
                 resource,
                 amount: (from.store as StoreDefinition)[resource],
             })),
         )
+        .concat(dropped)
         .filter(({ resource, amount }) => amount >= MIN_PILE && isWanted(what, resource))
         .filter(({ from }) => !isCovered(from))
         .sort((a, b) => {
@@ -117,9 +123,18 @@ export function canLoot(room: Room): boolean {
     )
 }
 
-/** Ends the looting of a room, once a hauler there finds nothing more to take */
-export function finishLooting(home: Room): void {
-    console.log(`[loot] ${home.name} is done with ${home.memory.loot?.target}`)
+/**
+ * Ends the looting of a room, once a hauler there finds nothing more to take. Boosts left there are
+ * taken next, whatever was asked for: after the looting everything still standing is destroyed.
+ */
+export function finishLooting(home: Room, room: Room): void {
+    const { loot } = home.memory
+    if (loot && findPiles(room, 'boosts').length > 0) {
+        console.log(`[loot] ${home.name} goes on with the boosts in ${loot.target}`)
+        loot.what = 'boosts'
+        return
+    }
+    console.log(`[loot] ${home.name} is done with ${loot?.target}`)
     delete home.memory.loot
 }
 

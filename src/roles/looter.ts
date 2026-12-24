@@ -75,12 +75,13 @@ export class LooterCreep {
         }
         const pile = findPiles(this.creep.room, loot.what)[0]
         if (!pile) {
-            finishLooting(home)
-            return false
+            finishLooting(home, this.creep.room)
+            return home.memory.loot !== undefined && this.takeLoot(home)
         }
-        const err = this.creep.withdraw(pile.from, pile.resource)
+        const { from, resource } = pile
+        const err = 'store' in from ? this.creep.withdraw(from, resource) : this.creep.pickup(from)
         if (err === ERR_NOT_IN_RANGE) {
-            moveWithinRoom(this.creep, { pos: pile.from.pos, range: 1 })
+            moveWithinRoom(this.creep, { pos: from.pos, range: 1 })
         } else if (err === OK && this.creep.memory.tripTicks === undefined) {
             this.creep.memory.tripTicks = CREEP_LIFE_TIME - (this.creep.ticksToLive ?? 0)
         }
