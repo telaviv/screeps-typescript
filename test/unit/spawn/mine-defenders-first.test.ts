@@ -4,6 +4,7 @@ import { restore, stub } from 'sinon'
 import * as constructionFeatures from '../../../src/construction-features'
 import SourcesManager from '../../../src/managers/sources-manager'
 import { RoomManager } from '../../../src/managers/room-manager'
+import roleEnergyHauler from '../../../src/roles/energy-hauler'
 import RoleLogistics from '../../../src/roles/logistics'
 import roleClaimer from '../../../src/roles/claim'
 import roleHarvester from '../../../src/roles/harvester'
@@ -79,6 +80,7 @@ describe('a mine with hostiles while another mine lacks everything', () => {
             return OK
         }
         stub(RoleLogistics, 'createCreep').callsFake(record('logistics') as any)
+        stub(roleEnergyHauler, 'create').callsFake(record('energy-hauler') as any)
         stub(roleClaimer, 'create').callsFake(record('claimer') as any)
         stub(roleHarvester, 'create').callsFake(record('harvester') as any)
     })
@@ -105,4 +107,18 @@ describe('a mine with hostiles while another mine lacks everything', () => {
         swarmStrategy(spawn())
         expect(spawned).to.deep.equal(['attacker'])
     })
+
+    for (const [name, strategy] of [
+        ['with', linkStrategy],
+        ['without', swarmStrategy],
+    ] as const) {
+        it(`gets it before the 2nd energy hauler, not the 1st, in a base ${name} links`, () => {
+            delete Game.creeps.h2
+            strategy(spawn())
+            delete Game.creeps.h1
+            TimeCache.clearAll()
+            strategy(spawn())
+            expect(spawned).to.deep.equal(['attacker', 'energy-hauler'])
+        })
+    }
 })

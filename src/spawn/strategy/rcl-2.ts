@@ -191,8 +191,13 @@ export const swarmStrategy = wrap((spawnManager: SpawnManager): void => {
         return
     }
 
-    // The 2nd energy hauler comes before everything but the 1st: with one, the extensions refill
-    // too slowly and the spawn waits on them
+    // Until an attacker comes, a mine with hostiles stands empty and all its creeps wait
+    if (Memory.miningEnabled && createDefendersForMines(spawnManager, roomQuery, capacity)) {
+        return
+    }
+
+    // The 2nd energy hauler comes before everything else: with one, the extensions refill too slowly
+    // and the spawn waits on them
     if (
         lastingHaulers < energyHaulerTarget(room) &&
         (!isEnergyRestricted(room) || roomQuery.getCreepCount('rebalancer') === 0)
@@ -211,10 +216,6 @@ export const swarmStrategy = wrap((spawnManager: SpawnManager): void => {
             roadsBuilt: roomQuery.allRoadsBuilt(),
             capacity: harvesterCapacity,
         })
-        return
-    }
-
-    if (Memory.miningEnabled && createDefendersForMines(spawnManager, roomQuery, capacity)) {
         return
     }
 
@@ -489,6 +490,15 @@ export const linkStrategy = wrap((spawnManager: SpawnManager): void => {
         return
     }
 
+    // Until an attacker comes, a mine with hostiles stands empty and all its creeps wait
+    if (
+        roomQuery.allRoadsBuilt() &&
+        Memory.miningEnabled &&
+        createDefendersForMines(spawnManager, roomQuery, capacity)
+    ) {
+        return
+    }
+
     // A base on links keeps 2, whatever the energy hauler control measures: its spawn waits on
     // refills only after big spawns, which a 3rd hauler hardly shortens
     if (
@@ -496,14 +506,6 @@ export const linkStrategy = wrap((spawnManager: SpawnManager): void => {
         (!isEnergyRestricted(room) || roomQuery.getCreepCount('rebalancer') === 0)
     ) {
         roleEnergyHauler.create(spawnManager, capacity, roomQuery.allRoadsBuilt())
-        return
-    }
-
-    if (
-        roomQuery.allRoadsBuilt() &&
-        Memory.miningEnabled &&
-        createDefendersForMines(spawnManager, roomQuery, capacity)
-    ) {
         return
     }
 
@@ -657,9 +659,9 @@ function createWorkersForMines(
 
 /**
  * Sends attackers to a mine with hostiles, as many ATTACK parts as the hostiles call for. Called
- * right after the base's own harvesters and haulers, before anything for the other mines, because
- * hostile creeps kill what works in the mine. A mine where only an invader core stands waits: the
- * core blocks the mine's income but threatens no one.
+ * once the base has a harvester at each source and an energy hauler, before the 2nd one, because
+ * nothing works in the mine until the hostiles are gone. A mine where only an invader core stands
+ * waits: the core blocks the mine's income but threatens no one.
  */
 export function createDefendersForMines(
     spawnManager: SpawnManager,
