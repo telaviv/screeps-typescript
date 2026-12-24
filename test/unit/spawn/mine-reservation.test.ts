@@ -541,17 +541,21 @@ describe('creeps for mines', () => {
             expect(manager().requiredHaulerCapacity()).to.equal(1200)
         })
 
-        it('builds a hauler only as big as the capacity that is missing', () => {
-            hauler(6)
-            expect(manager().getHaulerShortfall()).to.equal(516)
+        it('replaces a small hauler by one that can do the work alone', () => {
+            hauler(11)
+            expect(manager().getHaulerShortfall()).to.equal(266)
             expect(firstSpawned()).to.equal('remote-hauler')
-            expect(spawnedCarry()).to.equal(11)
+            expect(spawnedCarry()).to.equal(17)
         })
 
-        it('does not build a tiny hauler for a small gap', () => {
-            hauler(15)
-            expect(firstSpawned()).to.equal('remote-hauler')
-            expect(spawnedCarry()).to.equal(11)
+        it('shares the work equally among as few haulers as can do it', () => {
+            // 816 is needed
+            expect(manager().getHaulerSize(1000)).to.equal(816)
+            expect(manager().getHaulerSize(800)).to.equal(500)
+            ;(constructionFeatures.getMinePaths as SinonStub).returns({ [PATH_KEY]: Array(95) })
+            // 2,400 is needed
+            expect(manager().getHaulerSize(1550)).to.equal(1200)
+            expect(manager().getHaulerSize(1150)).to.equal(800)
         })
 
         it('waits for the energy for the hauler instead of building a smaller one', () => {

@@ -573,6 +573,24 @@ interface CreateOpts {
     /** CARRY capacity wanted. The body is no bigger than needed for it. */
     carryCapacity?: number
 }
+
+/** A body with up to this many CARRY parts, or fewer if the energy does not reach that far */
+function makeBody(capacity: number, roadsBuilt: boolean, carryParts: number): BodyPartConstant[] {
+    return roadsBuilt
+        ? // On roads a MOVE carries two parts: the first takes the WORK and a CARRY
+          fromBodyPlan(capacity, [CARRY, CARRY, MOVE], {
+              fixed: [WORK, CARRY, MOVE],
+              maxCopies: Math.ceil((carryParts - 1) / 2),
+          })
+        : fromBodyPlan(capacity, [CARRY, MOVE], { maxCopies: carryParts })
+}
+
+/** CARRY capacity of the biggest hauler this much energy makes */
+export function getMaxHaulerCapacity(capacity: number, roadsBuilt: boolean): number {
+    const body = makeBody(capacity, roadsBuilt, MAX_CREEP_SIZE)
+    return body.filter((part) => part === CARRY).length * CARRY_CAPACITY
+}
+
 const roleRemoteHauler = {
     run: wrap((creep: RemoteHauler) => {
         const remoteHauler = new RemoteHaulerCreep(creep)
@@ -595,13 +613,7 @@ const roleRemoteHauler = {
             opts.carryCapacity !== undefined
                 ? Math.max(1, Math.ceil(opts.carryCapacity / CARRY_CAPACITY))
                 : MAX_CREEP_SIZE
-        const body = opts.roadsBuilt
-            ? // On roads a MOVE carries two parts: the first takes the WORK and a CARRY
-              fromBodyPlan(opts.capacity, [CARRY, CARRY, MOVE], {
-                  fixed: [WORK, CARRY, MOVE],
-                  maxCopies: Math.ceil((carryParts - 1) / 2),
-              })
-            : fromBodyPlan(opts.capacity, [CARRY, MOVE], { maxCopies: carryParts })
+        const body = makeBody(opts.capacity, opts.roadsBuilt, carryParts)
         const err = spawnManager.spawnCreep(body, name, {
             memory: {
                 role: ROLE,

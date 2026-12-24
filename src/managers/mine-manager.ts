@@ -764,6 +764,18 @@ export class MineManager {
         return Math.max(0, this.requiredHaulerCapacity() - capacity)
     }
 
+    /**
+     * CARRY capacity for a new hauler: an equal share of what the mine needs, among the fewest
+     * haulers that can bring that. Each one costs CPU whatever its size. Sized to the shortfall
+     * instead, a mine that once had two small haulers would replace each by a small one for ever.
+     * @param most - CARRY capacity of the biggest hauler the base can make
+     */
+    getHaulerSize(most: number): number {
+        const required = this.requiredHaulerCapacity()
+        const count = Math.ceil(required / Math.max(most, 1))
+        return Math.max(Math.ceil(required / Math.max(count, 1)), MIN_HAULER_CAPACITY)
+    }
+
     /** The share of the required hauler capacity that is missing, from 0 to 1 */
     haulerShortfallRatio(): number {
         if (!this.room) {

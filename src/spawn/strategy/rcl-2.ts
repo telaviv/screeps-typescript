@@ -40,7 +40,7 @@ import roleEnergyHauler from 'roles/energy-hauler'
 import roleMason, { MasonCreep } from 'roles/mason'
 import LinkManager, { areSourcesLinked, hasLinkedSource } from 'managers/link-manager'
 import DefenseDepartment from 'defense-department'
-import { MIN_HAULER_CAPACITY, MineManager } from 'managers/mine-manager'
+import { MineManager } from 'managers/mine-manager'
 import RoleLogistics from 'roles/logistics'
 import { RoomManager } from 'managers/room-manager'
 import RoomQuery from 'spawn/room-query'
@@ -70,7 +70,7 @@ import roleHarvester from 'roles/harvester'
 import roleHealer from 'roles/healer'
 import roleLooter from 'roles/looter'
 import roleRebalancer, { MAX_CARRY, MAX_CARRY_WITH_LINKS } from 'roles/rebalancer'
-import roleRemoteHauler from 'roles/remote-hauler'
+import roleRemoteHauler, { getMaxHaulerCapacity } from 'roles/remote-hauler'
 import roleScout from 'roles/scout'
 import roleStaticLinkHauler from 'roles/static-link-hauler'
 import roleStaticUpgrader from 'roles/static-upgrader'
@@ -918,13 +918,14 @@ const createMineWorkers = wrap(
             return true
         }
 
-        const haulerShortfall = mineManager.getHaulerShortfall()
-        if (haulerShortfall > 0) {
+        if (mineManager.getHaulerShortfall() > 0) {
             roleRemoteHauler.create(spawnManager, {
                 remote: mineManager.name,
                 capacity: haulerCapacity,
                 roadsBuilt,
-                carryCapacity: Math.max(haulerShortfall, MIN_HAULER_CAPACITY),
+                carryCapacity: mineManager.getHaulerSize(
+                    getMaxHaulerCapacity(haulerCapacity, roadsBuilt),
+                ),
             })
             return true
         }
