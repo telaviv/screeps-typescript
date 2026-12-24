@@ -7,6 +7,8 @@ import * as virtualStorage from '../../src/utils/virtual-storage'
 import {
     CONTROL_WINDOW,
     energyHaulerTarget,
+    estimateHaulerLoad,
+    getHaulerLoad,
     nextTarget,
     recordHaulerIdle,
     recordSpawnTick,
@@ -30,6 +32,7 @@ describe('energy hauler control', () => {
         ticks: 1500,
         spawnWait,
         energyWait,
+        haulerTicks: 1500 * target,
         haulerIdle,
     })
 
@@ -67,14 +70,20 @@ describe('energy hauler control', () => {
         expect(room.memory.energyHaulerControl).to.deep.include({ spawnWait: 1, energyWait: 1 })
     })
 
-    it('goes on with numbers saved before energy waits were counted', () => {
+    it('keeps the target but counts afresh with numbers saved before haulers were counted', () => {
         const room = { memory: {}, energyAvailable: 300, energyCapacityAvailable: 650 } as Room
-        const saved = { target: 3, ticks: 700, spawnWait: 500, haulerIdle: 4 }
+        const saved = { target: 3, ticks: 700, spawnWait: 500, energyWait: 9, haulerIdle: 4 }
         room.memory.energyHaulerControl = saved as any
         stored = 0
         recordSpawnTick(room, [{ spawning: null } as StructureSpawn])
-        const expected = { ...saved, ticks: 701, energyWait: 1 }
-        expect(room.memory.energyHaulerControl).to.deep.equal(expected)
+        expect(room.memory.energyHaulerControl).to.deep.equal({
+            target: 3,
+            ticks: 1,
+            spawnWait: 0,
+            energyWait: 1,
+            haulerTicks: 1,
+            haulerIdle: 0,
+        })
     })
 
     it('keeps the count when the spawn waits little and the haulers stay busy', () => {
@@ -95,6 +104,24 @@ describe('energy hauler control', () => {
             spawnWait: 1,
             haulerIdle: 1,
         })
+    })
+
+    it('knows after a window how busy its haulers were', () => {
+        const room = { memory: {}, energyAvailable: 800, energyCapacityAvailable: 800 } as Room
+        const spawning = { store: { getCapacity: () => 300 }, spawning: true }
+        const hauler = { ...spawning, spawning: false }
+        ;(creepUtils.getCreeps as any).returns([hauler, hauler, spawning])
+        for (let i = 0; i < CONTROL_WINDOW; i++) {
+            expect(getHaulerLoad(room)).to.equal(undefined)
+            if (i % 2) {
+                recordHaulerIdle(room)
+            }
+            recordSpawnTick(room, [{ spawning: null } as StructureSpawn])
+        }
+        // Two haulers there, one of them idle half of the time
+        expect(getHaulerLoad(room)).to.equal(0.75)
+        // 30 energy a tick keeps two haulers busy
+        expect(estimateHaulerLoad(room, 6)).to.be.closeTo(0.2, 1e-9)
     })
 
     it('sets the target at the end of each window', () => {

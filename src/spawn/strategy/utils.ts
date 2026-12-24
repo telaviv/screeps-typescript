@@ -99,8 +99,7 @@ export function shouldOperateAtLimitedCapacity(room: Room, roomQuery: RoomQuery)
         const canAffordClaimer = (room.controller?.level ?? 0) >= 3
         for (const mm of findWorkedMines(room, roomQuery)) {
             if (!mm.needsAttention() || !mm.room) continue
-            const mineQuery = new RoomQuery(mm.room)
-            if (!mineQuery.allRoadsBuilt()) continue
+            if (!roomQuery.allMineRoadsBuilt(mm.name)) continue
             const hasHaulerPerSource = mm.getHaulers().length >= mm.sourceCount()
             const claimerSpotAvailable = mm.hasClaimSpotAvailable()
             const reservationTicks = mm.controllerReservationTicksLeft()

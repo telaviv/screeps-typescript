@@ -281,4 +281,48 @@ describe('calculateMineRoads', () => {
             }
         })
     }
+
+    it('goes on from the mine in between to one two rooms away', () => {
+        const rooms = (global as any).Memory.rooms
+        rooms.E53S29.scout.sourcePositions = { near: { x: 25, y: 25 } }
+        rooms.E54S29 = {
+            scout: { sourcePositions: { a: { x: 10, y: 25 }, b: { x: 30, y: 10 } } },
+        }
+        // The one two rooms away may be listed first
+        const results = calculateMineRoads(
+            'E52S29',
+            { x: 25, y: 25 },
+            [{ name: 'E54S29', via: 'E53S29' }, { name: 'E53S29' }],
+            new Map(),
+        )
+        assert.deepEqual(
+            results.map(({ name, via }) => [name, via]),
+            [
+                ['E53S29', undefined],
+                ['E54S29', 'E53S29'],
+            ],
+        )
+        const [near, far] = results
+        const nearPath = near.sourcePaths.near
+        const entrance = nearPath.findIndex((p) => p.roomName === 'E53S29')
+        const harvester = nearPath[nearPath.length - 1]
+        const roomX: Record<string, number> = { E52S29: 0, E53S29: 49, E54S29: 98 }
+        for (const path of Object.values(far.sourcePaths)) {
+            // The same road up to there, then on without a gap, around the harvester
+            assert.deepEqual(path.slice(0, entrance + 1), nearPath.slice(0, entrance + 1))
+            for (let i = 1; i < path.length; i++) {
+                const [from, to] = [path[i - 1], path[i]]
+                const dx = roomX[to.roomName] + to.x - roomX[from.roomName] - from.x
+                assert.isAtMost(Math.max(Math.abs(dx), Math.abs(to.y - from.y)), 1)
+            }
+            assert.notDeepInclude(path, harvester)
+            assert.equal(path[path.length - 1].roomName, 'E54S29')
+        }
+        assert.deepEqual(far.minerRoads, [], 'the base has these roads already')
+        assert.isAbove(far.viaRoads.length, 20)
+        assert.isFalse(far.viaRoads.some(({ x }) => x === 0 || x === 49))
+        assert.equal(far.exitPosition.roomName, 'E52S29')
+        assert.equal(far.entrancePosition.roomName, 'E54S29')
+        assert.isNotNull(far.sourceToSourcePath)
+    })
 })

@@ -30,7 +30,10 @@ describe('createHarvestersForMines()', () => {
     })
 
     const roomQuery = (mines: unknown[]) =>
-        ({ getMineManagers: () => mines, allRoadsBuilt: () => true } as unknown as RoomQuery)
+        ({
+            getMineManagers: () => mines,
+            allMineRoadsBuilt: () => false,
+        } as unknown as RoomQuery)
 
     beforeEach(() => {
         ;(global as any).Game = { time: 1, cpu: { getUsed: () => 0 } }
@@ -76,7 +79,6 @@ describe('shouldOperateAtLimitedCapacity()', () => {
     it('does not hold the base back for a mine it loots, which has no reservation', () => {
         ;(global as any).Memory = { rooms: {}, miningEnabled: true }
         sinon.stub(roomWindow, 'getSlidingEnergy').returns(1)
-        sinon.stub(RoomQuery.prototype, 'allRoadsBuilt').returns(true)
         const mine = {
             name: 'W2N1',
             room: {},
@@ -89,6 +91,7 @@ describe('shouldOperateAtLimitedCapacity()', () => {
         const query = {
             getMineManagers: () => [mine],
             allRoadsBuilt: () => true,
+            allMineRoadsBuilt: () => true,
         } as unknown as RoomQuery
         const room: any = { controller: { level: 4 }, energyCapacityAvailable: 1300, memory: {} }
         expect(shouldOperateAtLimitedCapacity(room, query)).to.equal(true)

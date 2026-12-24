@@ -93,6 +93,16 @@ describe('controller link', () => {
         expect(upgrader).to.deep.equal({ x: 32, y: 13 })
     })
 
+    it('stays where a base has it', () => {
+        const keep = { controller: { x: 20, y: 20 }, upgrader: { x: 21, y: 20 } }
+        const buildings = makeBuildings()
+        const terrain = makeTerrain(() => false)
+        const links = calculateLinks(terrain, buildings, points, [source], controller, keep)
+        expect(links.controller).to.deep.equal(keep.controller)
+        expect(links.upgrader).to.deep.equal(keep.upgrader)
+        expect(buildings.get('link')).to.deep.include(keep.controller)
+    })
+
     it('fails when no upgrader can get near the controller', () => {
         expect(() => plan((_, y) => y < 16)).to.throw('controller link')
     })

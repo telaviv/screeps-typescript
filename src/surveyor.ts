@@ -1,5 +1,7 @@
 import each from 'lodash/each'
+import isEqual from 'lodash/isEqual'
 import partition from 'lodash/partition'
+import uniqBy from 'lodash/uniqBy'
 import semverGte from 'semver/functions/gte'
 
 import * as Logger from 'utils/logger'
@@ -239,10 +241,11 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
     // Get terrain
     const terrain = new Room.Terrain(roomName)
 
-    // Place bunker. An owned room keeps its bunker where it was planned, so that replanning it
-    // never moves what is already built.
-    const previous = roomMemory.constructionFeaturesV3
+    // Place bunker. An owned room keeps its bunker and controller link where they were planned, so
+    // that replanning it, as for a new mine, never moves what is already built.
     const owned = Game.rooms[roomName]?.controller?.my || scout.controllerOwner === global.USERNAME
+    const plan = roomMemory.constructionFeaturesV3
+    const previous = owned && plan?.type === 'base' ? plan : undefined
     const placementResult: BunkerPlacementResult = placeBunker({
         terrain,
         roomName,
@@ -250,8 +253,7 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
         controller: controllerPosition,
         mineral: mineralPosition,
         stamp: BUNKER,
-        keepStorageLink:
-            owned && previous?.type === 'base' ? previous.points?.storageLink : undefined,
+        keepStorageLink: previous?.points?.storageLink,
     })
 
     if (!placementResult.success) {
@@ -273,12 +275,16 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
     )
 
     // Calculate links
+    const hasSameBunker = isEqual(previous?.points?.storageLink, stationaryPoints.storageLink)
     const linksResult: LinksResult = calculateLinksNew(
         terrain,
         placementResult.buildings,
         stationaryPoints,
         sourcesArray,
         controllerPosition,
+        previous?.links && hasSameBunker
+            ? { controller: previous.links.controller, upgrader: previous.points.controllerLink }
+            : undefined,
     )
 
     // Calculate ramparts
@@ -402,6 +408,7 @@ function calculateConstructionFeaturesV3New(roomName: string): ConstructionFeatu
             result.entrancePosition,
             result.sourcePaths,
             result.sourceToSourcePath,
+            mineRoadResults.filter(({ via }) => via === result.name).flatMap((r) => r.viaRoads),
         )
     }
 
@@ -508,6 +515,7 @@ function pathToMinePathEntries(path: FlatRoomPosition[]): MinePathEntry[] {
  * @param entrancePosition - Position where the road enters the mining room
  * @param sourcePaths - Pre-calculated multi-room paths from base storageLink to each source
  * @param sourceToSourcePath - Pre-calculated path between the two source containers (or null)
+ * @param throughRoads - Roads in this mine that lead on to the mines behind it
  */
 function setMineConstructionFeaturesV3(
     mineName: string,
@@ -515,6 +523,7 @@ function setMineConstructionFeaturesV3(
     entrancePosition: Position,
     sourcePaths: Record<string, FlatRoomPosition[]>,
     sourceToSourcePath: FlatRoomPosition[] | null,
+    throughRoads: Position[],
 ): void {
     const flatPos = { x: entrancePosition.x, y: entrancePosition.y, roomName: mineName }
 
@@ -527,21 +536,14 @@ function setMineConstructionFeaturesV3(
 
     const { features, stationary, pickup } = ret
 
-    if (sourceToSourcePath && sourceToSourcePath.length > 1) {
-        const existingRoadKeys = new Set(
-            (features[STRUCTURE_ROAD] ?? []).map((p: Position) => `${p.x},${p.y}`),
-        )
-        for (const pos of sourceToSourcePath.slice(1, -1)) {
-            const key = `${pos.x},${pos.y}`
-            if (!existingRoadKeys.has(key)) {
-                existingRoadKeys.add(key)
-                features[STRUCTURE_ROAD] = [
-                    ...(features[STRUCTURE_ROAD] ?? []),
-                    { x: pos.x, y: pos.y },
-                ]
-            }
-        }
-    }
+    features[STRUCTURE_ROAD] = uniqBy(
+        [
+            ...(features[STRUCTURE_ROAD] ?? []),
+            ...(sourceToSourcePath ?? []).slice(1, -1).map(({ x, y }) => ({ x, y })),
+            ...throughRoads,
+        ],
+        ({ x, y }) => `${x},${y}`,
+    )
 
     // Assemble minePaths lookup table
     const minePaths: Record<string, MinePathEntry[]> = {}

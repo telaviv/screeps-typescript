@@ -203,6 +203,7 @@ export function hasRoomForLinks(
  * @param stationaryPoints Calculated stationary points (includes container positions)
  * @param sources Array of sources with IDs and positions
  * @param controller Controller position
+ * @param keepController The controller link a base has, to leave it where it is
  * @returns Link configuration for the room
  */
 export function calculateLinks(
@@ -211,6 +212,7 @@ export function calculateLinks(
     stationaryPoints: StationaryPointsResult,
     sources: { id: string; x: number; y: number }[],
     controller: Position,
+    keepController?: Pick<LinksResult, 'controller' | 'upgrader'>,
 ): LinksResult {
     const storage = bunkerBuildings.get('storage')
 
@@ -263,14 +265,16 @@ export function calculateLinks(
         placedLinks.push(storageLink)
     }
 
-    const controllerPlace = findControllerLink(
-        terrain,
-        bunkerBuildings,
-        stationaryPoints.storageLink,
-        controller,
-        storageLink,
-        [...placedLinks, ...allContainers],
-    )
+    const controllerPlace = keepController
+        ? { link: keepController.controller, upgrader: keepController.upgrader }
+        : findControllerLink(
+              terrain,
+              bunkerBuildings,
+              stationaryPoints.storageLink,
+              controller,
+              storageLink,
+              [...placedLinks, ...allContainers],
+          )
     if (!controllerPlace) {
         throw new Error(
             `No available position for controller link near controller at (${controller.x}, ${controller.y})`,

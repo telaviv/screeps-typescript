@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import { SinonStub, stub } from 'sinon'
 
 import * as MineManager from '../../../src/managers/mine-manager'
-import Empire from '../../../src/empire'
+import Empire, { MINE_CHECK_INTERVAL } from '../../../src/empire'
 
 const base = (name: string, level: number) =>
     ({ name, controller: { my: true, level }, memory: {} } as unknown as Room)
@@ -25,14 +25,6 @@ describe('mining from RCL 3', () => {
         expect(MineManager.isMiningBase(base('W1N1', 2))).to.equal(false)
         expect(MineManager.isMiningBase(base('W1N1', 3))).to.equal(true)
         expect(MineManager.findMiningBases().map((room) => room.name)).to.deep.equal(['W3N1'])
-    })
-
-    it('gives a mine to the neighboring base at RCL 3, not the one at RCL 2', () => {
-        const decider = new MineManager.MineDecider(MineManager.findMiningBases())
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        ;(decider as any).addMineToMiner('W2N1')
-        expect(g.Memory.rooms.W3N1.mines).to.deep.equal([{ name: 'W2N1' }])
-        expect(g.Memory.rooms.W1N1.mines).to.equal(undefined)
     })
 
     describe('reassigning mines', () => {
@@ -60,5 +52,20 @@ describe('mining from RCL 3', () => {
             update()
             expect(assign.callCount).to.equal(1)
         })
+    })
+
+    it('looks for another mine to open every so often', () => {
+        const open = stub(MineManager, 'openMines')
+        g.Memory.miningEnabled = true
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const look = (time: number) => ((g.Game.time = time), (new Empire() as any).openMines())
+        look(MINE_CHECK_INTERVAL + 1)
+        expect(open.callCount).to.equal(0)
+        look(MINE_CHECK_INTERVAL * 2)
+        expect(open.callCount).to.equal(1)
+        g.Memory.miningEnabled = false
+        look(MINE_CHECK_INTERVAL * 3)
+        expect(open.callCount).to.equal(1)
+        open.restore()
     })
 })

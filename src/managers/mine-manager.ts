@@ -1,4 +1,5 @@
-import { SpawnManager } from 'managers/spawn-manager'
+import { SpawnManager, getSpawnManager } from 'managers/spawn-manager'
+import sortBy from 'lodash/sortBy'
 import sum from 'lodash/sum'
 
 import * as Logger from 'utils/logger'
@@ -10,6 +11,8 @@ import {
     getStationaryPointsMine,
 } from 'construction-features'
 import { HostileRecorder, dangerOfCreeps } from 'hostiles'
+import { MIN_MINE_SCORE, estimateMine, findMineDistances, getMineScore } from 'mine-value'
+import BuildManager from 'managers/build-manager'
 import EnergySinkManager from 'managers/energy-sink-manager'
 import roleAttacker, { hasHealingAttacker } from 'roles/attacker'
 import { calculateBuildingDiff, setConstructionFeaturesV3 } from '../surveyor'
@@ -19,9 +22,16 @@ import { LogisticsCreep, PREFERENCE_WORKER, TASK_REPAIRING } from 'roles/logisti
 import { RemoteHaulerMemory } from 'roles/remote-hauler'
 import { isLasting } from 'roles/harvester'
 import { DEFAULT_HAULER_ROUND_TRIP_TIME, haulerRoundTripTicks } from 'utils/mine-travel'
+import { estimateHaulerLoad, getHaulerLoad } from 'energy-hauler-control'
 import { getAllHarvesters, getCreeps, getLogisticsCreeps } from 'utils/creep'
 import { getNonObstacleNeighbors } from 'utils/room-position'
-import { findMyRooms, getConstructionSites, getHostileCreeps, getInjuredCreeps } from 'utils/room'
+import {
+    findMyRooms,
+    getConstructionSites,
+    getEnergyCapacityForRCL,
+    getHostileCreeps,
+    getInjuredCreeps,
+} from 'utils/room'
 import { World } from 'utils/world'
 
 /** Minimum reservation ticks before spawning more reservers */
@@ -40,6 +50,8 @@ export const MIN_HAULER_CAPACITY = 10 * CARRY_CAPACITY
 /** Remote mining room configuration stored in memory */
 export interface Mine {
     name: string
+    /** The base's mine that the road to this one goes through, if it is two rooms away */
+    via?: string
     lastHaulerCreated?: number
     haulerCapacity?: number
     haulerCount?: number
@@ -98,7 +110,7 @@ export function canMine(roomName: string, claimCandidates?: string[]): boolean {
     }
 
     // Room must be unowned and not currently being mined by enemies
-    if (scout.controllerOwner || scout.enemyThatsMining) {
+    if (scout.controllerOwner || scout.enemyThatsMining || Game.rooms[roomName]?.controller?.my) {
         return false
     }
 
@@ -129,6 +141,14 @@ export function canMine(roomName: string, claimCandidates?: string[]): boolean {
  */
 export const MIN_MINING_LEVEL = 3
 
+/**
+ * A base opens a mine only if its spawns, and its energy haulers, would then be busy less than this
+ * share of the time. Claimers take little spawn time but a lot of energy, so either can run out first.
+ */
+export const MAX_MINING_LOAD = 0.85
+/** A mine is judged by the creeps a base makes at this level, if it is not that far yet */
+const MIN_SCORED_LEVEL = 4
+
 /** Whether an owned room is high enough to run remote mines */
 export function isMiningBase(room: Room): boolean {
     return room.controller?.my === true && room.controller.level >= MIN_MINING_LEVEL
@@ -139,11 +159,14 @@ export function findMiningBases(): Room[] {
     return findMyRooms().filter(isMiningBase)
 }
 
-/** Recalculates and assigns remote mines to their nearest base that can run them */
+/** Takes away mines that cannot be mined any more, and opens new ones: see MineDecider */
 export function assignMines(claimCandidates?: string[]): void {
-    clearMines()
-    const mineDecider = new MineDecider(findMiningBases(), claimCandidates)
-    mineDecider.assignMines()
+    new MineDecider(findMiningBases(), claimCandidates).assignMines()
+}
+
+/** Has the bases that have the spawn time for it open another mine: see MineDecider */
+export function openMines(): void {
+    new MineDecider(findMiningBases()).openMines()
 }
 
 /**
@@ -786,76 +809,180 @@ export class MineManager {
     }
 }
 
+/** A mine a base could open, and what it should be worth */
+interface MineOption {
+    base: Room
+    name: string
+    via?: string
+    score: number
+    /** What it adds to the base's load */
+    load: BaseLoad
+}
+
+/** The share of their time that a base's spawns and energy haulers are busy */
+interface BaseLoad {
+    spawns: number
+    haulers: number
+}
+
+function addLoads(a: BaseLoad, b: BaseLoad): BaseLoad {
+    return { spawns: a.spawns + b.spawns, haulers: a.haulers + b.haulers }
+}
+
 /**
- * Determines which owned room should manage each remote mine.
- * Assigns mines to adjacent owned rooms, preferring higher-level rooms.
+ * Decides which base runs each mine. A base keeps the mines it has. It opens a new one only if that
+ * should bring enough energy for its CPU, and its spawns and energy haulers have the time. A mine is
+ * next to its base, or next to a mine of its base, whose road it then shares.
  */
 export class MineDecider {
-    private myRooms: Room[]
-    private claimCandidates?: string[]
+    private readonly bases: Room[]
+    private readonly claimCandidates?: string[]
+    private readonly world = new World()
 
-    constructor(myRooms: Room[], claimCandidates?: string[]) {
-        this.myRooms = myRooms
+    constructor(bases: Room[], claimCandidates?: string[]) {
+        this.bases = bases
         this.claimCandidates = claimCandidates
     }
 
-    static create(): MineDecider {
-        return new MineDecider(findMiningBases())
-    }
-
-    /** Assigns each mine to its best adjacent owned room */
+    /** Takes away the mines that cannot be mined from their base any more, then opens new ones */
     assignMines(): void {
-        const mines = this.getMines()
-        for (const mine of mines) {
-            Logger.info('mine-decider:assignMines', mine)
-            this.addMineToMiner(mine)
-        }
-        for (const room of this.myRooms) {
-            if (!room.memory.mines) {
-                continue
-            }
-            room.memory.mines.sort((a, b) => {
-                const sourcesA = Memory.rooms[a.name].scout?.sourceCount ?? 0
-                const sourcesB = Memory.rooms[b.name].scout?.sourceCount ?? 0
-                return sourcesB - sourcesA
-            })
-        }
-    }
-
-    /** Gets all valid mine rooms (adjacent, unowned, not enemy-mined) */
-    private getMines(): string[] {
-        const world = new World()
-        const closest = world
-            .getClosestRooms(
-                this.myRooms.map((r) => r.name),
-                1,
+        const bases = new Set(this.bases.map(({ name }) => name))
+        for (const [name, memory] of Object.entries(Memory.rooms)) {
+            const mines = memory.mines ?? []
+            const near = mines.filter((mine) => !mine.via && this.isMineable(mine.name))
+            const far = mines.filter(
+                ({ name: mine, via }) =>
+                    near.some((other) => other.name === via) &&
+                    this.isMineable(mine) &&
+                    !this.hasBaseNextDoor(mine),
             )
-            .map((r) => r.roomName)
-        return closest.filter((name) => canMine(name, this.claimCandidates))
+            if (bases.has(name) && near.length > 0) {
+                memory.mines = mines.filter((mine) => near.includes(mine) || far.includes(mine))
+            } else {
+                delete memory.mines
+            }
+        }
+        this.openMines()
     }
 
-    private addMineToMiner(mine: string): void {
-        const exits = Game.map.describeExits(mine)
-        const miners = []
-        for (const room of Object.values(exits ?? {})) {
-            if (!Game.rooms[room] || !isMiningBase(Game.rooms[room])) {
+    /**
+     * Opens the mines worth it, the best first. A base without mines opens all it has the time for.
+     * After that it opens one at a time, once the roads in its other mines are finished: by then it
+     * shows how busy those keep its spawns and energy haulers.
+     */
+    openMines(): void {
+        const loads = new Map<string, BaseLoad>()
+        for (const base of this.bases) {
+            const load = this.getLoad(base)
+            if (load && this.hasFinishedMines(base)) {
+                loads.set(base.name, load)
+            }
+        }
+        const ready = this.bases.filter(({ name }) => loads.has(name))
+        const hadMines = new Set(
+            ready.filter(({ memory }) => memory.mines?.length).map(({ name }) => name),
+        )
+        const options = sortBy(
+            ready.flatMap((base) => this.findOptions(base)),
+            ({ score }) => -score,
+        )
+        for (const { base, name, via, score, load: added } of options) {
+            const current = loads.get(base.name)
+            if (!current || this.isMined(name)) {
                 continue
             }
-            miners.push(room)
+            const load = addLoads(current, added)
+            if (Math.max(load.spawns, load.haulers) > MAX_MINING_LOAD) {
+                continue
+            }
+            Logger.warning(
+                'mine-decider:open',
+                ...[base.name, name, via, score.toFixed(1)],
+                ...[load.spawns.toFixed(2), load.haulers.toFixed(2)],
+            )
+            const mines = [...(base.memory.mines ?? []), via ? { name, via } : { name }]
+            base.memory.mines = sortBy(mines, (mine) => -getSourceCount(mine.name))
+            if (hadMines.has(base.name)) {
+                loads.delete(base.name)
+            } else {
+                loads.set(base.name, load)
+            }
         }
-        miners.sort(
-            (a, b) =>
-                (Game.rooms[b]?.controller?.progressTotal ?? 0) -
-                (Game.rooms[a]?.controller?.progressTotal ?? 0),
-        )
-        const miner = miners[0]
-        if (!Memory.rooms[miner].mines) {
-            Memory.rooms[miner].mines = []
-        }
-        Logger.info('mine-decider:addMineToMiner', miner, mine)
-        const mines = Memory.rooms[miner].mines
-        mines.push({ name: mine })
     }
+
+    /** How busy a base is, or undefined if it has mines and that was not measured yet */
+    private getLoad(base: Room): BaseLoad | undefined {
+        const haulers = getHaulerLoad(base) ?? (base.memory.mines?.length ? undefined : 0)
+        return haulers === undefined
+            ? undefined
+            : { spawns: getSpawnManager(base).getLoad(), haulers }
+    }
+
+    /** The rooms a base could mine that nobody mines yet and that would be worth it */
+    private findOptions(base: Room): MineOption[] {
+        const options: MineOption[] = this.findNeighbors(base.name).flatMap((name) =>
+            this.makeOption(base, name),
+        )
+        for (const { name: via, via: isFar } of base.memory.mines ?? []) {
+            if (isFar) {
+                continue
+            }
+            for (const name of this.findNeighbors(via)) {
+                if (!this.hasBaseNextDoor(name)) {
+                    options.push(...this.makeOption(base, name, via))
+                }
+            }
+        }
+        return options
+    }
+
+    private makeOption(base: Room, name: string, via?: string): MineOption[] {
+        if (this.isMined(name) || !this.isMineable(name)) {
+            return []
+        }
+        const distances = findMineDistances(base.name, name, via)
+        if (!distances) {
+            return []
+        }
+        // A mine takes a while to pay off, and by then the base has grown
+        const level = Math.max(base.controller?.level ?? 0, MIN_SCORED_LEVEL)
+        const estimate = estimateMine(distances, getEnergyCapacityForRCL(level))
+        const score = getMineScore(estimate)
+        const load = {
+            spawns: estimate.spawnShare / getSpawnManager(base).count(),
+            haulers: estimateHaulerLoad(base, estimate.creepCost),
+        }
+        return score >= MIN_MINE_SCORE ? [{ base, name, via, score, load }] : []
+    }
+
+    private findNeighbors(roomName: string): string[] {
+        return this.world.getClosestRooms([roomName], 1).map((info) => info.roomName)
+    }
+
+    /** Whether a room is next to a base, which is then the only one to mine it */
+    private hasBaseNextDoor(roomName: string): boolean {
+        const neighbors = this.findNeighbors(roomName)
+        return this.bases.some(({ name }) => neighbors.includes(name))
+    }
+
+    private hasFinishedMines(base: Room): boolean {
+        return (base.memory.mines ?? []).every(({ name }) => {
+            const room = Game.rooms[name]
+            return room && BuildManager.allRoadsBuilt(room)
+        })
+    }
+
+    private isMineable(roomName: string): boolean {
+        return canMine(roomName, this.claimCandidates)
+    }
+
+    private isMined(roomName: string): boolean {
+        return this.bases.some(({ memory }) => memory.mines?.some(({ name }) => name === roomName))
+    }
+}
+
+function getSourceCount(roomName: string): number {
+    return Memory.rooms[roomName]?.scout?.sourceCount ?? 0
 }
 
 function haulerCapacity(hauler: Creep): number {

@@ -6,7 +6,7 @@ import WarDepartment, { SpawnWarMemory, WarMemory, WarStatus } from 'war-departm
 import { findClaimCapableRooms, findMyRooms, findSpawnRooms, hasNoSpawns } from 'utils/room'
 import { HostileRecorder } from 'hostiles'
 import { ScoutManager } from 'managers/scout-manager'
-import { assignMines, canMine, findMiningBases } from 'managers/mine-manager'
+import { assignMines, canMine, findMiningBases, openMines } from 'managers/mine-manager'
 
 declare global {
     interface Memory {
@@ -54,6 +54,9 @@ declare global {
 }
 
 if (Memory.autoclaim === undefined) Memory.autoclaim = false
+
+/** Ticks between looks for another mine to open */
+export const MINE_CHECK_INTERVAL = 500
 
 /** Days of market history a candidate's mineral is priced over: all there are */
 const MINERAL_PRICE_DAYS = 14
@@ -253,6 +256,13 @@ export default class Empire {
         assignMines()
     }
 
+    /** Opens another mine wherever one is worth it and the spawns have the time by now */
+    private openMines(): void {
+        if (Memory.miningEnabled && Game.time % MINE_CHECK_INTERVAL === 0) {
+            openMines()
+        }
+    }
+
     /**
      * Executes per-tick empire management.
      * Manages savior assignments, auto-claiming, and war department updates.
@@ -262,6 +272,7 @@ export default class Empire {
         this.clearSaviors()
         this.findSaviors()
         this.updateMiningBases()
+        this.openMines()
 
         if (Memory.autoclaim) {
             this.autoClaim()

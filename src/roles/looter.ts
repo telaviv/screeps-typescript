@@ -1,6 +1,6 @@
 import { SpawnManager } from 'managers/spawn-manager'
 import { canLoot, findPiles, finishLooting } from 'loot'
-import BuildManager from 'managers/build-manager'
+import RoomQuery from 'spawn/room-query'
 import { moveToRoom, moveWithinRoom } from 'utils/travel'
 import { fromBodyPlan } from 'utils/parts'
 import { getCreeps, recycle } from 'utils/creep'
@@ -117,12 +117,7 @@ export function isLoadedLooter(creep: Creep): boolean {
 /** Whether the way is a finished mine road: the room looted is one of the base's own mines */
 function hasRoadTo(home: Room, target: string): boolean {
     const isMine = (home.memory.mines ?? []).some(({ name }) => name === target)
-    return (
-        isMine &&
-        !!Game.rooms[target] &&
-        BuildManager.allRoadsBuilt(home) &&
-        BuildManager.allRoadsBuilt(Game.rooms[target])
-    )
+    return isMine && new RoomQuery(home).allMineRoadsBuilt(target)
 }
 
 const roleLooter = {

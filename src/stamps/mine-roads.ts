@@ -1,3 +1,6 @@
+import mapValues from 'lodash/mapValues'
+import sortBy from 'lodash/sortBy'
+
 import {
     CostCallback,
     MultiRoomCostCallback,
@@ -20,9 +23,13 @@ import { getBigWallKeys } from '../utils/big-walls'
  */
 export interface MineRoadResult {
     name: string
+    /** The mine that the road goes through, for one two rooms from the base */
+    via?: string
+    /** Roads in that mine */
+    viaRoads: Position[]
     exitPosition: FlatRoomPosition
     entrancePosition: FlatRoomPosition
-    minerRoads: Position[] // Roads in base room
+    minerRoads: Position[] // Roads in base room. None if the road follows another mine's there
     /** Per-source full multi-room paths: sourceId → path from base storageLink to source container */
     sourcePaths: Record<string, FlatRoomPosition[]>
     /** Path between source containers within mine room (null if fewer than 2 sources) */
@@ -51,8 +58,11 @@ interface SourcePathsResult {
     sourcePaths: Record<string, FlatRoomPosition[]>
     exitPosition: FlatRoomPosition
     entrancePosition: FlatRoomPosition
-    minerRoads: Position[]
+    /** Roads in the room the paths start in */
+    startRoads: Position[]
 }
+
+const toKey = ({ roomName, x, y }: FlatRoomPosition): string => `${roomName}:${x},${y}`
 
 /**
  * Identifies which source ID was reached by finding the source adjacent to the container.
@@ -120,6 +130,16 @@ function buildMineRoadCostCallback(
     // Storage shouldn't block itself
     obstacles.delete(`${baseRoomName}:${storage.x},${storage.y}`)
 
+    return createRoadCost(roadPositions, obstacles, mineName, sourcePositions)
+}
+
+/** Costs of a road into a mine: it follows roads there are, and goes around obstacles and sources */
+function createRoadCost(
+    roadPositions: Set<string>,
+    obstacles: Set<string>,
+    mineName: string,
+    sourcePositions: Position[],
+): MultiRoomCostCallback {
     const sourceObstacles = new Set<string>(
         sourcePositions.map((pos) => `${mineName}:${pos.x},${pos.y}`),
     )
@@ -137,16 +157,16 @@ function buildMineRoadCostCallback(
 }
 
 /**
- * Calculates per-source paths using a single base-room corridor.
+ * Calculates per-source paths using a single corridor through the room they start in, which is the
+ * base, or the mine in between.
  *
  * A multi-goal path finds the nearest source and establishes the exit/entrance
  * border crossing. Remaining sources are reached via single-room pathfinding
- * from the entrance, then prefixed with the shared base segment — so there is
+ * from the entrance, then prefixed with the shared first segment — so there is
  * always exactly one road corridor between the base and the mine.
  */
 function calculateSourcePaths(
-    baseRoomName: string,
-    storage: Position,
+    start: FlatRoomPosition,
     mineName: string,
     sourceEntries: [string, Position][],
     getCost: MultiRoomCostCallback,
@@ -158,22 +178,18 @@ function calculateSourcePaths(
         y: pos.y,
     }))
 
-    const nearestPath = findMultiRoomPath(
-        { roomName: baseRoomName, x: storage.x, y: storage.y },
-        allGoals,
-        getCost,
-        { range: 1 },
-    )
+    const nearestPath = findMultiRoomPath(start, allGoals, getCost, { range: 1 })
 
     if (!nearestPath || nearestPath.length === 0) {
         Logger.error('calculateSourcePaths:no-path', mineName)
         return null
     }
 
-    const baseSegment = nearestPath.filter((p) => p.roomName === baseRoomName)
+    const startRoom = start.roomName
+    const startSegment = nearestPath.filter((p) => p.roomName === startRoom)
     const nearestMineSegment = nearestPath.filter((p) => p.roomName === mineName)
 
-    if (baseSegment.length === 0 || nearestMineSegment.length === 0) {
+    if (startSegment.length === 0 || nearestMineSegment.length === 0) {
         Logger.error('calculateSourcePaths:empty-path-segment', mineName)
         return null
     }
@@ -192,12 +208,12 @@ function calculateSourcePaths(
     // Derive the base-side exit tile from the corrected mine entrance
     const exitPosition: FlatRoomPosition =
         entrancePosition.x === 0
-            ? { roomName: baseRoomName, x: 49, y: entrancePosition.y }
+            ? { roomName: startRoom, x: 49, y: entrancePosition.y }
             : entrancePosition.x === 49
-            ? { roomName: baseRoomName, x: 0, y: entrancePosition.y }
+            ? { roomName: startRoom, x: 0, y: entrancePosition.y }
             : entrancePosition.y === 0
-            ? { roomName: baseRoomName, x: entrancePosition.x, y: 49 }
-            : { roomName: baseRoomName, x: entrancePosition.x, y: 0 }
+            ? { roomName: startRoom, x: entrancePosition.x, y: 49 }
+            : { roomName: startRoom, x: entrancePosition.x, y: 0 }
 
     const nearestContainer = nearestMineSegment[nearestMineSegment.length - 1]
     const nearestSourceId = findNearestSourceId(sourceEntries, nearestContainer)
@@ -205,7 +221,7 @@ function calculateSourcePaths(
     const sourcePaths: Record<string, FlatRoomPosition[]> = {}
     sourcePaths[nearestSourceId] = nearestPath
 
-    // Remaining sources: route from entrance within mine room, share the base segment
+    // Remaining sources: route from entrance within mine room, share the first segment
     if (sourceEntries.length > 1) {
         const mineTerrainCost: CostCallback = withObstacles(
             createMineTerrainCost(mineName),
@@ -233,9 +249,9 @@ function calculateSourcePaths(
                 continue
             }
 
-            // Full path: shared base segment → entrance → mine-internal path to source
+            // Full path: shared first segment → entrance → mine-internal path to source
             sourcePaths[sourceId] = [
-                ...baseSegment,
+                ...startSegment,
                 { x: entrancePosition.x, y: entrancePosition.y, roomName: mineName },
                 ...mineInternalPath.map((p) => ({ x: p.x, y: p.y, roomName: mineName })),
             ]
@@ -246,11 +262,11 @@ function calculateSourcePaths(
         }
     }
 
-    // Miner roads: all base segment tiles. With the 99-wide grid the border edge tile is in
-    // the mine segment, so there is no un-buildable edge tile to exclude here.
-    const minerRoads = baseSegment.map(({ x, y }) => ({ x, y }))
+    // With the 99-wide grid the border edge tile is in the mine segment, so there is no
+    // un-buildable edge tile to exclude here.
+    const startRoads = startSegment.map(({ x, y }) => ({ x, y }))
 
-    return { sourcePaths, exitPosition, entrancePosition, minerRoads }
+    return { sourcePaths, exitPosition, entrancePosition, startRoads }
 }
 
 /**
@@ -332,8 +348,7 @@ function calculateMineRoad(
     )
 
     const sourceResult = calculateSourcePaths(
-        baseRoomName,
-        storage,
+        { roomName: baseRoomName, x: storage.x, y: storage.y },
         mineName,
         sourceEntries,
         getCost,
@@ -343,13 +358,58 @@ function calculateMineRoad(
         return null
     }
 
-    const { sourcePaths, exitPosition, entrancePosition, minerRoads } = sourceResult
+    const { sourcePaths, exitPosition, entrancePosition, startRoads } = sourceResult
 
     return {
         name: mineName,
+        viaRoads: [],
         exitPosition,
         entrancePosition,
-        minerRoads,
+        minerRoads: startRoads,
+        sourcePaths,
+        sourceToSourcePath: calculateSourceToSourcePath(mineName, sourcePaths),
+    }
+}
+
+/**
+ * Plans the road to a mine two rooms from the base. It follows the road to the mine in between up
+ * to where that one enters the mine, and goes on from there.
+ */
+function calculateFarMineRoad(
+    via: MineRoadResult,
+    mineName: string,
+    sourceEntries: [string, Position][],
+): MineRoadResult | null {
+    const viaPaths = Object.values(via.sourcePaths).map((path) =>
+        path.filter((pos) => pos.roomName === via.name),
+    )
+    const harvesterSpots = viaPaths.map((path) => path[path.length - 1])
+    const getCost = createRoadCost(
+        new Set([...viaPaths, via.sourceToSourcePath ?? []].flat().map(toKey)),
+        new Set([
+            ...harvesterSpots.map(toKey),
+            ...[...getBigWallKeys(via.name)].map((key) => `${via.name}:${key}`),
+        ]),
+        mineName,
+        sourceEntries.map(([, pos]) => pos),
+    )
+    const result = calculateSourcePaths(via.entrancePosition, mineName, sourceEntries, getCost)
+    if (!result) {
+        Logger.error('calculateFarMineRoad:no-valid-source-paths', via.name, mineName)
+        return null
+    }
+
+    const [viaPath] = Object.values(via.sourcePaths)
+    const entrance = viaPath.findIndex((pos) => pos.roomName === via.name)
+    const toEntrance = viaPath.slice(0, entrance + 1)
+    const sourcePaths = mapValues(result.sourcePaths, (path) => [...toEntrance, ...path])
+    return {
+        name: mineName,
+        via: via.name,
+        viaRoads: result.startRoads.filter(({ x, y }) => x > 0 && x < 49 && y > 0 && y < 49),
+        exitPosition: via.exitPosition,
+        entrancePosition: result.entrancePosition,
+        minerRoads: [],
         sourcePaths,
         sourceToSourcePath: calculateSourceToSourcePath(mineName, sourcePaths),
     }
@@ -377,7 +437,8 @@ export function calculateMineRoads(
 ): MineRoadResult[] {
     const results: MineRoadResult[] = []
 
-    for (const mine of mines) {
+    // The roads to mines two rooms away go on from those to the mines in between
+    for (const mine of sortBy(mines, ({ via }) => via !== undefined)) {
         const scout = Memory.rooms[mine.name]?.scout
         if (!scout?.sourcePositions) {
             Logger.warning(
@@ -388,14 +449,18 @@ export function calculateMineRoads(
             continue
         }
 
-        const result = calculateMineRoad(
-            baseRoomName,
-            storage,
-            mine.name,
-            baseBunkerBuildings,
-            Object.entries(scout.sourcePositions),
-            baseStationaryPoints,
-        )
+        const sourceEntries = Object.entries(scout.sourcePositions)
+        const via = results.find(({ name }) => name === mine.via)
+        const result = via
+            ? calculateFarMineRoad(via, mine.name, sourceEntries)
+            : calculateMineRoad(
+                  baseRoomName,
+                  storage,
+                  mine.name,
+                  baseBunkerBuildings,
+                  sourceEntries,
+                  baseStationaryPoints,
+              )
 
         if (result) {
             results.push(result)

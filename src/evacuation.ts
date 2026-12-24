@@ -53,22 +53,25 @@ function isDangerous(mine: string): boolean {
     })
 }
 
-/** The base each mine belongs to, and each room we loot that is no mine of ours */
-function getBases(): Map<string, string> {
-    return TimeCache.get('evacuation:getBases', () => {
-        const bases = new Map<string, string>()
+/**
+ * The rooms from the base to each mine, both included, and to each room we loot that is no mine of
+ * ours
+ */
+function getWays(): Map<string, string[]> {
+    return TimeCache.get('evacuation:getWays', () => {
+        const ways = new Map<string, string[]>()
         for (const base of findMyRooms()) {
-            for (const mine of base.memory.mines ?? []) {
-                bases.set(mine.name, base.name)
+            for (const { name, via } of base.memory.mines ?? []) {
+                ways.set(name, via ? [base.name, via, name] : [base.name, name])
             }
         }
         for (const base of findMyRooms()) {
             const target = base.memory.loot?.target
-            if (target && !bases.has(target)) {
-                bases.set(target, base.name)
+            if (target && !ways.has(target)) {
+                ways.set(target, [base.name, target])
             }
         }
-        return bases
+        return ways
     })
 }
 
@@ -95,8 +98,8 @@ function getExitMatrix(room: Room): CostMatrix {
 }
 
 /** Moves a creep toward the exits to a neighboring room, around the hostiles */
-function leaveTo(creep: Creep, base: string): void {
-    const direction = creep.room.findExitTo(base)
+function leaveTo(creep: Creep, neighbor: string): void {
+    const direction = creep.room.findExitTo(neighbor)
     if (direction === ERR_NO_PATH || direction === ERR_INVALID_ARGS) {
         return
     }
@@ -110,7 +113,7 @@ function leaveTo(creep: Creep, base: string): void {
     }
 }
 
-/** Keeps a creep at the base off the road, and out of the way of defenders at the exits */
+/** Keeps a creep that waits off the road, and out of the way of defenders at the exits */
 function wait(creep: Creep): void {
     const { x, y } = creep.pos
     const { controller } = creep.room
@@ -122,23 +125,25 @@ function wait(creep: Creep): void {
 }
 
 /**
- * Takes a creep that works in a mine out of it, or keeps it at the base, while the mine is
- * dangerous. Returns whether it did: the creep then has nothing else to do this tick.
+ * Takes a creep that works in a mine a room back when the one it is in is dangerous, or has it wait
+ * while one further on its way is. Returns whether it did: the creep then has nothing else to do
+ * this tick.
  */
 export const evacuate = wrap((creep: Creep): boolean => {
     if (creep.spawning || EXEMPT_ROLES.includes(creep.memory.role)) {
         return false
     }
     const mine = (creep.memory as LooterMemory).lootRoom ?? accountingRoom(creep.memory)
-    const base = getBases().get(mine)
-    if (!base || !isDangerous(mine)) {
-        return false
-    }
-    if (creep.room.name === mine) {
-        leaveTo(creep, base)
+    const way = getWays().get(mine) ?? []
+    const here = way.indexOf(creep.room.name)
+    if (here > 0 && isDangerous(creep.room.name)) {
+        leaveTo(creep, way[here - 1])
         return true
     }
-    if (creep.room.name !== base || bringHome(creep) || isLoadedLooter(creep)) {
+    if (here === -1 || !way.slice(here + 1).some(isDangerous)) {
+        return false
+    }
+    if (bringHome(creep) || isLoadedLooter(creep)) {
         return false
     }
     wait(creep)

@@ -683,9 +683,7 @@ export function createHarvestersForMines(
         if (mineManager.isReservedByOther() || mineManager.needsProtection()) {
             continue
         }
-        const roadsBuilt = mineManager.hasVision()
-            ? roomQuery.allRoadsBuilt() && new RoomQuery(mineManager.room).allRoadsBuilt()
-            : false
+        const roadsBuilt = roomQuery.allMineRoadsBuilt(mineManager.name)
         if (createMineHarvester(spawnManager, mineManager, roadsBuilt)) {
             return true
         }
@@ -884,7 +882,7 @@ const createMineWorkers = wrap(
         effectiveCapacity = Math.min(effectiveCapacity, spawnManager.room.energyAvailable)
 
         const roomQuery = new RoomQuery(spawnManager.room)
-        const roadsBuilt = roomQuery.allRoadsBuilt() && mineQuery.allRoadsBuilt()
+        const roadsBuilt = roomQuery.allMineRoadsBuilt(mineManager.name)
         if (createMineHarvester(spawnManager, mineManager, roadsBuilt)) {
             return true
         }

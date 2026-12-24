@@ -77,7 +77,15 @@ interface HarvesterMemory extends ResourceCreepMemory {
 
 /** Whether the harvester does not need a replacement yet. A spawning one has no ticksToLive. */
 export function isLasting(harvester: Creep): boolean {
-    return (harvester.ticksToLive ?? Infinity) > REPLACEMENT_TICKS
+    const { ticksToLive = Infinity } = harvester
+    return ticksToLive > REPLACEMENT_TICKS && ticksToLive > getReplacementTicks(harvester)
+}
+
+/** Ticks to spawn a replacement and have it walk to its spot. In far mines that takes longest */
+function getReplacementTicks({ body = [], memory }: Creep): number {
+    const { source, pos } = memory as HarvesterMemory
+    const path = pos && getMinePaths(pos.roomName)?.[getSourcePathKey(pos.roomName, source)]
+    return body.length * CREEP_SPAWN_TIME + (path?.length ?? 0)
 }
 
 /**

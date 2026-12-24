@@ -63,6 +63,13 @@ describe('mine paths before the roads are built', () => {
         expect(travel.isMineTravel(MINE, BASE)).to.equal(true)
     })
 
+    it('has no road-only matrices for a mine two rooms away', () => {
+        roadsBuilt = true
+        ;(global as any).Memory.rooms[BASE] = { mines: [{ name: MINE, via: 'W1N2' }] }
+        expect(travel.getMinePair(BASE, MINE)?.via).to.equal('W1N2')
+        expect(travel.isMineTravel(MINE, BASE)).to.equal(false)
+    })
+
     it('does not pair rooms that are not a base and its mine', () => {
         expect(travel.isMinePair(BASE, 'W3N1')).to.equal(false)
     })

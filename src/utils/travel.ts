@@ -379,7 +379,7 @@ export const moveToRoom = wrap(
 export function getMinePair(
     currentRoom: string,
     targetRoom: string,
-): { baseRoom: string; mineRoom: string } | null {
+): { baseRoom: string; mineRoom: string; via?: string } | null {
     const currentFeatures = getConstructionFeaturesV3(currentRoom)
     const targetFeatures = getConstructionFeaturesV3(targetRoom)
 
@@ -424,7 +424,8 @@ export function getMinePair(
         return null
     }
 
-    return { baseRoom, mineRoom }
+    const via = Memory.rooms[baseRoom]?.mines?.find(({ name }) => name === mineRoom)?.via
+    return { baseRoom, mineRoom, via }
 }
 
 /** Whether currentRoom and targetRoom are a base and one of its mines: see getMinePair */
@@ -435,11 +436,12 @@ export function isMinePair(currentRoom: string, targetRoom: string): boolean {
 /**
  * Returns true when currentRoom and targetRoom are a base/mine pair with matching
  * entrance/exit positions and all roads built in both rooms, so the road-only mine travel
- * matrix can be used.
+ * matrix can be used. It cannot for a mine two rooms away: the matrix of the room in between has
+ * no exit to it.
  */
 export function isMineTravel(currentRoom: string, targetRoom: string): boolean {
     const pair = getMinePair(currentRoom, targetRoom)
-    if (!pair) {
+    if (!pair || pair.via) {
         return false
     }
 
@@ -479,14 +481,14 @@ export const moveToRoomForMineTravel = wrap(
             }
             trackPosition(creep)
             const homeRoom = creep.room.name
+            const rooms = [homeRoom, roomName, getMinePair(homeRoom, roomName)?.via]
             return moveToCartographer(
                 creep,
                 { pos: new RoomPosition(25, 25, roomName), range: MAX_ROOM_RANGE },
                 {
                     swampCost: 5,
                     plainCost: 2,
-                    roomCallback: (room: string) =>
-                        room === homeRoom || room === roomName ? true : false,
+                    roomCallback: (room: string) => rooms.includes(room),
                     routeCallback: moveToRoomRouteCallback(roomName, homeRoom),
                     ...opts,
                 },

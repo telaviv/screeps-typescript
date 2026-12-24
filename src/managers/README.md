@@ -21,12 +21,14 @@ Key features:
 
 ### mine-manager.ts
 
-**Purpose**: Manages remote mining operations from adjacent rooms.
+**Purpose**: Manages remote mining operations in rooms next to a base, or next to one of its mines.
 
 Key features:
 
 -   `MineManager` class for individual mine management
--   `MineDecider` class assigns mines to nearest owned rooms
+-   `MineDecider` class opens a mine where the energy it should bring is worth its CPU (see
+    `mine-value.ts`) and the base's spawns and energy haulers have the time, the best first
+-   A mine two rooms away has `via`, the base's mine its road goes through
 -   `Mine` interface tracks mine state (hauler count, capacity, timestamps)
 -   Checks: vision, reservation status, harvester/hauler/builder needs
 -   `needsAttention()`: Determines if mine needs creep spawning

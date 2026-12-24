@@ -130,4 +130,42 @@ describe('evacuate()', () => {
         setTime(1001)
         expect(run(makeCreep(mine, memory))).to.equal(false)
     })
+
+    describe('from a mine two rooms away', () => {
+        let far: any
+        let farHostiles: any[]
+        const memory = { role: 'remote-hauler', remote: 'W3N1' }
+
+        beforeEach(() => {
+            farHostiles = []
+            far = {
+                name: 'W3N1',
+                find: (type: number) => (type === FIND_HOSTILE_CREEPS ? farHostiles : [{}]),
+                findExitTo: stub().returns(FIND_EXIT_RIGHT),
+            }
+            mine.findExitTo = stub().returns(FIND_EXIT_RIGHT)
+            base.memory = { mines: [{ name: 'W2N1' }, { name: 'W3N1', via: 'W2N1' }] }
+            ;(global as any).Game.rooms.W3N1 = far
+            TimeCache.clearAll()
+        })
+
+        it('has creeps leave a room at a time, and wait before the hostiles', () => {
+            hostiles = []
+            farHostiles = [hostile(ATTACK)]
+            expect(run(makeCreep(far, memory))).to.equal(true)
+            expect(far.findExitTo.calledOnceWith('W2N1')).to.equal(true)
+            expect(run(makeCreep(mine, memory))).to.equal(true)
+            expect(park.calledOnce).to.equal(true)
+            expect(run(makeCreep(base, memory))).to.equal(true)
+            // The mine in between goes on as usual
+            expect(run(makeCreep(mine, { role: 'remote-hauler', remote: 'W2N1' }))).to.equal(false)
+        })
+
+        it('keeps creeps out of the mine in between while that is dangerous', () => {
+            expect(run(makeCreep(base, memory))).to.equal(true)
+            expect(run(makeCreep(mine, memory))).to.equal(true)
+            expect(mine.findExitTo.calledOnceWith('W1N1')).to.equal(true)
+            expect(run(makeCreep(far, memory))).to.equal(false)
+        })
+    })
 })

@@ -27,6 +27,19 @@ export default class RoomQuery {
         return TimeCache.get(this.key('allRoadsBuilt'), () => BuildManager.allRoadsBuilt(this.room))
     }
 
+    /** Whether the roads are built in the base, in one of its mines, and in the mine in between */
+    public allMineRoadsBuilt(mineName: string): boolean {
+        const via = this.room.memory.mines?.find(({ name }) => name === mineName)?.via
+        return (
+            this.allRoadsBuilt() &&
+            [via, mineName].every(
+                (name) =>
+                    name === undefined ||
+                    (!!Game.rooms[name] && new RoomQuery(Game.rooms[name]).allRoadsBuilt()),
+            )
+        )
+    }
+
     public linkCount(): number {
         return TimeCache.get(this.key('linkCount'), () => getLinks(this.room).length)
     }

@@ -241,6 +241,7 @@ describe('looting', () => {
             const unfinished = new Set<string>()
             stub(BuildManager, 'allRoadsBuilt').callsFake((room) => !unfinished.has(room.name))
             const countCarry = () => {
+                TimeCache.clearAll()
                 const spawnCreep = spy()
                 roleLooter.create({ room: home, spawnCreep } as any, 1300)
                 return spawnCreep.firstCall.args[0].filter((part: string) => part === CARRY).length

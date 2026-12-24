@@ -207,10 +207,10 @@ export class RemoteHaulerCreep {
             return
         } else if (isHome && isDone) {
             this.dropOff()
-        } else if (isRemote && isDone) {
+        } else if (isDone) {
             this.goToHome()
-        } else if (isHome && target) {
-            // Creep drifted back to home with partial pickups and a remote target — head back.
+        } else if (!isRemote) {
+            // On its way through the mine in between, or back at home with only part of a load
             this.goToRemote()
         } else if (!target) {
             this.getTarget()
