@@ -14,6 +14,7 @@ import { getLabs, getMineral } from 'utils/room'
 import { getBudget } from 'managers/lab-funds'
 import { getCreeps } from 'utils/creep'
 import { isAboveStorageFloor } from 'storage-pacing'
+import { isBoosted } from 'utils/boosted-upgrader'
 import compact from 'lodash/compact'
 import maxBy from 'lodash/maxBy'
 import sumBy from 'lodash/sumBy'
@@ -136,17 +137,35 @@ export function isMakingCompounds(room: Room): boolean {
 /** Whether the upgrader has just been spawned and has not been boosted yet */
 function isStillToBoost(creep: Creep): boolean {
     return (
-        (creep.ticksToLive ?? CREEP_LIFE_TIME) > CREEP_LIFE_TIME - BOOST_WINDOW &&
-        !creep.body.some((part) => part.boost)
+        (creep.ticksToLive ?? CREEP_LIFE_TIME) > CREEP_LIFE_TIME - BOOST_WINDOW && !isBoosted(creep)
     )
+}
+
+/**
+ * Whether the controller takes all that the room's upgraders can give it, leaving out those about to
+ * be replaced. At RCL 8 it takes CONTROLLER_MAX_UPGRADE_PER_TICK energy, and what goes over that,
+ * from bigger or extra upgraders spawned at RCL 7, would waste a boost.
+ */
+function canUseBoost(room: Room): boolean {
+    if (room.controller?.level !== 8) {
+        return true
+    }
+    const lasting = getCreeps('static-upgrader', room).filter((creep) => !isDue(creep))
+    return sumBy(lasting, countWork) * UPGRADE_CONTROLLER_POWER <= CONTROLLER_MAX_UPGRADE_PER_TICK
+}
+
+/** Whether the upgrader's replacement is due */
+function isDue(creep: Creep): boolean {
+    return (creep.ticksToLive ?? CREEP_LIFE_TIME) < UPGRADER_DUE_TICKS
 }
 
 /** The lab to boost a new upgrader at, or null if it should go straight to work */
 export function findBoostLab(creep: Creep): StructureLab | null {
-    if (!isStillToBoost(creep) || !isMakingCompounds(creep.room)) {
+    const { room } = creep
+    if (!isStillToBoost(creep) || !isMakingCompounds(room) || !canUseBoost(room)) {
         return null
     }
-    const ready = getLabs(creep.room).filter(
+    const ready = getLabs(room).filter(
         (lab) =>
             lab.store[HYDRIDE] >= MIN_BOOSTED_PARTS * LAB_BOOST_MINERAL &&
             lab.store[RESOURCE_ENERGY] >= MIN_BOOSTED_PARTS * LAB_BOOST_ENERGY,
@@ -177,10 +196,8 @@ function isBoosting(room: Room): boolean {
     const upgraders = getCreeps('static-upgrader', room)
     return (
         upgraders.length > 0 &&
-        (upgraders.some(isStillToBoost) ||
-            upgraders.every(
-                (creep) => (creep.ticksToLive ?? CREEP_LIFE_TIME) < UPGRADER_DUE_TICKS,
-            )) &&
+        (upgraders.some(isStillToBoost) || upgraders.every(isDue)) &&
+        canUseBoost(room) &&
         countStock(room, HYDRIDE) >= MIN_BOOSTED_PARTS * LAB_BOOST_MINERAL
     )
 }

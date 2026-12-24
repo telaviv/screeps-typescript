@@ -38,7 +38,7 @@ describe('StaticUpgraderCreep', () => {
     beforeEach(() => stub(UpgraderSpots, 'getUpgraderSpots').returns([{ x: 1, y: 1 }]))
     afterEach(() => restore())
 
-    const run = (energy: number, linkEnergy = 500, stored?: number) => {
+    const run = (energy: number, linkEnergy = 500, stored?: number, boost?: string) => {
         const link = { store: { getUsedCapacity: () => linkEnergy } }
         const creep: any = {
             name: 'upgrader',
@@ -53,6 +53,7 @@ describe('StaticUpgraderCreep', () => {
             memory: { pos: { x: 1, y: 1 }, sourceId: 'link', sinkId: 'controller' },
             store: { getUsedCapacity: () => energy },
             getActiveBodyparts: () => 20,
+            body: [{ type: WORK, boost }],
             withdraw: stub().returns(OK),
             upgradeController: stub().returns(OK),
         }
@@ -79,6 +80,11 @@ describe('StaticUpgraderCreep', () => {
     it('skips ticks while the storage is below half its floor, but still refills', () => {
         expect(run(20, 500, 24999)).to.deep.equal({ withdrew: true, upgraded: false })
         expect(run(20, 500, 25000)).to.deep.equal({ withdrew: true, upgraded: true })
+    })
+
+    it('never skips a tick once it is boosted', () => {
+        expect(run(60, 500, 24999).upgraded).to.equal(false)
+        expect(run(60, 500, 24999, 'GH').upgraded).to.equal(true)
     })
 
     it('uses up what it holds while the link is empty', () => {

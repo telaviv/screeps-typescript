@@ -8,6 +8,7 @@ import RoleLogistics, { calculateParts } from '../../../src/roles/logistics'
 import { LogisticsCreep, TASK_UPGRADING } from '../../../src/roles/logistics-constants'
 import EnergySinkManager from '../../../src/managers/energy-sink-manager'
 import { getBuildManager } from '../../../src/managers/build-manager'
+import { clearAll } from '../../../src/utils/time-cache'
 import { filter } from 'lodash'
 
 describe('logistics', () => {
@@ -246,6 +247,37 @@ describe('logistics', () => {
                 room.controller.ticksToDowngrade = 1000
                 new RoleLogistics(creep).upgrade()
                 expect(creep.upgradeController.called).to.be.true
+            })
+
+            it('should leave an RCL 8 controller to a boosted upgrader, unless a downgrade is near', () => {
+                buildManager.hasNonWallConstructionSites.returns(false)
+                room.controller.level = 8
+                room.controller.ticksToDowngrade = 150000
+                const upgrader: any = {
+                    room,
+                    memory: { role: 'static-upgrader' },
+                    body: [{ type: WORK }],
+                }
+                Game.creeps = { upgrader }
+                clearAll()
+
+                new RoleLogistics(creep).upgrade()
+                expect(creep.upgradeController.callCount).to.equal(1)
+
+                upgrader.body[0].boost = 'GH'
+                clearAll()
+                new RoleLogistics(creep).upgrade()
+                expect(creep.upgradeController.callCount).to.equal(1)
+                expect(creep.memory.currentTask).to.equal('no-task')
+
+                room.controller.level = 7
+                new RoleLogistics(creep).upgrade()
+                expect(creep.upgradeController.callCount).to.equal(2)
+
+                room.controller.level = 8
+                room.controller.ticksToDowngrade = 1000
+                new RoleLogistics(creep).upgrade()
+                expect(creep.upgradeController.callCount).to.equal(3)
             })
 
             it('should not check construction sites if controller is missing', () => {

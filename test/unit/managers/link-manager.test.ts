@@ -10,6 +10,7 @@ import LinkManager, {
     isControllerLinkAllowed,
     isControllerLinkNext,
 } from '../../../src/managers/link-manager'
+import { clearAll } from '../../../src/utils/time-cache'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -154,7 +155,9 @@ describe('link planning', () => {
 })
 
 describe('LinkManager feeding the controller link from the storage', () => {
+    const g = global as any
     let stored: number
+    const upgrader: any = { room: { name: 'W1N1' }, memory: { role: 'static-upgrader' } }
 
     const room = {
         name: 'W1N1',
@@ -175,6 +178,9 @@ describe('LinkManager feeding the controller link from the storage', () => {
 
     beforeEach(() => {
         stored = 200000
+        upgrader.body = [{ type: WORK }]
+        g.Game = { ...g.Game, creeps: { upgrader } }
+        clearAll()
     })
 
     it('sends what the storage link holds while the controller link runs low', () => {
@@ -209,6 +215,20 @@ describe('LinkManager feeding the controller link from the storage', () => {
         const atFloor = makeLink(450)
         new LinkManager(atFloor, makeLink(300), []).run()
         expect(atFloor.transferEnergy.called).to.equal(false)
+    })
+
+    it('feeds a boosted upgrader for as long as the storage has energy', () => {
+        const feeds = (energy: number) => {
+            stored = energy
+            const storageLink = makeLink(450)
+            new LinkManager(storageLink, makeLink(300), [makeLink(0)]).run()
+            return storageLink.transferEnergy.called
+        }
+        expect(feeds(1000)).to.equal(false)
+        upgrader.body[0].boost = 'GH'
+        clearAll()
+        expect(feeds(1000)).to.equal(true)
+        expect(feeds(0)).to.equal(false)
     })
 
     it('waits while the controller link has plenty, or the storage link cools down', () => {

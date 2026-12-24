@@ -1,5 +1,6 @@
 import { canSpendSurplus, isAboveStorageFloor, storageFloor } from 'storage-pacing'
 import { getVirtualControllerLink, getVirtualStorage } from 'utils/virtual-storage'
+import { hasBoostedUpgrader } from 'utils/boosted-upgrader'
 
 /** First controller level that can afford a static upgrader */
 const MIN_CONTROLLER_CONTAINER_RCL = 3
@@ -53,7 +54,13 @@ export function hasEnergyForController(room: Room): boolean {
     )
 }
 
-/** Whether the controller has a container and the storage has energy to spare for it */
+/**
+ * Whether the controller has a container and the storage has energy to spare for it, or a boosted
+ * upgrader there needs it
+ */
 export function canFeedController(room: Room): boolean {
-    return hasEnergyForController(room) && getControllerContainer(room) !== null
+    return (
+        (hasEnergyForController(room) || hasBoostedUpgrader(room)) &&
+        getControllerContainer(room) !== null
+    )
 }

@@ -90,6 +90,17 @@ describe('controller hauler', () => {
         expect(park.called).to.equal(true)
     })
 
+    it('keeps a boosted upgrader fed below the floor', () => {
+        stored = 10000
+        Game.creeps.upgrader = {
+            room,
+            memory: { role: 'static-upgrader', home: 'W1N1' },
+            body: [{ type: WORK, boost: 'GH', hits: 100 }],
+        } as any
+        clearAll()
+        expect(run().withdraw.called).to.equal(true)
+    })
+
     describe('before the base has a storage', () => {
         let standIn: any
 

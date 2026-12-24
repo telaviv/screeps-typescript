@@ -229,6 +229,15 @@ Names for new creeps.
 
 -   `createCreepName(role, room?)`: Free name ending in a 3-character code, like `scout:3cx`
 
+#### boosted-upgrader.ts
+
+Finds boosted static upgraders, which are never slowed down, starved or crowded out.
+
+**Key Functions:**
+
+-   `isBoosted(creep)`: Whether any of its parts are boosted
+-   `hasBoostedUpgrader(room)`: Whether one of the room's static upgraders is boosted
+
 #### autoincrement.ts
 
 **Purpose**: Auto-incrementing ID generator.

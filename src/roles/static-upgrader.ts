@@ -13,6 +13,7 @@ import { findBoostLab } from 'managers/lab-manager'
 import { getUpgraderSpots } from 'utils/upgrader-spots'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
 import { hasNoEnergy } from 'utils/energy-harvesting'
+import { isBoosted } from 'utils/boosted-upgrader'
 import { canSpendSurplus, isAboveStorageTarget, isWorkTick, storageTarget } from 'storage-pacing'
 import { getCreeps, moveToStationaryPoint } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
@@ -78,7 +79,8 @@ export class StaticUpgraderCreep {
         if (this.creep.store.getUsedCapacity(RESOURCE_ENERGY) < 2 * work) {
             this.getEnergy()
         }
-        if (!hasNoEnergy(this.creep) && isWorkTick(this.creep.room)) {
+        const mayWork = isBoosted(this.creep) || isWorkTick(this.creep.room)
+        if (!hasNoEnergy(this.creep) && mayWork) {
             this.upgradeController()
         }
     }

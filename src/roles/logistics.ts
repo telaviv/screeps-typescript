@@ -51,6 +51,7 @@ import { getBuildManager } from 'managers/build-manager'
 import { pruneStaleMoveFromPositions } from 'construction-movement'
 import { getConstructionFeaturesV3, getMinePaths } from 'construction-features'
 import { isMiningTask } from 'tasks/mining/utils'
+import { hasBoostedUpgrader } from 'utils/boosted-upgrader'
 import { isWorkTick } from 'storage-pacing'
 import { spawnCreep } from 'utils/spawn'
 import { stepOffRoad } from 'utils/parking'
@@ -753,11 +754,15 @@ class RoleLogistics {
             return
         }
 
-        if (
-            home.controller.ticksToDowngrade >= MAX_TICKS_TO_DOWNGRADE &&
-            this.isPausing(home, home.controller.pos)
-        ) {
-            return
+        if (home.controller.ticksToDowngrade >= MAX_TICKS_TO_DOWNGRADE) {
+            if (home.controller.level === 8 && hasBoostedUpgrader(home)) {
+                // The controller takes no more than that one gives it: look for other work
+                this.creep.memory.currentTask = NO_TASK
+                return
+            }
+            if (this.isPausing(home, home.controller.pos)) {
+                return
+            }
         }
         const result = this.creep.upgradeController(home.controller)
         if (result === ERR_NOT_IN_RANGE) {

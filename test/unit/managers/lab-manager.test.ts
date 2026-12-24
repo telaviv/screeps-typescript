@@ -186,6 +186,25 @@ describe('lab-manager', () => {
         expect(findBoostLab(makeUpgrader(room, 1490))).to.equal(null)
     })
 
+    it('boosts at RCL 8 only what the controller takes', () => {
+        stubCreeps()
+        labs[1].store.GH = 600
+        const old = makeUpgrader(room, 200, 15)
+        const boosts = (work: number, ...others: any[]) => {
+            const creep = makeUpgrader(room, 1490, 0, work)
+            upgraders = [creep, ...others]
+            return findBoostLab(creep) !== null
+        }
+        expect(boosts(20, makeUpgrader(room, 1000, 20))).to.equal(true)
+        room.controller.level = 8
+        expect(boosts(15)).to.equal(true)
+        // The one it replaces is about to die
+        expect(boosts(15, old)).to.equal(true)
+        expect(boosts(20)).to.equal(false)
+        expect(boosts(15, makeUpgrader(room, 1000, 20))).to.equal(false)
+        expect(findBoostJob(room)).to.equal(null)
+    })
+
     it('reacts until the batch is made', () => {
         stubCreeps()
         setBatch('G', 10)

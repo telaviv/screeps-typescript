@@ -3,6 +3,7 @@ import { Position } from 'types'
 import { getCalculatedLinks } from 'construction-features'
 import { isAboveStorageFloor, isAboveStorageTarget } from 'storage-pacing'
 import { LINK_COUNTS, getLinks } from 'utils/room'
+import { hasBoostedUpgrader } from 'utils/boosted-upgrader'
 import sortBy from 'lodash/sortBy'
 
 /** The storage tops up the controller link when it holds less than this */
@@ -243,15 +244,23 @@ export default class LinkManager {
     /**
      * Whether the storage should send energy to the controller link: the link runs low while the
      * storage is above its target. Below the target, upgrading gets only what the sources send. If
-     * no source has a link to send with, the storage feeds it down to its floor.
+     * no source has a link to send with, the storage feeds it down to its floor. A boosted upgrader
+     * is fed for as long as the storage has any energy.
      */
     public get isFeedingController(): boolean {
+        if (
+            this.storageLink === null ||
+            this.controllerLink === null ||
+            this.controllerLink.store.getUsedCapacity(RESOURCE_ENERGY) >= CONTROLLER_LINK_REFILL
+        ) {
+            return false
+        }
+        const { room } = this.storageLink
         return (
-            this.storageLink !== null &&
-            this.controllerLink !== null &&
-            this.controllerLink.store.getUsedCapacity(RESOURCE_ENERGY) < CONTROLLER_LINK_REFILL &&
-            (isAboveStorageTarget(this.storageLink.room) ||
-                (this.sourceLinks.length === 0 && isAboveStorageFloor(this.storageLink.room)))
+            isAboveStorageTarget(room) ||
+            (this.sourceLinks.length === 0 && isAboveStorageFloor(room)) ||
+            ((room.storage?.store.getUsedCapacity(RESOURCE_ENERGY) ?? 0) > 0 &&
+                hasBoostedUpgrader(room))
         )
     }
 
