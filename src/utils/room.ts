@@ -73,23 +73,39 @@ export function getSpawnSites(room: Room): ConstructionSite<STRUCTURE_SPAWN>[] {
     })
 }
 
-export const getExtensions = wrap((room: Room): StructureExtension[] => {
-    return room.find(FIND_MY_STRUCTURES, {
-        filter: { structureType: STRUCTURE_EXTENSION },
-    })
-}, 'room:getExtensions')
+/** Own structures of a type, by room, as found in the tick that is noted with them */
+const foundStructures = new WeakMap<
+    Room,
+    { time: number; byType: Map<StructureConstant, AnyStructure[]> }
+>()
 
-export const getTowers = wrap((room: Room): StructureTower[] => {
-    return room.find(FIND_MY_STRUCTURES, {
-        filter: { structureType: STRUCTURE_TOWER },
-    })
-}, 'room:getTowers')
+/** Finds a room's own structures of a type once a tick, as every creep asks for some of them */
+function findMyStructures<T extends AnyOwnedStructure>(
+    room: Room,
+    structureType: StructureConstant,
+): T[] {
+    let found = foundStructures.get(room)
+    if (!found || found.time !== Game.time) {
+        found = { time: Game.time, byType: new Map() }
+        foundStructures.set(room, found)
+    }
+    const known = found.byType.get(structureType)
+    const structures = known ?? room.find(FIND_MY_STRUCTURES, { filter: { structureType } })
+    found.byType.set(structureType, structures)
+    return structures.slice() as T[]
+}
 
-export const getSpawns = wrap((room: Room): StructureSpawn[] => {
-    return room.find(FIND_MY_STRUCTURES, {
-        filter: { structureType: STRUCTURE_SPAWN },
-    })
-}, 'room:getSpawns')
+export function getExtensions(room: Room): StructureExtension[] {
+    return findMyStructures(room, STRUCTURE_EXTENSION)
+}
+
+export function getTowers(room: Room): StructureTower[] {
+    return findMyStructures(room, STRUCTURE_TOWER)
+}
+
+export function getSpawns(room: Room): StructureSpawn[] {
+    return findMyStructures(room, STRUCTURE_SPAWN)
+}
 
 export function getContainers(room: Room): StructureContainer[] {
     return room.find(FIND_STRUCTURES, {

@@ -46,6 +46,7 @@ describe('mineral delivery', () => {
     let hauler: any
     let needsEnergy: boolean
     let said: string[]
+    let startTime = 0
 
     const move = (from: any, to: any, resource: string, amount: number) => {
         const moved = Math.min(amount, from[resource] ?? 0, to.getFreeCapacity())
@@ -110,6 +111,7 @@ describe('mineral delivery', () => {
         room = {
             name: HOME,
             memory: { signed: true },
+            controller: { my: true, level: 6 },
             energyAvailable: 2300,
             energyCapacityAvailable: 2300,
             find: (type: number) => (type === FIND_MY_CREEPS ? Object.values(Game.creeps) : []),
@@ -117,8 +119,10 @@ describe('mineral delivery', () => {
         container = { id: 'container', room, pos: {}, store: new FakeStore(2000, { H: 2000 }) }
         storage = { id: 'storage', room, pos: {}, store: new FakeStore(1000000, { energy: 10 }) }
         room.storage = storage
+        // Claims are kept by tick, so no two tests may run in the same ones
+        startTime += 1000
         ;(global as any).Game = {
-            time: 1,
+            time: startTime,
             cpu: { limit: 100, getUsed: () => 0 },
             creeps: {},
             rooms: { [HOME]: room },
@@ -233,6 +237,13 @@ describe('mineral delivery', () => {
         runTicks(12)
         expect(hauler.store.energy).to.equal(1000)
         expect(storage.store.H).to.equal(500)
+    })
+
+    it('does not look for minerals below the level that allows an extractor', () => {
+        room.controller.level = 5
+        runTicks(12)
+        expect(container.store.H).to.equal(2000)
+        expect((mineralManager.getMineralManager as any).called).to.equal(false)
     })
 
     it('does not collect when storage is full', () => {

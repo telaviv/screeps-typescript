@@ -9,25 +9,28 @@ import { isMineralWithdrawTask } from './utils'
 import { moveToRoom, moveWithinRoom } from 'utils/travel'
 import { wrap } from 'utils/profiling'
 
-/** Checks if the room's mineral container holds minerals that nobody is collecting yet */
-/** Minerals in the room's mineral container not yet claimed by a hauler */
-export const mineralsToCollect = wrap((room: Room): number => {
-    const mineralManager = getMineralManager(room)
-    const container = mineralManager?.container
+/** Checks if the room's mineral container holds that much that nobody is collecting yet */
+export const hasMineralsToCollect = wrap((room: Room, minimum = 1): boolean => {
+    // Haulers ask every tick. No minerals are mined below the level that allows an extractor
+    if (!CONTROLLER_STRUCTURES[STRUCTURE_EXTRACTOR][room.controller?.level ?? 0]) {
+        return false
+    }
     // Require real storage (not terminal or virtual storage) with space left
     if (!room.storage || room.storage.store.getFreeCapacity() <= 0) {
-        return 0
+        return false
     }
+    const mineralManager = getMineralManager(room)
+    const container = mineralManager?.container
     if (!mineralManager || !container) {
-        return 0
+        return false
+    }
+    // Claims only leave less, and looking them up goes through every creep's tasks
+    if (getUsedCapacity(container, mineralManager.mineralType) < minimum) {
+        return false
     }
     const withdrawObject = MineralWithdrawObject.get(container.id, mineralManager.id)
-    return withdrawObject.resourcesAvailable(mineralManager.mineralType)
-}, 'mineral-withdraw:mineralsToCollect')
-
-export function hasMineralsToCollect(room: Room): boolean {
-    return mineralsToCollect(room) > 0
-}
+    return withdrawObject.resourcesAvailable(mineralManager.mineralType) >= minimum
+}, 'mineral-withdraw:hasMineralsToCollect')
 
 export const addMineralWithdrawTask = wrap((creep: ResourceCreep): MineralWithdrawTask | null => {
     const home = getHome(creep)

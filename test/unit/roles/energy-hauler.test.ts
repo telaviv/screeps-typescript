@@ -174,7 +174,11 @@ describe('EnergyHaulerCreep idling', () => {
             pos: { isNearTo: () => false },
             ticksToLive: 1000,
             body: new Array(10).fill({ type: CARRY }),
-            store: { getFreeCapacity: () => freeCapacity, getUsedCapacity: () => 500 },
+            store: {
+                getFreeCapacity: () => freeCapacity,
+                getUsedCapacity: () => 500,
+                getCapacity: () => 800,
+            },
             memory: { home: 'W1N1', tasks: [], autoRenew },
         }
         ;(new EnergyHaulerCreep(creep as any) as any).idle()
@@ -219,6 +223,12 @@ describe('EnergyHaulerCreep idling', () => {
         expect(park.calledOnce).to.equal(true)
     })
 
+    it('stays parked until it has room for a quarter of its load', () => {
+        idle(199, false)
+        expect(withdraw.called).to.equal(false)
+        expect(park.calledOnce).to.equal(true)
+    })
+
     it('parks off the road once full', () => {
         idle(0, false)
         expect(withdraw.called).to.equal(false)
@@ -259,6 +269,7 @@ describe('EnergyHaulerCreep idling without a rebalancer', () => {
             store: {
                 getFreeCapacity: () => capacity - energy,
                 getUsedCapacity: () => energy,
+                getCapacity: () => capacity,
             },
             memory: { home: 'W1N1', tasks: [] },
         }

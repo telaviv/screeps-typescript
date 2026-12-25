@@ -8,13 +8,13 @@ describe('energy hauler mineral trips', () => {
     let minerals: SinonStub
 
     beforeEach(() => {
-        minerals = stub(mineralWithdraw, 'mineralsToCollect')
+        minerals = stub(mineralWithdraw, 'hasMineralsToCollect')
     })
 
     afterEach(() => restore())
 
     const hasMineralsForTrip = (capacity: number, available: number): boolean => {
-        minerals.returns(available)
+        minerals.callsFake((_: Room, minimum: number) => available >= minimum)
         const creep = { room: {}, store: { getCapacity: () => capacity } }
         return (new EnergyHaulerCreep(creep as any) as any).hasMineralsForTrip()
     }

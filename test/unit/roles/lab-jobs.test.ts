@@ -19,6 +19,7 @@ describe('energy hauler carrying for the labs', () => {
     let haulers: any[]
     let demand: SinonStub
     let boostJob: SinonStub
+    let makesCompounds: SinonStub
     let move: SinonStub
 
     const haul = () => (new EnergyHaulerCreep(creep) as any).haulForLabs()
@@ -55,6 +56,7 @@ describe('energy hauler carrying for the labs', () => {
         demand = stub(TransferTask, 'hasUnclaimedDemand').returns(false)
         move = stub(travel, 'moveWithinRoom').returns(OK)
         boostJob = stub(labManager, 'findBoostJob').returns(null)
+        makesCompounds = stub(labManager, 'isMakingCompounds').returns(true)
         stub(labManager, 'findLabJob').callsFake(
             () => ({ resource: 'ZK', amount: 500, from: 'terminal', to: 'lab' } as any),
         )
@@ -100,6 +102,13 @@ describe('energy hauler carrying for the labs', () => {
         demand.returns(false)
         haulers.push({ memory: { tasks: [{ type: 'lab-haul' }] } })
         expect(haul()).to.equal(false)
+    })
+
+    it('does not look for lab work in a room without working labs', () => {
+        makesCompounds.returns(false)
+        expect(haul()).to.equal(false)
+        expect(demand.called).to.equal(false)
+        expect(boostJob.called).to.equal(false)
     })
 
     it('leaves energy tasks alone', () => {

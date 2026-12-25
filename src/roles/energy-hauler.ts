@@ -4,10 +4,10 @@ import * as TaskRunner from 'tasks/runner'
 import * as TransferTask from 'tasks/transfer'
 import * as WithdrawTask from 'tasks/withdraw'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
-import { addMineralWithdrawTask, mineralsToCollect } from 'tasks/mineral-withdraw'
+import { addMineralWithdrawTask, hasMineralsToCollect } from 'tasks/mineral-withdraw'
 import { addLabHaulTask } from 'tasks/lab-haul'
 import { bringToStorage } from 'utils/storage-drop'
-import { findBoostJob, findLabJob } from 'managers/lab-manager'
+import { findBoostJob, findLabJob, isMakingCompounds } from 'managers/lab-manager'
 import { getTowers } from 'utils/room'
 import { recordHaulerIdle } from 'energy-hauler-control'
 import { LogisticsCreep } from './logistics-constants'
@@ -31,6 +31,8 @@ const MAX_CARRY_CAPACITY = 5000
 const MIN_LOAD = 50
 /** Ticks a hauler needs to live to bring minerals back safely */
 const MIN_TICKS_FOR_MINERALS = 200
+/** Share of its load an idle hauler has room for before it goes back to the storage for more */
+const MIN_REFILL_SHARE = 0.25
 /** Minerals worth a trip, unless the hauler carries less */
 const MIN_MINERAL_TRIP = 1500
 
@@ -130,16 +132,18 @@ export class EnergyHaulerCreep {
 
     /**
      * With nothing to deliver and no minerals to haul, the hauler gets ready for the next delivery,
-     * the most likely job: while energy is abundant it fills up from the storage, then parks off
-     * the road, so that it does not stand in the way. It is not renewed: that costs as much energy
-     * as a new hauler, and would take energy the spawn is waiting for.
+     * the most likely job: while energy is abundant it fills up from the storage, once it has room
+     * for a quarter of its load, then parks off the road, so that it does not stand in the way. With
+     * less room, the walk there and back costs more than it is worth. It is not renewed: that costs
+     * as much energy as a new hauler, and would take energy the spawn is waiting for.
      */
     private idle(): void {
         if (this.collectDecayingEnergy()) {
             return
         }
         if (
-            this.creep.store.getFreeCapacity() > 0 &&
+            this.creep.store.getFreeCapacity() >=
+                this.creep.store.getCapacity() * MIN_REFILL_SHARE &&
             this.isEnergyAbundant() &&
             this.requestEnergy()
         ) {
@@ -237,9 +241,9 @@ export class EnergyHaulerCreep {
         }
 
         if (
+            (this.creep.ticksToLive ?? 0) < MIN_TICKS_FOR_MINERALS ||
             !this.hasMineralsForTrip() ||
             TransferTask.hasUnclaimedDemand(this.creep.room) ||
-            (this.creep.ticksToLive ?? 0) < MIN_TICKS_FOR_MINERALS ||
             this.someoneElseHaulsMinerals()
         ) {
             return false
@@ -273,6 +277,7 @@ export class EnergyHaulerCreep {
         }
         if (
             room.name !== memory.home ||
+            !isMakingCompounds(room) ||
             carriedMineral(this.creep) ||
             (this.creep.ticksToLive ?? 0) < MIN_TICKS_FOR_MINERALS ||
             getCreeps(ROLE, room).some((creep) =>
@@ -292,7 +297,7 @@ export class EnergyHaulerCreep {
     /** Whether the container has enough minerals to fill the hauler, or 1500 for a big one */
     private hasMineralsForTrip(): boolean {
         const minimum = Math.min(MIN_MINERAL_TRIP, this.creep.store.getCapacity())
-        return mineralsToCollect(this.creep.room) >= Math.max(minimum, 1)
+        return hasMineralsToCollect(this.creep.room, Math.max(minimum, 1))
     }
 
     private someoneElseHaulsMinerals(): boolean {
@@ -308,17 +313,16 @@ export class EnergyHaulerCreep {
 
     /** Checks if the spawns, extensions and towers have all the energy they need */
     private isRoomFilled(): boolean {
-        const towers = getTowers(this.creep.room)
+        const { room } = this.creep
+        if (room.energyAvailable !== room.energyCapacityAvailable) {
+            return false
+        }
         // Towers must be at least 75% full before the hauler considers them "filled."
         // The old threshold (25%) meant a tower at 26% energy was ignored entirely.
-        const towersFilled = towers.every(
+        return getTowers(room).every(
             (tower) =>
                 tower.store.getFreeCapacity(RESOURCE_ENERGY) <
                 tower.store.getCapacity(RESOURCE_ENERGY) * 0.25,
-        )
-        return (
-            towersFilled &&
-            this.creep.room.energyAvailable === this.creep.room.energyCapacityAvailable
         )
     }
 

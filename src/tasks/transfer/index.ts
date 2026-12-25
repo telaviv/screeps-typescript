@@ -126,8 +126,8 @@ function takeOverDelivery(creep: ResourceCreep): AnyStoreStructure | null {
 export const hasUnclaimedDemand = wrap(
     (room: Room): boolean =>
         fillableTowers(room).length > 0 ||
-        fillableExtensions(room).length > 0 ||
-        fillableSpawns(room).length > 0,
+        fillableSpawns(room).length > 0 ||
+        fillableExtensions(room).length > 0,
     'transfer:hasUnclaimedDemand',
 )
 
@@ -207,8 +207,13 @@ function getStructure(task: TransferTask): AnyStoreStructure {
     return Game.getObjectById(task.structureId) as AnyStoreStructure
 }
 
+/** Whether the spawns and extensions are full, which the room tells without looking at each */
+function isSpawnEnergyFull(room: Room): boolean {
+    return room.energyAvailable === room.energyCapacityAvailable
+}
+
 const fillableExtensions = wrap((room: Room): AnyStoreStructure[] => {
-    if (room.energyAvailable === room.energyCapacityAvailable) {
+    if (isSpawnEnergyFull(room)) {
         return []
     }
     const extensions = getExtensions(room)
@@ -218,6 +223,10 @@ const fillableExtensions = wrap((room: Room): AnyStoreStructure[] => {
 const fillableTowers = wrap((room: Room): AnyStoreStructure[] => {
     const towers = getTowers(room)
     return towers.filter((structure) => {
+        // A tower with less room than that need not be checked for claims
+        if (structure.store.getFreeCapacity(RESOURCE_ENERGY) < CARRY_CAPACITY) {
+            return false
+        }
         const transfer = TransferStructure.get(structure.id)
         return transfer.remainingCapacity(RESOURCE_ENERGY) >= CARRY_CAPACITY
     })
@@ -236,6 +245,9 @@ function findTowersInNeed(room: Room, towers: AnyStoreStructure[]): AnyStoreStru
 }
 
 const fillableSpawns = wrap((room: Room): AnyStoreStructure[] => {
+    if (isSpawnEnergyFull(room)) {
+        return []
+    }
     const spawns = getSpawns(room)
     return filterFillableStructures(spawns)
 }, 'transfer:fillableSpawns')
