@@ -6,6 +6,7 @@ import { fromBodyPlan } from 'utils/parts'
 import { getHostileConstructionSites, getInjuredCreeps } from 'utils/room'
 import { HostileRecorder } from 'hostiles'
 import { isBeingLooted } from 'loot'
+import { isStockToKeep } from 'old-storage'
 import { getNonObstacleNeighbors, isAtEdge } from 'utils/room-position'
 import { parkOffRoad } from 'utils/parking'
 import { wrap } from 'utils/profiling'
@@ -77,7 +78,8 @@ const sortHostiles =
 
 /**
  * The structures an attacker destroys: all but the controller. In a room we loot only an invader
- * core, as the rest holds what our haulers are there for and hurts no one without an owner.
+ * core, as the rest holds what our haulers are there for and hurts no one without an owner. A
+ * storage our next base will live off is spared too.
  */
 function getTargetStructures(room: Room): AnyOwnedStructure[] {
     const isLooted = isBeingLooted(room.name)
@@ -86,7 +88,7 @@ function getTargetStructures(room: Room): AnyOwnedStructure[] {
         .filter((s) =>
             isLooted
                 ? s.structureType === STRUCTURE_INVADER_CORE
-                : s.structureType !== STRUCTURE_CONTROLLER,
+                : s.structureType !== STRUCTURE_CONTROLLER && !isStockToKeep(s),
         )
 }
 

@@ -1,5 +1,6 @@
 import * as Logger from 'utils/logger'
 import { recentPerTick } from 'accounting'
+import { getOldStorage } from 'old-storage'
 
 declare global {
     interface RoomMemory {
@@ -23,8 +24,13 @@ const STORAGE_FLOOR: Record<number, number> = {
     7: 75000,
     8: 100000,
 }
+/**
+ * The floor for a storage another player left. It is there to be used up, and even the target has to
+ * be less than MIN_OLD_STOCK: otherwise the base would keep it, and never build its own.
+ */
+export const OLD_STORAGE_FLOOR = 1000
 /** Above this many times the floor, optional spending is not limited */
-const STORAGE_TARGET_MULTIPLIER = 3
+export const STORAGE_TARGET_MULTIPLIER = 3
 
 /** Ticks between building, repairs or upgrades while the storage is below half the floor */
 const EMPTY_STORAGE_INTERVAL = 4
@@ -62,6 +68,9 @@ export function storageTrend(room: Room): number | null {
 
 /** Stored energy below which nothing optional is spent */
 export function storageFloor(room: Room): number {
+    if (getOldStorage(room)) {
+        return OLD_STORAGE_FLOOR
+    }
     return STORAGE_FLOOR[room.controller?.level ?? 0] ?? 0
 }
 

@@ -49,6 +49,7 @@ import { Mine } from 'managers/mine-manager'
 import { SubscriptionEvent } from 'pub-sub/constants'
 import { destroyMovementStructures } from 'construction-movement'
 import { isBeingLooted } from 'loot'
+import { isStockToKeep } from 'old-storage'
 import { isControllerLinkNext } from 'managers/link-manager'
 import { publish } from 'pub-sub/pub-sub'
 import { savePacked } from 'plan-packing'
@@ -603,7 +604,8 @@ export function calculateBuildingDiff(
     existingMovement?: ConstructionMovement,
 ): ConstructionMovement {
     const diff = {} as ConstructionMovement
-    const builtStructures = getBuildableStructures(room)
+    // A new base lives off the storage another player left there, wherever it stands
+    const builtStructures = getBuildableStructures(room).filter((s) => !isStockToKeep(s))
     for (const builtStructure of builtStructures) {
         // Skip structures on map edges - they cannot be destroyed
         if (

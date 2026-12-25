@@ -50,8 +50,9 @@ import { checkRoads } from 'utils/road-graph'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
 import { profile, wrap } from 'utils/profiling'
 import { isBeingLooted } from 'loot'
+import { getOldStorage, isStockToKeep } from 'old-storage'
 import { isUnbuildableNextToExit } from 'stamps/exits'
-import { Position } from 'types'
+import { isObstacle, Position } from 'types'
 
 /** Maximum extensions to build early (enough for claiming) */
 const IMPORTANT_EXTENSION_MAX = 7 // this should let us get a claim going
@@ -173,10 +174,19 @@ export default class BuildManager {
             return this.ensureSpawnSite()
         }
 
+        this.removeUsedUpStorage()
         const nonWall = this.ensureNonWallSite()
         const wall = this.ensureWallSite()
 
         return nonWall || wall
+    }
+
+    /** Tears down the storage another player left here once it is used up, as ours needs its place */
+    private removeUsedUpStorage(): void {
+        const old = getOldStorage(this.room)
+        if (old && !isStockToKeep(old)) {
+            Logger.warning('removeUsedUpStorage:destroy', this.room.name, old.destroy())
+        }
     }
 
     /** Creates construction sites for mine rooms (containers and roads only) */
@@ -495,7 +505,7 @@ export default class BuildManager {
 
     /** Checks if a temporary storage container is needed (before RCL 4) */
     private canBuildVirtualStorageContainer(): boolean {
-        if ((this.room.controller?.level ?? 0) >= 4) {
+        if ((this.room.controller?.level ?? 0) >= 4 || getOldStorage(this.room)) {
             return false
         }
         const existingContainers = getContainers(this.room)
@@ -588,8 +598,11 @@ export default class BuildManager {
         return found.link.destroy() === OK
     }
 
-    /** Checks if more links can be built at current RCL */
+    /** Checks if more links can be built at current RCL. They only work with our own storage */
     private canBuildLinks = wrap(() => {
+        if (getOldStorage(this.room)) {
+            return false
+        }
         const links = getLinks(this.room)
         if (this.room.controller === undefined) {
             Logger.error('canBuildLinks:controller:error:no-controller', this.room.name)
@@ -609,7 +622,7 @@ export default class BuildManager {
         if (!this.room.controller || this.room.controller.level < MIN_STORAGE_LEVEL) {
             return false
         }
-        return !hasStorage(this.room)
+        return !hasStorage(this.room) && !getOldStorage(this.room)
     }, 'BuildManager:canBuildStorage')
 
     /** Checks if a non-wall construction site exists */
@@ -663,6 +676,10 @@ export default class BuildManager {
         // under it
         const sites = this.room.find(FIND_CONSTRUCTION_SITES)
         if (sites.some((site) => site.pos.isEqualTo(pos.x, pos.y))) {
+            return false
+        }
+        // Creeps need the tiles around it to get to the energy
+        if (isObstacle(type) && getOldStorage(this.room)?.pos.inRangeTo(pos.x, pos.y, 1)) {
             return false
         }
         if (pos.x > 1 && pos.x < 48 && pos.y > 1 && pos.y < 48) {

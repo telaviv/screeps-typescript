@@ -3,13 +3,9 @@ import * as Logger from 'utils/logger'
 import * as Logistics from './logistics'
 import { ResourceCreep, ResourceCreepMemory } from 'tasks/types'
 import { fromBodyPlan } from 'utils/parts'
-import {
-    MinePathEntry,
-    getConstructionFeatures,
-    getMinePaths,
-    getStationaryPointsMine,
-} from 'construction-features'
+import { MinePathEntry, getMinePaths, getStationaryPointsMine } from 'construction-features'
 import { getVirtualStorage } from '../utils/virtual-storage'
+import { getStoragePosition } from 'utils/storage-drop'
 import { hasNoEnergy } from 'utils/energy-harvesting'
 import { hasNoSpawns, getSpawns } from 'utils/room'
 import {
@@ -399,22 +395,13 @@ export class RemoteHaulerCreep {
                 virtualStorage.store.getFreeCapacity(RESOURCE_ENERGY),
             )
         }
-        const features = getConstructionFeatures(this.creep.room)
-        if (!features) {
-            Logger.error('remote-hauler:dropoff:no-features found in room', this.creep.room.name)
-            return
-        }
-        const featureStorage = features[STRUCTURE_STORAGE]
-        if (!featureStorage || featureStorage.length === 0) {
+        const storagePos = getStoragePosition(this.creep.room.name)
+        if (!storagePos) {
             Logger.error('remote-hauler:dropoff:no-storage found in room', this.creep.room.name)
             return
         }
-        const storagePos = featureStorage[0]
         if (!this.creep.pos.isNearTo(storagePos.x, storagePos.y)) {
-            moveWithinRoom(this.creep, {
-                pos: new RoomPosition(storagePos.x, storagePos.y, this.creep.room.name),
-                range: 1,
-            })
+            moveWithinRoom(this.creep, { pos: storagePos, range: 1 })
             return
         }
         const dropAmount = this.creep.store.getUsedCapacity(RESOURCE_ENERGY) - transferAmount

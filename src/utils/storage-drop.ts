@@ -1,9 +1,14 @@
 import * as Logger from 'utils/logger'
 import { getConstructionFeatures } from 'construction-features'
+import { getOldStorage } from 'old-storage'
 import { moveWithinRoom } from './travel'
 
-/** The planned storage tile of a room */
+/** The planned storage tile of a room, or where the storage another player left there stands */
 export function getStoragePosition(roomName: string): RoomPosition | null {
+    const old = getOldStorage(Game.rooms[roomName])
+    if (old) {
+        return old.pos
+    }
     const storage = getConstructionFeatures(roomName)?.[STRUCTURE_STORAGE]?.[0]
     return storage ? new RoomPosition(storage.x, storage.y, roomName) : null
 }

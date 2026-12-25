@@ -4,6 +4,7 @@ import {
     getConstructionFeaturesV3,
 } from 'construction-features'
 import { getContainers } from './room'
+import { getOldStorage } from 'old-storage'
 import * as TimeCache from './time-cache'
 
 /**
@@ -41,8 +42,15 @@ function getContainersToTearDown(roomName: string): StructureContainer[] {
     )
 }
 
-/** The storage, or the container standing in for it, on the planned storage tile */
+/**
+ * The storage, or the container standing in for it, on the planned storage tile. In a room with a
+ * storage another player left, that one, until it is used up.
+ */
 export function getVirtualStorage(roomName: string): StructureStorage | StructureContainer | null {
+    const old = getOldStorage(Game.rooms[roomName])
+    if (old) {
+        return old
+    }
     const features = getConstructionFeatures(roomName)
     if (!features || !features[STRUCTURE_STORAGE] || features[STRUCTURE_STORAGE].length === 0) {
         return null

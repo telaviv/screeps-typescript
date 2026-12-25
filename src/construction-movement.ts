@@ -1,6 +1,7 @@
 import * as Logger from 'utils/logger'
 import { getBuildableStructures, getBuildingAt, getObstacleAt } from 'utils/room'
 import { getConstructionFeaturesV3 } from 'construction-features'
+import { isStockToKeep } from 'old-storage'
 import { publish } from 'pub-sub/pub-sub'
 import { SubscriptionEvent } from 'pub-sub/constants'
 
@@ -77,7 +78,7 @@ export function destroyMovementStructures(room: Room): void {
             }
 
             const obstacle = getObstacleAt(room, x, y)
-            if (obstacle) {
+            if (obstacle && !isStockToKeep(obstacle)) {
                 if (obstacle.structureType === structureType) {
                     Logger.error(
                         'construction-movement:destroyMovementStructures:moveTo:mismatch',
@@ -112,6 +113,9 @@ export function destroyMovementStructures(room: Room): void {
         for (let i = moveFrom.length - 1; i >= 0; i--) {
             const { x, y } = moveFrom[i]
             const building = getBuildingAt(room, structureType as StructureConstant, x, y)
+            if (building && isStockToKeep(building)) {
+                continue
+            }
             if (building) {
                 if (isOwnedRoom) {
                     Logger.warning(

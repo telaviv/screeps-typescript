@@ -10,6 +10,7 @@ import { PARKING_RANGE, parkOffRoad } from 'utils/parking'
 import { Position } from 'types'
 import { calculateParts as calculateUpgraderParts } from 'roles/static-upgrader'
 import { findStorageOverflow } from 'utils/storage-drop'
+import { getOldStorage } from 'old-storage'
 import { fromBodyPlan } from 'utils/parts'
 import { getRoadGraph } from 'utils/road-graph'
 import { hasNoEnergy } from 'utils/energy-harvesting'
@@ -37,8 +38,14 @@ interface ControllerHaulerMemory extends ResourceCreepMemory {
 
 type FeedingStorage = StructureStorage | StructureContainer
 
-/** The roads from a room's storage to the container, or none while not all roads are built */
+/**
+ * The roads from a room's storage to the container, or none while not all roads are built. They
+ * start at our own storage, so there are none from one another player left.
+ */
 function getPath(roomName: string): Position[] {
+    if (getOldStorage(Game.rooms[roomName])) {
+        return []
+    }
     return getRoadGraph(roomName)?.controllerPath ?? []
 }
 

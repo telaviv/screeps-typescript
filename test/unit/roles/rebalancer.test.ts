@@ -54,6 +54,7 @@ describe('RebalancerCreep with a full storage', () => {
     beforeEach(() => {
         savedRoomPosition = (global as any).RoomPosition
         ;(global as any).RoomPosition = TestRoomPosition
+        ;(global as any).Game = { ...Game, rooms: {} }
         move = stub(Travel, 'moveWithinRoom').returns(OK)
         stubs = [
             stub(LinkManagerModule, 'isAtLinkedSource').returns(false),

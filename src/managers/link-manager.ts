@@ -1,4 +1,5 @@
 import * as Logger from 'utils/logger'
+import { getOldStorage } from 'old-storage'
 import { Position } from 'types'
 import { getCalculatedLinks } from 'construction-features'
 import { isAboveStorageFloor, isAboveStorageTarget } from 'storage-pacing'
@@ -129,8 +130,11 @@ export function isControllerLinkAllowed(room: Room): boolean {
     return getAllowedLinks(room).some((pos) => isControllerLink(room, pos))
 }
 
-/** Whether the controller's link is the one to build next */
+/** Whether the controller's link is the one to build next. No link is, until we have our own storage */
 export function isControllerLinkNext(room: Room): boolean {
+    if (getOldStorage(room)) {
+        return false
+    }
     const next = getNextLink(room)
     return next !== undefined && isControllerLink(room, next)
 }

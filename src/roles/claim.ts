@@ -8,6 +8,7 @@ import { clearConstructionSites } from 'utils/room'
 import { getNonObstacleNeighbors } from 'utils/room-position'
 import { fromBodyPlanSafe } from 'utils/parts'
 import { isOwnedStructure } from './attacker'
+import { isStockToKeep } from 'old-storage'
 import { wrap } from 'utils/profiling'
 
 const ROLE = 'claimer'
@@ -59,7 +60,7 @@ const roleClaimer = {
             Logger.info('claimer:room-is-mine', creep.name, targetRoom.name)
             clearConstructionSites(targetRoom)
             for (const structure of targetRoom.find(FIND_STRUCTURES)) {
-                if (!isOwnedStructure(structure) || !structure.my) {
+                if ((!isOwnedStructure(structure) || !structure.my) && !isStockToKeep(structure)) {
                     structure.destroy()
                 }
             }

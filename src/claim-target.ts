@@ -49,7 +49,7 @@ export function getClaimTargetProblem(target: string): string | null {
     if (getConstructionFeaturesV3(target)?.type !== 'base') {
         return 'our base does not fit in it'
     }
-    // The claimer destroys everything there that is not ours, and what is stored in it
+    // The claimer destroys everything there that is not ours, except a storage with something in it
     if (isBeingLooted(target)) {
         return 'we are still looting it'
     }
