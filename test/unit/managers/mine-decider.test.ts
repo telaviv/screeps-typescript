@@ -107,6 +107,27 @@ describe('MineDecider', () => {
         expect(base.memory.mines).to.deep.equal([{ name: 'W3N1' }])
     })
 
+    it('opens one although extra upgraders keep the base busy, but not the first one', () => {
+        const base = addBase('W2N1', 5, 0.75)
+        addMineRoom('W1N1')
+        base.memory.mines = [{ name: 'W1N1' }]
+        addMineRoom('W3N1')
+        const add = (role: string, parts: number) => {
+            const name = `${role}${Object.keys(g.Game.creeps).length}`
+            const memory = { role, home: 'W2N1', tasks: [] }
+            const body = Array(parts).fill({ type: WORK })
+            g.Game.creeps[name] = { name, memory, body, room: base }
+        }
+        add('static-upgrader', 20)
+        add('controller-hauler', 18)
+        decide().openMines()
+        expect(base.memory.mines).to.have.length(1)
+        add('static-upgrader', 20)
+        add('controller-hauler', 18)
+        decide().openMines()
+        expect(base.memory.mines).to.have.length(2)
+    })
+
     it('opens none that the energy haulers have no time for, however idle the spawns', () => {
         const base = addBase('W2N1', 7, 0.1, 0.75)
         addMineRoom('W1N1')

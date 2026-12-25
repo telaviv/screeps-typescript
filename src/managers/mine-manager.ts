@@ -33,7 +33,7 @@ import { RemoteHaulerMemory } from 'roles/remote-hauler'
 import { isLasting } from 'roles/harvester'
 import { DEFAULT_HAULER_ROUND_TRIP_TIME, haulerRoundTripTicks } from 'utils/mine-travel'
 import { estimateHaulerLoad, getHaulerLoad } from 'energy-hauler-control'
-import { getAllHarvesters, getCreeps, getLogisticsCreeps } from 'utils/creep'
+import { calculateBodyCost, getAllHarvesters, getCreeps, getLogisticsCreeps } from 'utils/creep'
 import { getNonObstacleNeighbors } from 'utils/room-position'
 import {
     findMyRooms,
@@ -894,6 +894,22 @@ function loadWithout(load: BaseLoad, base: Room, mines: ValuedMine[]): BaseLoad 
     }
 }
 
+/**
+ * What upgraders beyond the first take, and the haulers that feed them. A mine goes before those:
+ * they can still come once it is open, but it would never open if they kept the base busy.
+ */
+function getExtraUpgradingLoad(base: Room): BaseLoad {
+    const extra = ['static-upgrader', 'controller-hauler'].flatMap((role) =>
+        getCreeps(role, base).slice(1),
+    )
+    const bodies = extra.map(({ body }) => body.map(({ type }) => type))
+    const spawnTicks = sum(bodies.map((parts) => parts.length)) * CREEP_SPAWN_TIME
+    return {
+        spawns: spawnTicks / CREEP_LIFE_TIME / getSpawnManager(base).count(),
+        haulers: estimateHaulerLoad(base, sum(bodies.map(calculateBodyCost)) / CREEP_LIFE_TIME),
+    }
+}
+
 function isOverloaded({ spawns, haulers }: BaseLoad): boolean {
     return Math.max(spawns, haulers) > MAX_MINING_LOAD
 }
@@ -1129,12 +1145,20 @@ export class MineDecider {
         })
     }
 
-    /** How busy a base is, or undefined if it has mines and that was not measured yet */
+    /**
+     * How busy a base is without its extra upgraders, or undefined if it has mines and that was not
+     * measured yet
+     */
     private getLoad(base: Room): BaseLoad | undefined {
         const haulers = getHaulerLoad(base) ?? (base.memory.mines?.length ? undefined : 0)
-        return haulers === undefined
-            ? undefined
-            : { spawns: getSpawnManager(base).getLoad(), haulers }
+        if (haulers === undefined) {
+            return undefined
+        }
+        const extra = getExtraUpgradingLoad(base)
+        return {
+            spawns: getSpawnManager(base).getLoad() - extra.spawns,
+            haulers: haulers - extra.haulers,
+        }
     }
 
     /** The rooms a base could mine that nobody mines yet and that would be worth it */
