@@ -262,6 +262,15 @@ describe('looting', () => {
             expect(canLoot(home)).to.equal(false)
         })
 
+        it('goes before the mines only for loot next door', () => {
+            const distance = stub().returns(1)
+            ;(global as any).Game.map = { getRoomLinearDistance: distance }
+            expect(roleLooter.isBeforeMines(home)).to.equal(true)
+            expect(distance.lastCall.args).to.deep.equal(['W1N1', 'W2N1'])
+            distance.returns(2)
+            expect(roleLooter.isBeforeMines(home)).to.equal(false)
+        })
+
         it('has a MOVE for each CARRY', () => {
             const spawnCreep = spy()
             roleLooter.create({ room: home, spawnCreep } as any, 1300)

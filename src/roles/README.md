@@ -70,6 +70,7 @@ Key features:
 Key features:
 
 -   Sent while the base has a room to loot: `loot.declare('W1N1', 'W2N1', 'energy')`
+-   Spawned before the creeps for the base's mines if the room is next door, after them if not
 -   Takes energy first, then boosts, then the rest, from structures and ruins without a rampart
 -   Attackers and mine crews leave what holds loot standing until the haulers are done
 -   The base does not mine the room meanwhile, only defends it

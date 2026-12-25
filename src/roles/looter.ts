@@ -131,6 +131,14 @@ const roleLooter = {
         return canLoot(room) && getCreeps(ROLE, room).length < (room.memory.loot?.haulers ?? 0)
     },
 
+    /**
+     * Whether looters come before the creeps for the base's mines. From the room next door they bring
+     * more for the spawn time than a mine does, from further away less.
+     */
+    isBeforeMines({ name, memory }: Room): boolean {
+        return !!memory.loot && Game.map.getRoomLinearDistance(name, memory.loot.target) <= 1
+    },
+
     /** One MOVE for each CARRY, or for two on the roads of a mine */
     create(spawnManager: SpawnManager, capacity: number): number {
         const { room } = spawnManager

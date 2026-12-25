@@ -11,6 +11,7 @@ import RoleLogistics from '../../../src/roles/logistics'
 import { RoomManager } from '../../../src/managers/room-manager'
 import RoomQuery from '../../../src/spawn/room-query'
 import SourcesManager from '../../../src/managers/sources-manager'
+import roleHarvester from '../../../src/roles/harvester'
 import roleLooter from '../../../src/roles/looter'
 import { SpawnManager } from '../../../src/managers/spawn-manager'
 
@@ -19,6 +20,7 @@ import { SpawnManager } from '../../../src/managers/spawn-manager'
 describe('a base with a room to loot', () => {
     let create: SinonStub
     let needed: SinonStub
+    let beforeMines: SinonStub
     let mines: SinonStub
 
     beforeEach(() => {
@@ -60,6 +62,7 @@ describe('a base with a room to loot', () => {
         stub(strategyUtils, 'isLatentWorkerDue').returns(false)
         stub(RoleLogistics, 'createCreep').returns(OK)
         needed = stub(roleLooter, 'isNeeded').returns(true)
+        beforeMines = stub(roleLooter, 'isBeforeMines').returns(true)
         create = stub(roleLooter, 'create').returns(OK)
     })
 
@@ -88,6 +91,38 @@ describe('a base with a room to loot', () => {
             expect(create.calledOnce).to.equal(true)
             // Once for defenders both times, and then for the workers of the mines
             expect(mines.callCount).to.be.greaterThan(2 * looks)
+        })
+
+        it(`spawns them after those if the loot is further away (${name} strategy)`, () => {
+            beforeMines.returns(false)
+            const mine = {
+                name: 'W2N1',
+                room: undefined,
+                needsProtection: () => false,
+                isReservedByOther: () => false,
+                hasEnoughHarvesters: () => false,
+                needsReserverUrgently: () => false,
+                haulerShortfallRatio: () => 0,
+                needsAttention: stub().returns(true),
+                getNextHarvesterTarget: () => ({ source: 'source', pos: { x: 1, y: 1 } }),
+            }
+            mines.returns([mine])
+            const createHarvester = stub(roleHarvester, 'create').returns(OK)
+            const room: any = {
+                name: 'W1N1',
+                energyAvailable: 1300,
+                energyCapacityAvailable: 1300,
+                controller: { level: 4 },
+                memory: { loot: { target: 'W5N1' } },
+                find: () => [],
+            }
+            strategy({ room } as any)
+            expect(createHarvester.calledOnce).to.equal(true)
+            expect(create.called).to.equal(false)
+            mine.needsAttention.returns(false)
+            strategy({ room } as any)
+            expect(createHarvester.calledOnce).to.equal(true)
+            expect(create.calledOnce).to.equal(true)
         })
 
         it(`does not mine a room while it loots it, but defends it (${name} strategy)`, () => {

@@ -290,8 +290,8 @@ export const swarmStrategy = wrap((spawnManager: SpawnManager): void => {
         return
     }
 
-    // Loot is there for the taking: it brings more for the spawn time than a mine
-    if (roleLooter.isNeeded(room)) {
+    const isLooterNeeded = roleLooter.isNeeded(room)
+    if (isLooterNeeded && roleLooter.isBeforeMines(room)) {
         roleLooter.create(spawnManager, capacity)
         return
     }
@@ -300,6 +300,11 @@ export const swarmStrategy = wrap((spawnManager: SpawnManager): void => {
         if (createWorkersForMines(spawnManager, capacity, roomQuery)) {
             return
         }
+    }
+
+    if (isLooterNeeded) {
+        roleLooter.create(spawnManager, capacity)
+        return
     }
 
     if (createLatentSpawnWorkers(spawnManager, warDepartment) === OK) {
@@ -601,7 +606,8 @@ export const linkStrategy = wrap((spawnManager: SpawnManager): void => {
         }
     }
 
-    if (roleLooter.isNeeded(room)) {
+    const isLooterNeeded = roleLooter.isNeeded(room)
+    if (isLooterNeeded && roleLooter.isBeforeMines(room)) {
         roleLooter.create(spawnManager, capacity)
         return
     }
@@ -610,6 +616,11 @@ export const linkStrategy = wrap((spawnManager: SpawnManager): void => {
         if (createWorkersForMines(spawnManager, capacity, roomQuery)) {
             return
         }
+    }
+
+    if (isLooterNeeded) {
+        roleLooter.create(spawnManager, capacity)
+        return
     }
 
     if (createNeededMineralHarvester(spawnManager, capacity, roomQuery)) {
