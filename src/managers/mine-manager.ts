@@ -700,7 +700,10 @@ export class MineManager {
         return this.getMissingBuildParts() === 0
     }
 
-    /** How many more WORK parts should be building, based on how much is left to build */
+    /**
+     * How many more WORK parts should be building, based on how much is left to build. That counts all
+     * of the road still missing, as its construction sites are placed one at a time.
+     */
     public getMissingBuildParts(): number {
         if (!this.room) {
             return 0
@@ -711,11 +714,14 @@ export class MineManager {
         if (builders.length >= MAX_BUILDER_COUNT) {
             return 0
         }
-        const progressLeft = sum(
+        const siteWork = sum(
             getConstructionSites(this.room).map((site) => site.progressTotal - site.progress),
         )
+        const roadWork = BuildManager.allRoadsBuilt(this.room)
+            ? 0
+            : BuildManager.get(this.room)?.getMissingRoadWork() ?? 0
         const partsNeeded = Math.min(
-            Math.ceil(progressLeft / PROGRESS_PER_BUILD_PART),
+            Math.ceil((siteWork + roadWork) / PROGRESS_PER_BUILD_PART),
             MAX_BUILD_PARTS,
         )
         const parts = sum(builders.map((creep) => creep.getActiveBodyparts(WORK)))

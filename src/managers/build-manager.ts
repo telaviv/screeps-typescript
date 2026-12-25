@@ -131,6 +131,25 @@ export default class BuildManager {
         })
     }
 
+    /** Work it takes to build the planned roads that are missing and have no construction site yet */
+    getMissingRoadWork(): number {
+        return TimeCache.get(`build-manager:getMissingRoadWork:${this.room.name}`, () => {
+            const built = new Set(getRoads(this.room).map(({ pos }) => `${pos.x},${pos.y}`))
+            const terrain = this.room.getTerrain()
+            const missing = (this.constructionFeatures[STRUCTURE_ROAD] ?? []).filter(
+                (pos) =>
+                    !built.has(`${pos.x},${pos.y}`) &&
+                    !this.isUnderBuilding(pos) &&
+                    this.isBuildable(pos, STRUCTURE_ROAD),
+            )
+            return missing.reduce((work, { x, y }) => {
+                const isSwamp = terrain.get(x, y) === TERRAIN_MASK_SWAMP
+                const ratio = isSwamp ? CONSTRUCTION_COST_ROAD_SWAMP_RATIO : 1
+                return work + CONSTRUCTION_COST[STRUCTURE_ROAD] * ratio
+            }, 0)
+        })
+    }
+
     /** Removes enemy construction sites from the room */
     removeEnemyConstructionSites(): void {
         const sites = this.room.find(FIND_HOSTILE_CONSTRUCTION_SITES)

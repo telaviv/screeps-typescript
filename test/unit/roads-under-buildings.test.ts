@@ -168,6 +168,35 @@ describe('roads under buildings', () => {
             expect(allRoadsBuilt(otherRoads)).to.equal(false)
         })
 
+        it('adds up the work of the roads that are missing and have no site yet', () => {
+            const missing = (built: FakeStructure[], swamp: { x: number; y: number }[] = []) => {
+                TimeCache.clearAll()
+                structures = built
+                const room = makeRoom(built) as any
+                const find = room.find
+                room.find = (type: number, opts?: any) =>
+                    find(
+                        type,
+                        opts?.filter?.structureType && {
+                            filter: (s: FakeStructure) =>
+                                s.structureType === opts.filter.structureType,
+                        },
+                    )
+                const terrain = (x: number, y: number) =>
+                    swamp.some((p) => p.x === x && p.y === y) ? TERRAIN_MASK_SWAMP : 0
+                room.getTerrain = () => ({ get: terrain })
+                const manager = Object.create(BuildManager.prototype, {
+                    room: { value: room },
+                    constructionFeatures: { value: FEATURES },
+                }) as BuildManager
+                return manager.getMissingRoadWork()
+            }
+            expect(missing([...otherRoads, spawn])).to.equal(0)
+            expect(missing([...otherRoads.slice(2), spawn])).to.equal(600)
+            // A road takes five times the work on a swamp
+            expect(missing([...otherRoads.slice(2), spawn], [ROADS[0]])).to.equal(1800)
+        })
+
         it('looks at the roads only every few ticks, or when they are planned again', () => {
             const look = stub().returns(true)
             clearRoadGraph()

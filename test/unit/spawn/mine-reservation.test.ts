@@ -12,6 +12,7 @@ import * as warCreeps from '../../../src/spawn/strategy/create-war-creeps'
 import * as mineralManager from '../../../src/managers/mineral-manager'
 import * as roomUtils from '../../../src/utils/room'
 import * as virtualStorage from '../../../src/utils/virtual-storage'
+import BuildManager from '../../../src/managers/build-manager'
 import DefenseDepartment from '../../../src/defense-department'
 import MineralManager from '../../../src/managers/mineral-manager'
 import { MineManager } from '../../../src/managers/mine-manager'
@@ -371,6 +372,21 @@ describe('creeps for mines', () => {
         it('asks for a bigger crew when there is a lot to build', () => {
             sites = Array(50).fill(site(STRUCTURE_ROAD, 300))
             expect(manager().getMissingBuildParts()).to.equal(15)
+        })
+
+        it('counts the whole road that is missing, not just the tile being built', () => {
+            sites = [site(STRUCTURE_ROAD, 300)]
+            stub(BuildManager, 'allRoadsBuilt').returns(false)
+            const roadWork = stub().returns(11700)
+            stub(BuildManager, 'get').returns({ getMissingRoadWork: roadWork } as any)
+            expect(manager().getMissingBuildParts()).to.equal(12)
+            // Several builders share it
+            addCreep('logistics', { preference: PREFERENCE_WORKER, home: MINE }, { [WORK]: 9 })
+            nextTick()
+            expect(manager().getMissingBuildParts()).to.equal(3)
+            // And no more come as the road gets done
+            roadWork.returns(8700)
+            expect(manager().getMissingBuildParts()).to.equal(0)
         })
 
         it('sends haulers while only the container is missing', () => {
