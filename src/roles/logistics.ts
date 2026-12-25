@@ -33,6 +33,7 @@ import {
     hasNoSpawns,
     hasOwnFragileWall,
     isFragileWall,
+    isSiteComing,
 } from 'utils/room'
 import { hasNoEnergy, isFullOfEnergy } from 'utils/energy-harvesting'
 import {
@@ -448,6 +449,9 @@ class RoleLogistics {
                 }
                 stepAside(this.creep, { pos: target.pos, range: 3 })
             }
+        } else if (isSiteComing(room)) {
+            // One site is finished and the next shows up next tick: keep the energy for it
+            return
         } else if (isFullOfEnergy(this.creep)) {
             Logger.info(
                 'logistics:build:no-targets:calling-assignWorkerPreference',

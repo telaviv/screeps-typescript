@@ -34,6 +34,7 @@ import {
     isAtExtensionCap,
     isAtSpawnCap,
     isAtTowerCap,
+    isSiteComing,
     makeConstructionSite,
     makeSpawnConstructionSite,
 } from 'utils/room'
@@ -360,11 +361,12 @@ export default class BuildManager {
         return getConstructionSites(this.room).length > 0
     }
 
-    /** Checks if the room has non-wall construction sites */
+    /** Checks if the room has non-wall construction sites, or will have one next tick */
     @profile
     hasNonWallConstructionSites(): boolean {
-        return getConstructionSites(this.room).some(
-            (site) => site.structureType !== STRUCTURE_RAMPART,
+        return (
+            isSiteComing(this.room) ||
+            getConstructionSites(this.room).some((site) => site.structureType !== STRUCTURE_RAMPART)
         )
     }
 

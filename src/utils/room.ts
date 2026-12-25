@@ -538,6 +538,14 @@ export function getBuildingAt(
     return null
 }
 
+/** When each room last ordered a construction site, ramparts aside */
+const siteOrders = new Map<string, number>()
+
+/** Whether the room ordered a construction site this tick, ramparts aside: it is there next tick */
+export function isSiteComing(room: Room): boolean {
+    return siteOrders.get(room.name) === Game.time
+}
+
 export function makeConstructionSite(
     pos: RoomPosition,
     type: BuildableStructureConstant,
@@ -551,6 +559,8 @@ export function makeConstructionSite(
     const ret = room.createConstructionSite(pos, type)
     if (ret !== OK) {
         logConstructionFailure(pos, type, ret)
+    } else if (type !== STRUCTURE_RAMPART) {
+        siteOrders.set(room.name, Game.time)
     }
     return ret
 }
@@ -580,6 +590,8 @@ export function makeSpawnConstructionSite(pos: RoomPosition, name?: string): Scr
     const ret = room.createConstructionSite(pos.x, pos.y, STRUCTURE_SPAWN, name)
     if (ret !== OK) {
         Logger.warning('construction:spawn:failed', pos, STRUCTURE_SPAWN, ret, name)
+    } else {
+        siteOrders.set(room.name, Game.time)
     }
     return ret
 }
