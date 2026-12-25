@@ -73,6 +73,7 @@ describe('upgraders in rooms with links', () => {
         const roomWith = (found: {
             towers?: number
             sites?: number
+            siteType?: string
             fragile?: boolean
             stored?: number
         }) =>
@@ -82,7 +83,7 @@ describe('upgraders in rooms with links', () => {
                 storage: { store: { getUsedCapacity: () => found.stored ?? 60000 } },
                 find: (type: number, opts?: { filter: unknown }) => {
                     if (type === FIND_MY_CONSTRUCTION_SITES) {
-                        return Array(found.sites ?? 0).fill({})
+                        return Array(found.sites ?? 0).fill({ structureType: found.siteType })
                     }
                     if (typeof opts?.filter === 'function') {
                         // The fragile rampart check
@@ -98,6 +99,9 @@ describe('upgraders in rooms with links', () => {
 
         it('has some while there is something to build', () => {
             expect(hasGeneralWork(roomWith({ towers: 1, sites: 1 }))).to.equal(true)
+            // No worker builds ramparts
+            const ramparts = { towers: 1, sites: 2, siteType: STRUCTURE_RAMPART }
+            expect(hasGeneralWork(roomWith(ramparts))).to.equal(false)
         })
 
         it('leaves fragile ramparts to the mason, however little is stored', () => {

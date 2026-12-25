@@ -22,6 +22,9 @@ describe('a base with a container for its controller', () => {
     let spawned: string[]
     let extraNeeded: SinonStub
     let restricted: SinonStub
+    /** Without a tower the base always has work for a worker */
+    let towers: object[]
+    let sites: object[]
 
     const add = (name: string, memory: object, parts = 8) => {
         Game.creeps[name] = {
@@ -43,13 +46,20 @@ describe('a base with a container for its controller', () => {
             controller: { level: stored === undefined ? 3 : 4 },
             storage: stored && { store: { getUsedCapacity: () => stored } },
             memory: {},
-            find: () => [],
+            find: (type: number, opts?: { filter?: { structureType?: string } }) =>
+                type === FIND_MY_CONSTRUCTION_SITES
+                    ? sites
+                    : opts?.filter?.structureType === STRUCTURE_TOWER
+                    ? towers
+                    : [],
         }
         swarmStrategy({ room } as unknown as SpawnManager)
         return spawned
     }
 
     beforeEach(() => {
+        towers = []
+        sites = []
         ;(global as any).Game = {
             time: 100000,
             creeps: {},
@@ -112,6 +122,19 @@ describe('a base with a container for its controller', () => {
         expect(spawnNext()).to.deep.equal(['controller-hauler'])
         add('c2', { role: 'controller-hauler' })
         extraNeeded.returns(false)
+        expect(spawnNext()).to.deep.equal(['worker'])
+    })
+
+    it('spawns extra workers only while there is something to build', () => {
+        extraNeeded.returns(false)
+        towers = [{ structureType: STRUCTURE_TOWER }]
+        expect(spawnNext()).to.deep.equal([])
+        // However much is stored
+        expect(spawnNext(900000)).to.deep.equal([])
+        // The mason builds the ramparts
+        sites = [{ structureType: STRUCTURE_RAMPART }]
+        expect(spawnNext()).to.deep.equal([])
+        sites.push({ structureType: STRUCTURE_LAB })
         expect(spawnNext()).to.deep.equal(['worker'])
     })
 

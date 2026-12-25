@@ -342,13 +342,19 @@ export function countLasting(creeps: Creep[]): number {
 }
 
 /**
- * Whether a room has work that calls for a general worker: something to build. The mason sees
- * to the ramparts and towers do the other repairs, so a room with a tower and nothing to build
- * spares the spawn time. Latent workers still come when the room has
- * energy to spare.
+ * Whether a room has work that calls for a general worker: something to build. The mason builds and
+ * repairs the ramparts and towers do the other repairs, so a room with a tower and nothing else to
+ * build spares the spawn time.
  */
 export function hasGeneralWork(room: Room): boolean {
-    return getTowers(room).length === 0 || room.find(FIND_MY_CONSTRUCTION_SITES).length > 0
+    const sites = room.find(FIND_MY_CONSTRUCTION_SITES)
+    return (
+        getTowers(room).length === 0 ||
+        sites.some(
+            ({ structureType }) =>
+                structureType !== STRUCTURE_RAMPART && structureType !== STRUCTURE_WALL,
+        )
+    )
 }
 
 /**
@@ -976,13 +982,20 @@ export function shouldUseLowerMineCapacity(
 }
 
 /**
- * Whether a base has all the workers it needs as the static upgraders at the controller's container
- * do the upgrading. With more stored than its target it takes all the upgrading it can get.
+ * Whether a base needs no extra workers. With a static upgrader and nothing to build they would only
+ * upgrade, at about a third of what one does for the same spawn time, which mines can use better.
+ * What they would use is stored, and pays for the next static upgrader. While there is something to
+ * build, a base with a container for its controller has enough with a few, up to its storage target.
  */
 export function hasEnoughWorkers(room: Room): boolean {
+    if (roleStaticUpgrader.isNeeded(room)) {
+        return false
+    }
+    if (!hasGeneralWork(room)) {
+        return true
+    }
     return (
         getControllerContainer(room) !== null &&
-        !roleStaticUpgrader.isNeeded(room) &&
         !isAboveStorageTarget(room) &&
         new RoomQuery(room).getLogisticsCreepCount({ preference: PREFERENCE_WORKER }) >=
             MAX_WORKERS_WITH_CONTAINER
