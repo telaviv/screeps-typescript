@@ -23,11 +23,22 @@ export function setRoadGraph(roomName: string, graph: RoadGraph): void {
     roadGraphs.set(roomName, graph)
 }
 
+/** Whether the graphs were built since the code was loaded */
+let wereGraphsBuilt = false
+
+/** Returns true once after the code is loaded, when no room has its road graph yet */
+export function takeFirstGraphBuild(): boolean {
+    const isFirst = !wereGraphsBuilt
+    wereGraphsBuilt = true
+    return isFirst
+}
+
 /** Forgets a room's road graph and whether its roads are built, or those of every room */
 export function clearRoadGraph(roomName?: string): void {
     if (roomName === undefined) {
         roadGraphs.clear()
         roadChecks.clear()
+        wereGraphsBuilt = false
     } else {
         roadGraphs.delete(roomName)
         roadChecks.delete(roomName)

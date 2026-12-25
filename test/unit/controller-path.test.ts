@@ -3,7 +3,7 @@ import { restore, stub } from 'sinon'
 import { expect } from 'chai'
 
 import BuildManager from '../../src/managers/build-manager'
-import { updateRoadGraphs } from '../../src/surveyor'
+import { buildFirstRoadGraphs, updateRoadGraphs } from '../../src/surveyor'
 
 describe('the path of controller haulers', () => {
     const ROOM = 'W1N1'
@@ -11,6 +11,7 @@ describe('the path of controller haulers', () => {
     let allBuilt: boolean
 
     beforeEach(() => {
+        clearRoadGraph()
         allBuilt = true
         const room = { name: ROOM, find: () => [] }
         ;(global as any).Game = {
@@ -47,6 +48,23 @@ describe('the path of controller haulers', () => {
         updateRoadGraphs()
         expect(graph()?.controllerPath).to.deep.equal(roads)
         delete graph()?.controllerPath
+        updateRoadGraphs()
+        expect(graph()?.controllerPath).to.deep.equal(roads)
+    })
+
+    it('is there from the first tick after the code is loaded, and built only once', () => {
+        ;(global as any).Game.cpu.bucket = 5000
+        buildFirstRoadGraphs()
+        expect(graph()?.controllerPath).to.deep.equal(roads)
+        clearRoadGraph(ROOM)
+        buildFirstRoadGraphs()
+        expect(graph()).to.equal(undefined)
+    })
+
+    it('waits for the survey after a load with a low bucket', () => {
+        ;(global as any).Game.cpu.bucket = 1000
+        buildFirstRoadGraphs()
+        expect(graph()).to.equal(undefined)
         updateRoadGraphs()
         expect(graph()?.controllerPath).to.deep.equal(roads)
     })

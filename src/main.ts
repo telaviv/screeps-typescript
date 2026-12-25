@@ -29,7 +29,7 @@ import roleStaticLinkHauler, { StaticLinkHauler } from 'roles/static-link-hauler
 import roleStaticUpgrader, { StaticUpgrader } from 'roles/static-upgrader'
 import roleLooter, { Looter } from 'roles/looter'
 import roleWrecker, { Wrecker } from 'roles/wrecker'
-import survey, { isSurveyComplete, updateRoadGraphs } from './surveyor'
+import survey, { buildFirstRoadGraphs, isSurveyComplete } from './surveyor'
 import { ensureSafeMode } from './safe-mode'
 import {
     reportExpensiveTick,
@@ -416,9 +416,9 @@ const initialize = wrapAlways(() => {
         // One-time per global reset: MatrixCacheManager subscriptions are idempotent
         // and don't need to be re-registered each tick.
         MatrixCacheManager.addSubscriptions()
-        // Creeps follow the road graphs, which are not saved
-        updateRoadGraphs()
     }
+    // Creeps follow the road graphs, which are not saved
+    buildFirstRoadGraphs()
 
     clearCreepMemory()
     clearStaleRoomMemory()

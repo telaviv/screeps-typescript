@@ -33,6 +33,7 @@ import {
     getRoadGraph,
     isRoadGraphCurrent,
     setRoadGraph,
+    takeFirstGraphBuild,
 } from 'utils/road-graph'
 import {
     findSpawnlessRooms,
@@ -966,8 +967,8 @@ export function getRoadGraphObstacleKeys(room: Room | string): Set<string> {
  * graphs for rooms where roads are no longer all present (e.g. a road was destroyed).
  * Also rebuilds graphs when a building starts or stops covering a planned road, and adds the path
  * of the controller haulers to the graphs of bases.
- * Runs when the code is loaded and each survey tick, for all currently visible rooms that have
- * construction features.
+ * Runs when the code is loaded (see buildFirstRoadGraphs) and each survey tick, for all currently
+ * visible rooms that have construction features.
  */
 export const updateRoadGraphs = Profiling.wrap(() => {
     for (const room of Object.values(Game.rooms)) {
@@ -997,6 +998,17 @@ export const updateRoadGraphs = Profiling.wrap(() => {
         }
     }
 }, 'updateRoadGraphs')
+
+/**
+ * Builds the road graphs on the first tick after the code is loaded, so that creeps don't search
+ * for paths until the next survey tick. With a low bucket it is left to that survey: the first tick
+ * is expensive already.
+ */
+export function buildFirstRoadGraphs(): void {
+    if (takeFirstGraphBuild() && Game.cpu.bucket > MIN_SURVEY_CPU) {
+        updateRoadGraphs()
+    }
+}
 
 /**
  * Main survey function that runs all room analysis tasks.
