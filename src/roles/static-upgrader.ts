@@ -15,7 +15,12 @@ import { getUpgraderSpots } from 'utils/upgrader-spots'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
 import { hasNoEnergy } from 'utils/energy-harvesting'
 import { isBoosted } from 'utils/boosted-upgrader'
-import { canSpendSurplus, isAboveStorageTarget, isWorkTick, storageTarget } from 'storage-pacing'
+import {
+    forecastUpgradeEnergy,
+    isAboveStorageTarget,
+    isWorkTick,
+    storageTarget,
+} from 'storage-pacing'
 import { getCreeps, moveToStationaryPoint } from 'utils/creep'
 import { moveWithinRoom } from 'utils/travel'
 import { PRESPAWN_MARGIN } from 'roles/energy-hauler'
@@ -278,10 +283,10 @@ const EXTRA_UPGRADER_TARGETS = 2
  * - with a controller link one for each time the storage holds its target, as far as there are
  *   spots and the storage's link can feed them. At RCL 8 the controller takes no more than one
  *   gives it.
- * - with a container in the link's place two, while the room has energy to spare and the container
- *   does not run low with the upgraders there now, and one more once the storage holds twice its
- *   target. Before there is a storage, one more for each time the energy that piles up in its
- *   place decays as fast as an upgrader uses it.
+ * - with a container in the link's place two, and three once the storage holds twice its target. But
+ *   no more than the room is expected to have energy for as long as they live, and one while the
+ *   container runs low with those there now. Before there is a storage it is two, and one more for
+ *   each time the energy that piles up in its place decays as fast as an upgrader uses it.
  * - otherwise one
  */
 export function countWantedUpgraders(room: Room): number {
@@ -291,13 +296,21 @@ export function countWantedUpgraders(room: Room): number {
         const isFilled =
             store.getUsedCapacity(RESOURCE_ENERGY) >=
             store.getCapacity(RESOURCE_ENERGY) * MIN_SHARED_CONTAINER_FILL
-        if (!isFilled || !canSpendSurplus(room)) {
+        if (!isFilled) {
             return 1
         }
         const extra = room.storage
             ? Number(hasPlentyStored(room, room.storage))
             : countOverflowUpgraders(room)
-        return Math.min(getUpgraderSpots(room).length, CONTAINER_UPGRADERS + extra)
+        const affordable = room.storage
+            ? Math.floor(forecastUpgradeEnergy(room) / getUpgraderUse(room))
+            : Infinity
+        const wanted = Math.min(
+            getUpgraderSpots(room).length,
+            CONTAINER_UPGRADERS + extra,
+            affordable,
+        )
+        return Math.max(wanted, 1)
     }
     const links = getCalculatedLinks(room)
     if (

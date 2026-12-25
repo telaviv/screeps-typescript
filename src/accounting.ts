@@ -284,6 +284,15 @@ export function summarize(windows = ACCOUNTING_HISTORY): AccountingWindow {
     return summary
 }
 
+/** Average of one total a tick for a room, over the last finished window and the current one */
+export function recentPerTick(roomName: string, key: TotalsKey): number {
+    const { current, history } = getAccounting()
+    const windows = [...history.slice(-1), current]
+    const ticks = windows.reduce((all, window) => all + window.ticks, 0)
+    const total = windows.reduce((all, { rooms }) => all + (rooms[roomName]?.[key] ?? 0), 0)
+    return ticks > 0 ? total / ticks : 0
+}
+
 /** One line of the report: per-tick figures for a room or a group of rooms */
 export interface ReportRow {
     name: string

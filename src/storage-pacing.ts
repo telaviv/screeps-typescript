@@ -1,4 +1,5 @@
 import * as Logger from 'utils/logger'
+import { recentPerTick } from 'accounting'
 
 declare global {
     interface RoomMemory {
@@ -62,6 +63,20 @@ export function storageTrend(room: Room): number | null {
 /** Stored energy below which nothing optional is spent */
 export function storageFloor(room: Room): number {
     return STORAGE_FLOOR[room.controller?.level ?? 0] ?? 0
+}
+
+/**
+ * Energy a tick the room can put into upgrading for as long as a creep spawned now lives. A guess
+ * that goes on as now: what upgrading takes, plus what the storage gains or minus what it loses, and
+ * what it holds above the floor spread over that time. 0 while the trend is unknown.
+ */
+export function forecastUpgradeEnergy(room: Room): number {
+    const trend = storageTrend(room)
+    if (!room.storage || trend === null) {
+        return 0
+    }
+    const spare = room.storage.store.getUsedCapacity(RESOURCE_ENERGY) - storageFloor(room)
+    return recentPerTick(room.name, 'upgradeEnergy') + trend + spare / CREEP_LIFE_TIME
 }
 
 /** Whether the room's storage holds more than the floor, so it has energy for optional spending */

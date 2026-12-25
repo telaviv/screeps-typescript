@@ -276,13 +276,42 @@ describe('spots for several static upgraders', () => {
             expect(wanted()).to.equal(2)
         })
 
-        it('is two at a container that stays filled, with energy to spare', () => {
+        /** What the last 1,000 ticks were like: energy upgraded and gained in the storage, a tick */
+        const setPast = (upgraded: number, gained: number) => {
+            room.memory.storageSamples = [
+                [0, 0],
+                [1000, gained * 1000],
+            ]
+            const rooms = { W1N1: { upgradeEnergy: upgraded * 1000 } }
+            ;(global as any).Memory = {
+                accounting: { history: [], current: { start: 0, ticks: 1000, cpu: 0, rooms } },
+            }
+        }
+
+        it('is two at a container that can be fed for as long as they live', () => {
             link.structureType = STRUCTURE_CONTAINER
             link.store = { getUsedCapacity: () => 500, getCapacity: () => 2000 }
-            stored = 299999
+            // Two upgraders of 10 WORK use 20 a tick, or 30,000 over 1,500 ticks. The floor is 50,000
+            stored = 80000
+            setPast(0, 0)
             expect(wanted()).to.equal(2)
-            // Below the floor of 50,000 nothing optional is spent
-            stored = 49999
+            stored = 79999
+            expect(wanted()).to.equal(1)
+            // It need not be there yet, when the storage gains enough
+            stored = 50001
+            setPast(0, 20)
+            expect(wanted()).to.equal(2)
+            // Or when that goes into upgrading already
+            setPast(20, 0)
+            expect(wanted()).to.equal(2)
+            setPast(10, 0)
+            expect(wanted()).to.equal(1)
+            // Not when the storage loses it
+            stored = 80000
+            setPast(20, -21)
+            expect(wanted()).to.equal(1)
+            // Nor before there is a trend to go by
+            delete room.memory.storageSamples
             expect(wanted()).to.equal(1)
             // Before RCL 4 there is no storage to pace by
             delete room.storage
@@ -295,6 +324,7 @@ describe('spots for several static upgraders', () => {
             link.structureType = STRUCTURE_CONTAINER
             link.store = { getUsedCapacity: () => 500, getCapacity: () => 2000 }
             stored = 300000
+            setPast(0, 0)
             expect(wanted()).to.equal(3)
             // The haulers do not keep up with those there now
             link.store.getUsedCapacity = () => 499
