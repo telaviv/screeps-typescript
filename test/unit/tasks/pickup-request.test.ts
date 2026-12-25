@@ -54,6 +54,24 @@ describe('pickup makeRequest', () => {
         expect(creep.memory.tasks[0].resourceId).to.equal(larger)
     })
 
+    it('leaves a growing pile to the creep on its way, which takes all it has room for', () => {
+        const id = addPile(200)
+        const first = worker(350)
+        const second = worker(350)
+        ;(global as any).Game.creeps = { [first.name]: first, [second.name]: second }
+        expect(PickupTask.makeRequest(first as any)).to.equal(true)
+
+        // A harvester goes on adding to it while the first one walks
+        ;(global as any).Game.time += 10
+        piles[id].amount = 300
+        expect(PickupTask.makeRequest(second as any)).to.equal(false)
+
+        // What the first one has no room for is there for others
+        ;(global as any).Game.time += 11
+        piles[id].amount = 410
+        expect(PickupTask.makeRequest(second as any)).to.equal(true)
+    })
+
     it('leaves piles too small to be worth a trip', () => {
         addPile(40)
         const creep = worker(450)

@@ -99,25 +99,26 @@ export class PickupTarget {
         return Math.max(this.resource.amount - this.sumOfPickups(), 0)
     }
 
-    /** Creates a pickup task for the minimum of creep capacity and available resources */
+    /**
+     * Creates a pickup task that claims all the creep has room for, even if there is less now: a
+     * pickup takes all that fits, so what a harvester adds until then is gone too.
+     */
     public makeRequest(creep: Creep): PickupTask | null {
         const creepCapacity = creep.store.getFreeCapacity(this.resource.resourceType)
-        const resourcesAvailable = this.resourcesAvailable()
         if (creepCapacity <= 0) {
             throw new Error(
                 `creep ${creep.name} was trying to make pickup request: ${JSON.stringify(creep)}`,
             )
         }
-        if (resourcesAvailable <= 0) {
+        if (this.resourcesAvailable() <= 0) {
             return null
         }
-        const amountToPickup = Math.min(creepCapacity, resourcesAvailable)
         const task = {
             type: 'pickup' as const,
             id: autoIncrement().toString(),
             creep: creep.name,
             resourceId: this.resource.id,
-            amount: amountToPickup,
+            amount: creepCapacity,
             timestamp: Game.time,
             resourceType: this.resource.resourceType,
             complete: false,
