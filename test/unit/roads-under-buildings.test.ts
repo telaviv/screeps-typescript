@@ -16,6 +16,7 @@ import {
     isRoadGraphCurrent,
 } from '../../src/utils/road-graph'
 import * as TimeCache from '../../src/utils/time-cache'
+import { ticksToNextTurn } from '../../src/utils/stagger'
 
 /**
  * The base layout assumes the first spawn gets moved, so it plans a road where that spawn stands.
@@ -200,11 +201,18 @@ describe('roads under buildings', () => {
         it('looks at the roads only every few ticks, or when they are planned again', () => {
             const look = stub().returns(true)
             clearRoadGraph()
-            for (let i = 0; i < ROAD_CHECK_INTERVAL; i++) {
+            // The first look is needed right away, and the next one comes on the room's own tick
+            const ticks = ticksToNextTurn(ROOM, ROAD_CHECK_INTERVAL)
+            for (let i = 0; i < ticks; i++) {
                 expect(checkRoads(ROOM, look)).to.equal(true)
                 Game.time++
             }
             expect(look.callCount).to.equal(1)
+            for (let i = 0; i < ROAD_CHECK_INTERVAL; i++) {
+                expect(checkRoads(ROOM, look)).to.equal(true)
+                Game.time++
+            }
+            expect(look.callCount).to.equal(2)
             look.returns(false)
             expect(checkRoads(ROOM, look)).to.equal(false)
             clearRoadGraph(ROOM)

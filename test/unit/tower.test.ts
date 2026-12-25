@@ -4,6 +4,9 @@ import { SinonStub, restore, stub } from 'sinon'
 import * as constructionFeatures from '../../src/construction-features'
 import DefenseDepartment from '../../src/defense-department'
 import { runTower } from '../../src/tower'
+import { isTurn } from '../../src/utils/stagger'
+
+const ROOM = 'W57S41'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -13,7 +16,7 @@ describe('a tower', () => {
 
     const run = (energy: number) => {
         tower = {
-            room: { find: () => [] },
+            room: { name: ROOM, find: () => [] },
             store: { energy },
             pos: {
                 findClosestByRange: (type: number) =>
@@ -28,6 +31,8 @@ describe('a tower', () => {
     beforeEach(() => {
         hostile = null
         ;(global as any).Game = { time: 100, cpu: { getUsed: () => 0 } }
+        // The tick on which this room's towers look for repairs
+        while (!isTurn(ROOM, 5)) Game.time++
         stub(DefenseDepartment.prototype, 'hasOverwhelmingHealing').returns(false)
         stub(constructionFeatures, 'isMarkedForTeardown').returns(false)
     })

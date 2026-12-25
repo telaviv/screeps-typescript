@@ -211,6 +211,15 @@ Key features:
 -   Position hashing for maps
 -   String hashing functions
 
+#### stagger.ts
+
+**Purpose**: Spreads work that need not run every tick, so that rooms don't all do it at once.
+
+Key features:
+
+-   `isTurn(key, interval)`: Whether it is a room's own tick, once every `interval` ticks
+-   `ticksToNextTurn(key, interval)`: Ticks until that tick
+
 #### world.ts
 
 **Purpose**: World/map navigation utilities.

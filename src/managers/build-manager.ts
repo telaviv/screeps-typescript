@@ -47,6 +47,7 @@ import {
 } from 'managers/link-manager'
 import { canAffordControllerContainer } from 'utils/controller-container'
 import { checkRoads } from 'utils/road-graph'
+import { isTurn } from 'utils/stagger'
 import { getVirtualControllerLink } from 'utils/virtual-storage'
 import { profile, wrap } from 'utils/profiling'
 import { isBeingLooted } from 'loot'
@@ -833,13 +834,7 @@ export function addBuildSubscriptions(): void {
 export function shouldRunEnsureConstructionSites(room: Room): boolean {
     if (DIRTY_BUILD_ROOMS.has(room.name)) return true
     const spawns = room.find(FIND_MY_SPAWNS).sort((a, b) => a.name.localeCompare(b.name))
-    return isStaggerTick(spawns.length > 0 ? spawns[0].id : '')
-}
-
-/** Spreads work done every ENSURE_CONSTRUCTION_INTERVAL ticks: its tick depends on the key */
-function isStaggerTick(key: string): boolean {
-    const offset = key.split('').reduce((sum, c) => sum + c.charCodeAt(0), 0)
-    return (Game.time + offset) % ENSURE_CONSTRUCTION_INTERVAL === 0
+    return isTurn(spawns.length > 0 ? spawns[0].id : '', ENSURE_CONSTRUCTION_INTERVAL)
 }
 
 /** Mines that had a construction site the last time they were looked at */
@@ -854,7 +849,7 @@ export function shouldRunEnsureMineSites(room: Room): boolean {
         MINES_WITH_SITE.add(room.name)
         return false
     }
-    return MINES_WITH_SITE.delete(room.name) || isStaggerTick(room.name)
+    return MINES_WITH_SITE.delete(room.name) || isTurn(room.name, ENSURE_CONSTRUCTION_INTERVAL)
 }
 
 /** Clears the dirty flag for a room after ensureConstructionSites has run. */

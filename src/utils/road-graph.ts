@@ -2,6 +2,7 @@ import PriorityQueue from 'ts-priority-queue'
 
 import { ConstructionFeatures } from '../construction-features'
 import { wrap } from 'utils/profiling'
+import { ticksToNextTurn } from 'utils/stagger'
 import { Position, RoadGraph, RoadGraphNode, RoadGraphObstacleEntry } from 'types'
 
 function posKey(x: number, y: number): string {
@@ -34,21 +35,23 @@ export function clearRoadGraph(roomName?: string): void {
 }
 
 /**
- * Ticks between looks at whether a room's roads are all built. Looking at every road took 3.6 CPU a
- * tick over 43 rooms. A road that is gone only slows creeps down until it is noticed.
+ * Ticks between looks at whether a room's roads are all built, each room on its own tick. Looking
+ * at every road took 3.6 CPU a tick over 43 rooms. A road that is gone only slows creeps down until
+ * it is noticed.
  */
-export const ROAD_CHECK_INTERVAL = 10
+export const ROAD_CHECK_INTERVAL = 25
 
-const roadChecks = new Map<string, { time: number; built: boolean }>()
+const roadChecks = new Map<string, { until: number; built: boolean }>()
 
-/** Whether a room's roads are all built, as of the last look, at most ROAD_CHECK_INTERVAL ago */
+/** Whether a room's roads are all built, as of the last look, less than ROAD_CHECK_INTERVAL ago */
 export function checkRoads(roomName: string, look: () => boolean): boolean {
     const last = roadChecks.get(roomName)
-    if (last && Game.time - last.time < ROAD_CHECK_INTERVAL) {
+    if (last && Game.time < last.until) {
         return last.built
     }
     const built = look()
-    roadChecks.set(roomName, { time: Game.time, built })
+    const until = Game.time + ticksToNextTurn(roomName, ROAD_CHECK_INTERVAL)
+    roadChecks.set(roomName, { until, built })
     return built
 }
 

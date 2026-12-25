@@ -1,6 +1,7 @@
 import DefenseDepartment from 'defense-department'
 import { isMarkedForTeardown } from 'construction-features'
 import { getInjuredCreeps, isFragileWall, isTowerLow } from 'utils/room'
+import { isTurn } from 'utils/stagger'
 
 /** Interval in ticks between tower repair checks */
 const TOWER_CHECK_TIME = 5
@@ -27,7 +28,7 @@ function runTower(tower: StructureTower): void {
 
     // Priority 2: If overwhelming healing, focus on repairs instead of attacking
     if (hasOverwhelmingHealing) {
-        if (Game.time % TOWER_CHECK_TIME === 0) {
+        if (isTurn(room.name, TOWER_CHECK_TIME)) {
             // First priority: repair fragile walls
             const fragileWalls = room.find(FIND_STRUCTURES, {
                 filter: (s) => isFragileWall(s),
@@ -57,7 +58,7 @@ function runTower(tower: StructureTower): void {
     const closestHostile = tower.pos.findClosestByRange(FIND_HOSTILE_CREEPS)
     if (closestHostile) {
         tower.attack(closestHostile)
-    } else if (Game.time % TOWER_CHECK_TIME === 0 && !isTowerLow(tower)) {
+    } else if (isTurn(room.name, TOWER_CHECK_TIME) && !isTowerLow(tower)) {
         const closestDamagedStructure = tower.pos.findClosestByRange(FIND_STRUCTURES, {
             filter: isDamaged,
         })

@@ -54,6 +54,7 @@ import { runMarket } from 'managers/market-manager'
 import { World } from 'utils/world'
 import { assignMines } from 'managers/mine-manager'
 import { ensureSlidingWindow } from 'room-window'
+import { isTurn } from 'utils/stagger'
 import {
     addBuildSubscriptions,
     clearDirtyBuild,
@@ -213,6 +214,9 @@ export const clearStaleRoomMemory = wrap(() => {
     }
 }, 'main:clearStaleRoomMemory')
 
+/** Ticks between samples of the energy available in a room, each room on its own tick */
+const ENERGY_SAMPLE_INTERVAL = 11
+
 /**
  * Executes per-tick logic for an owned room.
  * Handles construction, link management, tower/spawn operations, and mine management.
@@ -256,7 +260,7 @@ const profiledScoutSubscriptions = wrap(
 
 function runMyRoomUnmeasured(room: Room): void {
     profiledRecordRoomStats(room)
-    if (Game.time % 11 === 0) {
+    if (isTurn(room.name, ENERGY_SAMPLE_INTERVAL)) {
         ensureSlidingWindow(room)
     }
     const buildManager = getBuildManager(room)
@@ -315,7 +319,7 @@ function runMineUnmeasured(mineName: string): void {
     if (!room) {
         return
     }
-    if (Game.time % 11 === 0) {
+    if (isTurn(room.name, ENERGY_SAMPLE_INTERVAL)) {
         ensureSlidingWindow(room)
     }
     const buildManager = getBuildManager(room)
