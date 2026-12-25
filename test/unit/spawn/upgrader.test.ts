@@ -92,7 +92,7 @@ describe('upgraders in rooms with links', () => {
                 },
             } as unknown as Room)
 
-        it('has none in a room with a tower and nothing to build or shore up', () => {
+        it('has none in a room with a tower and nothing to build', () => {
             expect(hasGeneralWork(roomWith({ towers: 1 }))).to.equal(false)
         })
 
@@ -100,10 +100,10 @@ describe('upgraders in rooms with links', () => {
             expect(hasGeneralWork(roomWith({ towers: 1, sites: 1 }))).to.equal(true)
         })
 
-        it('leaves fragile ramparts to the mason, unless the base cannot afford one', () => {
+        it('leaves fragile ramparts to the mason, however little is stored', () => {
             expect(hasGeneralWork(roomWith({ towers: 1, fragile: true }))).to.equal(false)
             const poor = roomWith({ towers: 1, fragile: true, stored: 40000 })
-            expect(hasGeneralWork(poor)).to.equal(true)
+            expect(hasGeneralWork(poor)).to.equal(false)
         })
 
         it('always has some without a tower to do the repairs', () => {

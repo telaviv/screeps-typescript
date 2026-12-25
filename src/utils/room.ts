@@ -33,6 +33,8 @@ export function getEnergyCapacityForRCL(rcl: number): number {
 }
 
 const STRONG_WALL_HITS = 100000000
+/** Below this a rampart is gone in under 1,700 ticks, as it loses 300 hits every 100 */
+const ENDANGERED_WALL_HITS = 5000
 const FRAGILE_WALL_HITS = [1, 1, 1000, 10000, 15000, 20000, 100000, 100000, 1000000]
 
 export function isAtExtensionCap(room: Room): boolean {
@@ -285,6 +287,14 @@ export function hasOwnWalls(room: Room): boolean {
 export function hasFragileWall(room: Room): boolean {
     const walls = room.find(FIND_STRUCTURES, {
         filter: (structure) => isFragileWall(structure),
+    })
+    return walls.length > 0
+}
+
+/** Whether a wall or rampart is about to decay away */
+export function hasEndangeredWall(room: Room): boolean {
+    const walls = room.find(FIND_STRUCTURES, {
+        filter: (structure) => structure.hits < ENDANGERED_WALL_HITS && isFragileWall(structure),
     })
     return walls.length > 0
 }

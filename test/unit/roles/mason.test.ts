@@ -46,13 +46,12 @@ describe('mason repairs', () => {
         expect(countRepairs(350000)).to.equal(16)
     })
 
-    it('repairs only some ticks while storage is low', () => {
-        expect(countRepairs(50000)).to.equal(16)
+    it('goes on doing so well below the storage floor', () => {
+        expect(countRepairs(5000)).to.equal(16)
     })
 
-    it('slows down further below half the storage floor', () => {
-        expect(countRepairs(25000)).to.equal(4)
-        expect(countRepairs(24999)).to.equal(1)
+    it('repairs only some ticks while storage is nearly empty', () => {
+        expect(countRepairs(4999)).to.equal(4)
     })
 
     it('repairs only some ticks without storage', () => {
@@ -65,8 +64,10 @@ describe('mason repair targets', () => {
     const repairedBy = (
         structures: { id: string; structureType: string; hits: number; hitsMax: number }[],
         repairTarget: string | null = null,
+        sites: { structureType: string; pos: object }[] = [],
     ) => {
         const repair: SinonStub = stub().returns(OK)
+        const build: SinonStub = stub().returns(OK)
         ;(global as any).Memory = { rooms: { [ROOM]: {} } }
         const room: any = {
             name: ROOM,
@@ -76,6 +77,12 @@ describe('mason repair targets', () => {
         }
         const objects = structures.map((s) => ({ ...s, pos: { x: 25, y: 25 }, room }))
         room.find = (type: number, opts?: { filter: any }) => {
+            if (type === FIND_MY_CONSTRUCTION_SITES) {
+                const matches = opts?.filter
+                return typeof matches === 'function'
+                    ? sites.filter(matches)
+                    : sites.filter((s) => !matches || s.structureType === matches.structureType)
+            }
             const all: any[] =
                 type === FIND_STRUCTURES || type === FIND_MY_STRUCTURES ? objects : []
             const filter = opts?.filter
@@ -96,6 +103,7 @@ describe('mason repair targets', () => {
             getActiveBodyparts: () => 9,
             say: stub(),
             repair,
+            build,
         }
         ;(global as any).Game = {
             time: 1,
@@ -104,7 +112,11 @@ describe('mason repair targets', () => {
             getObjectById: (id: string) => objects.find((o) => o.id === id) ?? null,
         }
         new MasonCreep(creep as any).run()
-        return { repaired: repair.firstCall?.args[0]?.id, target: creep.memory.repairTarget }
+        return {
+            repaired: repair.firstCall?.args[0]?.id,
+            target: creep.memory.repairTarget,
+            ...(build.called && { built: build.firstCall.args[0].structureType }),
+        }
     }
 
     const rampart = (hits: number) => ({
@@ -118,6 +130,18 @@ describe('mason repair targets', () => {
         structureType: STRUCTURE_CONTAINER,
         hits,
         hitsMax: 250000,
+    })
+
+    it('puts back a missing rampart before it strengthens the others', () => {
+        const site = { structureType: STRUCTURE_RAMPART, pos: { x: 25, y: 25 } }
+        const lab = { structureType: STRUCTURE_LAB, pos: { x: 25, y: 25 } }
+        expect(repairedBy([rampart(5000)], null, [lab, site]).built).to.equal(STRUCTURE_RAMPART)
+        // Those about to go come first, the new one among them, and it stays with that one
+        expect(repairedBy([rampart(9000), rampart(1)], null, [site]).repaired).to.equal('rampart1')
+        const kept = repairedBy([rampart(9000), rampart(4000)], 'rampart9000', [site])
+        expect(kept).to.deep.equal({ repaired: 'rampart9000', target: 'rampart9000' })
+        // The labs are not its to build
+        expect(repairedBy([rampart(5000)], null, [lab]).repaired).to.equal('rampart5000')
     })
 
     it('repairs a damaged container when no wall is fragile', () => {

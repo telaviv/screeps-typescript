@@ -41,9 +41,14 @@ describe('isMasonUrgent()', () => {
         expect(isMasonUrgent(roomWith([140000], [STRUCTURE_ROAD]))).to.equal(false)
     })
 
-    it('is not needed below the storage floor, however weak the ramparts are', () => {
-        const isNeeded = (stored: number | null, masons = 0) => {
-            const room: any = roomWith([1000])
+    it('is needed below the storage floor only until the ramparts reach the limit', () => {
+        const isNeeded = (
+            stored: number | null,
+            masons = 0,
+            hits = 100000,
+            sites: string[] = [STRUCTURE_LAB],
+        ) => {
+            const room: any = roomWith([140000, hits], sites)
             if (stored !== null) {
                 room.storage = { store: { getUsedCapacity: () => stored } }
             }
@@ -53,5 +58,9 @@ describe('isMasonUrgent()', () => {
         expect(isNeeded(50000)).to.equal(true)
         expect(isNeeded(null)).to.equal(true)
         expect(isNeeded(50000, 1)).to.equal(false)
+        // One is below the fragile limit, or is gone
+        expect(isNeeded(0, 0, 99999)).to.equal(true)
+        expect(isNeeded(0, 0, 100000, [STRUCTURE_RAMPART])).to.equal(true)
+        expect(isNeeded(0, 1, 99999)).to.equal(false)
     })
 })

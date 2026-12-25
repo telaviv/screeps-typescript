@@ -51,7 +51,6 @@ import {
     getMineral,
     getTowers,
     hasFragileWall,
-    hasOwnFragileWall,
     hasWallSite,
 } from 'utils/room'
 import { getStationaryPoints } from 'construction-features'
@@ -343,27 +342,25 @@ export function countLasting(creeps: Creep[]): number {
 }
 
 /**
- * Whether a room has work that calls for a general worker: something to build, or a rampart below
- * the fragile limit that no mason will see to (see needsMason). Towers do the other repairs, so a
- * room with one and no such work spares the spawn time. Latent workers still come when the room has
+ * Whether a room has work that calls for a general worker: something to build. The mason sees
+ * to the ramparts and towers do the other repairs, so a room with a tower and nothing to build
+ * spares the spawn time. Latent workers still come when the room has
  * energy to spare.
  */
 export function hasGeneralWork(room: Room): boolean {
-    return (
-        getTowers(room).length === 0 ||
-        room.find(FIND_MY_CONSTRUCTION_SITES).length > 0 ||
-        (isBelowStorageFloor(room) && hasOwnFragileWall(room))
-    )
+    return getTowers(room).length === 0 || room.find(FIND_MY_CONSTRUCTION_SITES).length > 0
 }
 
 /**
- * Whether the room needs a mason and can afford one. Below the storage floor it does without: its
- * general worker takes care of the ramparts below the fragile limit.
+ * Whether the room needs a mason and can afford one. Below the storage floor it only gets one while a
+ * rampart is missing or below the fragile limit. Both the floor and that limit rise with the
+ * controller level, so a base that just reached one keeps its mason until the ramparts catch up. The
+ * general worker can't be left with them, as it builds first, which then takes most of a day.
  */
 export function needsMason(room: Room, roomQuery: RoomQuery): boolean {
     return (
         roomQuery.getCreepCount('mason') < MASON_COUNT &&
-        !isBelowStorageFloor(room) &&
+        (!isBelowStorageFloor(room) || isMasonUrgent(room)) &&
         MasonCreep.shouldCreate(room)
     )
 }

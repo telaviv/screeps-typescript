@@ -8,6 +8,7 @@ import {
     getSpawnSites,
     getWallSites,
     getWeakestWall,
+    hasEndangeredWall,
     hasFragileWall,
     hasWallSite,
     hasWeakWall,
@@ -17,7 +18,6 @@ import { moveToRoom, moveToParkingSpot } from 'utils/travel'
 import { stepOffRoad } from 'utils/parking'
 import { profile, wrap } from 'utils/profiling'
 import { createCreepName } from 'utils/creep-name'
-import { getWorkInterval } from 'storage-pacing'
 import { fromBodyPlan } from 'utils/parts'
 import RoomQuery from 'spawn/room-query'
 import { recycle } from 'utils/creep'
@@ -27,8 +27,11 @@ const ROLE = 'mason'
 
 /** Modulo divisor for throttling repair actions based on WORK parts */
 const WORK_MODULO = 3
-/** Repairs are throttled to save energy while storage holds less than this */
-const LOW_STORAGE_ENERGY = 50000
+/**
+ * Repairs are throttled to save energy while storage holds less than this. Throttled repairs are
+ * less than what decays, so this is only for a base that has next to nothing left.
+ */
+const LOW_STORAGE_ENERGY = 5000
 
 /** Mason creep with typed memory */
 export interface Mason extends ResourceCreep {
@@ -112,16 +115,16 @@ export class MasonCreep {
             this.transferEnergy()
         } else if (this.hasSpawnSite()) {
             this.build(true)
-        } else if (
-            hasFragileWall(this.room) ||
-            this.repairTarget ||
-            EnergySinkManager.canRepairNonWalls(this.room)
-        ) {
+        } else if (this.repairTarget || hasEndangeredWall(this.room)) {
+            // What it just built is one of those
             this.repair()
         } else if (hasWallSite(this.room)) {
-            this.repairTarget = null
             this.build()
-        } else if (hasWeakWall(this.room)) {
+        } else if (
+            hasFragileWall(this.room) ||
+            EnergySinkManager.canRepairNonWalls(this.room) ||
+            hasWeakWall(this.room)
+        ) {
             this.repair()
         } else {
             recycle(this.creep)
@@ -191,8 +194,7 @@ export class MasonCreep {
     }
 
     /**
-     * Checks if the mason may repair now: every tick, or only some ticks when energy is low, and
-     * fewer still below half the storage floor
+     * Checks if the mason may repair now: every tick, or only some ticks when energy is very low
      */
     private isRepairTick(): boolean {
         const stored = this.room.storage?.store.getUsedCapacity(RESOURCE_ENERGY) ?? 0
@@ -200,7 +202,7 @@ export class MasonCreep {
             return true
         }
         const interval = Math.floor(this.creep.getActiveBodyparts(WORK) / WORK_MODULO) + 1
-        return Game.time % (interval * getWorkInterval(this.room)) === 0
+        return Game.time % interval === 0
     }
 
     /**
