@@ -279,7 +279,7 @@ export default class BuildManager {
         }
 
         if (this.canBuildSwampRoad()) {
-            return this.buildNextStructure(STRUCTURE_ROAD)
+            return this.buildNextSwampRoad()
         }
 
         if (this.removeLinkAheadOfTurn()) {
@@ -455,6 +455,16 @@ export default class BuildManager {
         return (
             makeConstructionSite(new RoomPosition(toBuild.x, toBuild.y, this.room.name), type) ===
             OK
+        )
+    }
+
+    /** Creates a construction site for the next road on swamp, past any plain ones in the plan */
+    private buildNextSwampRoad(): boolean {
+        const pos = this.getNextSwampRoad()
+        return (
+            pos !== undefined &&
+            makeConstructionSite(new RoomPosition(pos.x, pos.y, this.room.name), STRUCTURE_ROAD) ===
+                OK
         )
     }
 
@@ -654,11 +664,7 @@ export default class BuildManager {
 
     /** Checks if a swamp road needs to be built (prioritized over plain roads) */
     private canBuildSwampRoad = wrap((): boolean => {
-        const pos = this.getNextSwampRoad()
-        if (pos === undefined) {
-            return false
-        }
-        return this.room.getTerrain().get(pos.x, pos.y) === TERRAIN_MASK_SWAMP
+        return this.getNextSwampRoad() !== undefined
     }, 'BuildManager:canBuildSwampRoad')
 
     /** Checks if any road needs to be built */

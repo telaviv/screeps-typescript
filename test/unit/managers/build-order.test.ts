@@ -111,6 +111,50 @@ describe('build order of a grown base', () => {
         expect(place(7, 2, ['Extension'])).to.equal(STRUCTURE_EXTENSION)
     })
 
+    it('builds the roads on swamp first, wherever they are in the plan', () => {
+        const roadSite = stub(roomUtils, 'makeConstructionSite').returns(OK)
+        const isSwamp = (x: number) => x === 12 || x === 14
+        const built = new Set<number>()
+        class RoadPosition extends TestRoomPosition {
+            lookFor() {
+                return built.has(this.x) ? [{ structureType: STRUCTURE_ROAD }] : []
+            }
+        }
+        ;(global as any).RoomPosition = RoadPosition
+        const room = {
+            name: 'W1N1',
+            memory: {},
+            controller: { level: 2, my: true },
+            find: () =>
+                [...built].map((x) => ({ structureType: STRUCTURE_ROAD, pos: { x, y: 10 } })),
+            getTerrain: () => ({ get: (x: number) => (isSwamp(x) ? TERRAIN_MASK_SWAMP : 0) }),
+        }
+        ;(global as any).Game = { time: 1, rooms: { W1N1: room }, cpu: { getUsed: () => 0 } }
+        const road = [11, 12, 13, 14].map((x) => ({ x, y: 10 }))
+        const features = { type: 'base', features: { road } }
+
+        for (let i = 0; i < road.length; i++) {
+            clearAll()
+            const manager = new BuildManager(room as any, features as any) as any
+            for (const name of [
+                ...Object.getOwnPropertyNames(BuildManager.prototype),
+                ...Object.keys(manager),
+            ]) {
+                if (name.startsWith('canBuild') && !name.endsWith('Road')) {
+                    manager[name] = () => false
+                }
+            }
+            manager.hasNonWallSite = () => false
+            manager.removeLinkAheadOfTurn = () => false
+            manager.isBuildable = () => true
+            manager.isUnderBuilding = () => false
+            stub(manager, 'constructionFeatures').value({ road })
+            manager.ensureNonWallSite()
+            built.add(roadSite.lastCall.args[0].x)
+        }
+        expect([...built]).to.deep.equal([12, 14, 11, 13])
+    })
+
     for (const [labs, expected] of [
         [5, true],
         [6, false],
