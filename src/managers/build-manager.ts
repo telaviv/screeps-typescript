@@ -3,8 +3,6 @@ import pokemon from 'pokemon'
 
 import * as Logger from 'utils/logger'
 import * as TimeCache from 'utils/time-cache'
-import { SubscriptionEvent } from 'pub-sub/constants'
-import { subscribe } from 'pub-sub/pub-sub'
 import {
     ConstructionFeatures,
     ConstructionFeaturesV3Base,
@@ -811,28 +809,23 @@ export const getBuildManager = wrap((room: Room): BuildManager | null => {
     return BuildManager.get(room)
 }, 'getBuildManager')
 
-const DIRTY_BUILD_ROOMS = new Set<string>()
 const ENSURE_CONSTRUCTION_INTERVAL = 13
 
-/**
- * Registers pub-sub subscriptions for build events on all known rooms.
- * Safe to call every tick — the pub-sub system deduplicates by subscriber ID.
- */
-export function addBuildSubscriptions(): void {
-    for (const roomName of Object.keys(Memory.rooms)) {
-        subscribe(SubscriptionEvent.CONSTRUCTION_BUILD, roomName, 'build-manager', () => {
-            DIRTY_BUILD_ROOMS.add(roomName)
-        })
-    }
-}
+/** Bases that had a construction site, ramparts aside, the last time they were looked at */
+const BASES_WITH_SITE = new Set<string>()
 
 /**
- * Returns true if ensureConstructionSites should run for this room this tick.
- * Fires when the room is dirty (a build event was detected) or when the
- * spawn-ID-derived stagger tick aligns with Game.time.
+ * Whether to look for something to build in a base this tick: right after its construction site is
+ * finished, so that builders don't wait for the next one or walk off to upgrade, and otherwise once
+ * every ENSURE_CONSTRUCTION_INTERVAL ticks. Ramparts keep to that pace: they are finished in a
+ * tick, and new ones need masons to last.
  */
 export function shouldRunEnsureConstructionSites(room: Room): boolean {
-    if (DIRTY_BUILD_ROOMS.has(room.name)) return true
+    if (getConstructionSites(room).some((site) => site.structureType !== STRUCTURE_RAMPART)) {
+        BASES_WITH_SITE.add(room.name)
+    } else if (BASES_WITH_SITE.delete(room.name)) {
+        return true
+    }
     const spawns = room.find(FIND_MY_SPAWNS).sort((a, b) => a.name.localeCompare(b.name))
     return isTurn(spawns.length > 0 ? spawns[0].id : '', ENSURE_CONSTRUCTION_INTERVAL)
 }
@@ -850,9 +843,4 @@ export function shouldRunEnsureMineSites(room: Room): boolean {
         return false
     }
     return MINES_WITH_SITE.delete(room.name) || isTurn(room.name, ENSURE_CONSTRUCTION_INTERVAL)
-}
-
-/** Clears the dirty flag for a room after ensureConstructionSites has run. */
-export function clearDirtyBuild(roomName: string): void {
-    DIRTY_BUILD_ROOMS.delete(roomName)
 }

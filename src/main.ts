@@ -56,8 +56,6 @@ import { assignMines } from 'managers/mine-manager'
 import { ensureSlidingWindow } from 'room-window'
 import { isTurn } from 'utils/stagger'
 import {
-    addBuildSubscriptions,
-    clearDirtyBuild,
     getBuildManager,
     shouldRunEnsureConstructionSites,
     shouldRunEnsureMineSites,
@@ -274,7 +272,6 @@ function runMyRoomUnmeasured(room: Room): void {
     profiledUpdateBaseDefense(room)
     if (shouldRunEnsureConstructionSites(room)) {
         buildManager.ensureConstructionSites()
-        clearDirtyBuild(room.name)
     }
     profiledMovementEventLog(room)
     ensureSafeMode(room)
@@ -419,7 +416,6 @@ const initialize = wrapAlways(() => {
         // One-time per global reset: MatrixCacheManager subscriptions are idempotent
         // and don't need to be re-registered each tick.
         MatrixCacheManager.addSubscriptions()
-        addBuildSubscriptions()
         // Creeps follow the road graphs, which are not saved
         updateRoadGraphs()
     }
