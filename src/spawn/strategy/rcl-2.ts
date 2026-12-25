@@ -205,7 +205,10 @@ export const swarmStrategy = wrap((spawnManager: SpawnManager): void => {
         return
     }
 
-    if (roomQuery.getLogisticsCreepCount({ preference: PREFERENCE_WORKER }) < 1) {
+    if (
+        roomQuery.getLogisticsCreepCount({ preference: PREFERENCE_WORKER }) < 1 &&
+        hasGeneralWork(room)
+    ) {
         RoleLogistics.createCreep(spawnManager, PREFERENCE_WORKER, { capacity })
         return
     }

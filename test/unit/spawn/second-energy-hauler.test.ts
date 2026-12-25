@@ -78,6 +78,39 @@ describe('swarm strategy: the 2nd energy hauler', () => {
         expect(createWorker.called).to.equal(false)
     })
 
+    it('is followed by a worker only while there is something to build', () => {
+        const game = (global as any).Game
+        game.creeps.h2 = { ...game.creeps.h, name: 'h2' }
+        stub(roleStaticUpgrader, 'canCreate').returns(false)
+        const spawnNext = (sites: string[], towers = 1) => {
+            TimeCache.clearAll()
+            createWorker.resetHistory()
+            const structures = new Array(towers).fill({ structureType: STRUCTURE_TOWER, my: true })
+            const room = {
+                name: 'W1N1',
+                energyAvailable: 800,
+                energyCapacityAvailable: 800,
+                memory: {},
+                find: (type: number, opts?: { filter: { structureType: string } }) => {
+                    if (type === FIND_MY_CONSTRUCTION_SITES) {
+                        return sites.map((structureType) => ({ structureType }))
+                    }
+                    if (type !== FIND_MY_STRUCTURES) return []
+                    return structures.filter(
+                        (s) => !opts || s.structureType === opts.filter.structureType,
+                    )
+                },
+            }
+            ;(global as any).Memory.rooms.W1N1 = room.memory
+            swarmStrategy({ room } as unknown as SpawnManager)
+            return createWorker.args[0]?.[1]
+        }
+        expect(spawnNext([STRUCTURE_ROAD])).to.equal('worker')
+        expect(spawnNext([], 0)).to.equal('worker')
+        expect(spawnNext([])).to.equal('upgrading')
+        expect(spawnNext([STRUCTURE_RAMPART])).to.equal('upgrading')
+    })
+
     describe('in a base on links', () => {
         const runLinkStrategy = (secondHaulerTicks: number, canCreateUpgrader = false) => {
             const game = (global as any).Game
