@@ -1,11 +1,15 @@
-import { SinonStub, stub } from 'sinon'
+import { SinonStub, restore, stub } from 'sinon'
 import { expect } from 'chai'
 
+import * as virtualStorage from '../../../src/utils/virtual-storage'
 import { MasonCreep } from '../../../src/roles/mason'
 
 const ROOM = 'W57S37'
 
 describe('mason repairs', () => {
+    beforeEach(() => stub(virtualStorage, 'getStorageStructures').returns([]))
+    afterEach(() => restore())
+
     /** Runs a mason with 9 WORK parts for 16 ticks and returns how often it repaired */
     const countRepairs = (storedEnergy: number | null): number => {
         const repair: SinonStub = stub().returns(OK)
@@ -60,6 +64,9 @@ describe('mason repairs', () => {
 })
 
 describe('mason repair targets', () => {
+    beforeEach(() => stub(virtualStorage, 'getStorageStructures').returns([]))
+    afterEach(() => restore())
+
     /** Runs a mason once in an RCL 6 room, where a rampart below 100k hits is fragile */
     const repairedBy = (
         structures: { id: string; structureType: string; hits: number; hitsMax: number }[],

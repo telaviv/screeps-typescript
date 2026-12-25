@@ -1,23 +1,34 @@
 import { expect } from 'chai'
-import { restore, stub } from 'sinon'
+import { SinonStub, restore, stub } from 'sinon'
 
 import * as constructionFeatures from '../../../src/construction-features'
 import * as travel from '../../../src/utils/travel'
-import { findParkingSpot, parkOffRoad, stepOffRoad } from '../../../src/utils/parking'
+import * as virtualStorage from '../../../src/utils/virtual-storage'
+import {
+    clearSite,
+    findParkingSpot,
+    makeWay,
+    parkOffRoad,
+    stepAside,
+} from '../../../src/utils/parking'
 
 describe('parking idle creeps off the road', () => {
     let items: any[]
     let savedRoomPosition: unknown
+    let storages: SinonStub
 
     class TestRoomPosition {
         constructor(public x: number, public y: number, public roomName: string) {}
-        lookFor() {
+        lookFor(type: string) {
             return items
-                .filter((i) => i.type === LOOK_STRUCTURES && i.x === this.x && i.y === this.y)
-                .map((i) => i.structure)
+                .filter((i) => i.type === type && i.x === this.x && i.y === this.y)
+                .map((i) => i.structure ?? i.creep ?? i)
         }
-        getDirectionTo(_target: unknown): DirectionConstant {
-            return LEFT
+        inRangeTo(pos: TestRoomPosition, range: number) {
+            return Math.max(Math.abs(pos.x - this.x), Math.abs(pos.y - this.y)) <= range
+        }
+        getDirectionTo(target: { x: number }): DirectionConstant {
+            return target.x > this.x ? RIGHT : LEFT
         }
     }
 
@@ -54,6 +65,7 @@ describe('parking idle creeps off the road', () => {
         ;(global as any).Game = { time: 1, rooms: { W1N1: { name: 'W1N1', memory: {} } } }
         ;(global as any).Memory = { rooms: { W1N1: {} } }
         stub(constructionFeatures, 'getStationaryPointsBase').returns(null)
+        storages = stub(virtualStorage, 'getStorageStructures').returns([])
     })
 
     afterEach(() => {
@@ -162,12 +174,68 @@ describe('parking idle creeps off the road', () => {
         items = items.filter((i) => !(i.x === 24 && i.y === 25))
 
         const inRange = worker()
-        stepOffRoad(inRange, target(23))
+        stepAside(inRange, target(23))
         expect(inRange.move.calledOnceWith(LEFT)).to.equal(true)
 
         const outOfRange = worker()
-        stepOffRoad(outOfRange, target(28))
+        stepAside(outOfRange, target(28))
         expect(outOfRange.move.called).to.equal(false)
+    })
+
+    describe('next to the storage and on construction sites', () => {
+        /** A creep at 25,25 that can move */
+        const mover = () => ({ ...creep(), my: true, memory: {}, move: stub().returns(OK) })
+        const storageAt = (x: number, y: number) =>
+            storages.returns([{ pos: new TestRoomPosition(x, y, 'W1N1') }])
+        const site = (x: number, y: number) =>
+            ({
+                type: LOOK_CONSTRUCTION_SITES,
+                x,
+                y,
+                pos: new TestRoomPosition(x, y, 'W1N1'),
+            } as any)
+
+        beforeEach(() => {
+            items = []
+        })
+
+        it('takes a working creep away from the storage, for others to get to it', () => {
+            storageAt(24, 25)
+            const target = { pos: new TestRoomPosition(26, 25, 'W1N1') as any, range: 3 }
+            const spot = findParkingSpot(creep(), 1, target)
+            expect(spot!.x).to.equal(26)
+            const builder = mover()
+            stepAside(builder, target)
+            expect(builder.move.calledOnceWith(RIGHT)).to.equal(true)
+
+            storageAt(23, 25)
+            const farther = mover()
+            stepAside(farther, target)
+            expect(farther.move.called).to.equal(false)
+        })
+
+        it('takes a creep off the site a builder is refused at, once', () => {
+            const blocker = mover()
+            items = [site(25, 25), { type: LOOK_CREEPS, x: 25, y: 25, creep: blocker }]
+            expect(makeWay(blocker)).to.equal(false)
+
+            clearSite(site(25, 25))
+            expect(makeWay(blocker)).to.equal(true)
+            expect(blocker.move.calledOnce).to.equal(true)
+            expect(makeWay(blocker)).to.equal(false)
+        })
+
+        it('leaves a creep alone that is off the site by then, and those of others', () => {
+            const passing = mover()
+            items = [{ type: LOOK_CREEPS, x: 25, y: 25, creep: passing }]
+            clearSite(site(25, 25))
+            expect(makeWay(passing)).to.equal(false)
+            expect(passing.move.called).to.equal(false)
+
+            const stranger = { ...mover(), my: false, memory: undefined }
+            items = [{ type: LOOK_CREEPS, x: 25, y: 25, creep: stranger }]
+            clearSite(site(25, 25))
+        })
     })
 
     it('leaves a creep that is already off the road where it is', () => {

@@ -4,6 +4,7 @@ import * as energyTask from '../../../src/tasks/usage-utils'
 import * as creepUtils from '../../../src/utils/creep'
 import * as roomUtils from '../../../src/utils/room'
 import * as travel from '../../../src/utils/travel'
+import * as virtualStorage from '../../../src/utils/virtual-storage'
 import RoleLogistics, { calculateParts } from '../../../src/roles/logistics'
 import { LogisticsCreep, TASK_UPGRADING } from '../../../src/roles/logistics-constants'
 import EnergySinkManager from '../../../src/managers/energy-sink-manager'
@@ -41,7 +42,10 @@ describe('logistics', () => {
         let buildManager: { hasNonWallConstructionSites: SinonStub }
         let room: any
 
+        afterEach(() => restore())
+
         beforeEach(() => {
+            stub(virtualStorage, 'getStorageStructures').returns([])
             room = {
                 name: 'test',
                 controller: {

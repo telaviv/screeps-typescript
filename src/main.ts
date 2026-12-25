@@ -65,6 +65,7 @@ import {
 import { keepMemory, reuseMemory } from 'utils/memory-reuse'
 import { recordSpawnTick } from 'energy-hauler-control'
 import { evacuate } from 'evacuation'
+import { makeWay } from 'utils/parking'
 import { unpackPlans } from 'plan-packing'
 import { recordRebalancerTick } from 'rebalancer-control'
 import migrate from 'migrations'
@@ -345,7 +346,7 @@ const runCreep = wrapAlways((creepName: string) => {
 }, 'main:runCreep')
 
 function runCreepRole(creep: Creep): void {
-    if (evacuate(creep)) {
+    if (evacuate(creep) || makeWay(creep)) {
         return
     }
     const debugStart = Memory.creepRunDebugEnabled ? Game.cpu.getUsed() : 0

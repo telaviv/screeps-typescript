@@ -1,7 +1,7 @@
 import * as Logger from 'utils/logger'
 import { profile } from 'utils/profiling'
 import { moveToParkingSpot, moveWithinRoom } from 'utils/travel'
-import { stepOffRoad } from 'utils/parking'
+import { stepAside } from 'utils/parking'
 import { MatrixCacheManager } from 'matrix-cache'
 import { LogisticsCreep, LogisticsPreference, PREFERENCE_WORKER } from './logistics-constants'
 import { hasNoEnergy } from 'utils/energy-harvesting'
@@ -181,7 +181,7 @@ class RoleBaseRepairer {
         if (repairResult === ERR_NOT_IN_RANGE) {
             moveToParkingSpot(this.creep, { pos: structure.pos, range: 3 })
         } else if (repairResult === OK) {
-            stepOffRoad(this.creep, { pos: structure.pos, range: 3 })
+            stepAside(this.creep, { pos: structure.pos, range: 3 })
         } else {
             Logger.warning('base-repairer:repair:failure', this.creep.name, repairResult)
             this.creep.memory.currentTarget = undefined

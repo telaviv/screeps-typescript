@@ -3,7 +3,7 @@ import { restore, spy, stub } from 'sinon'
 
 import * as constructionFeatures from '../../../src/construction-features'
 import { MatrixCacheManager } from '../../../src/matrix-cache'
-import { stepOffRoad } from '../../../src/utils/parking'
+import { stepAside } from '../../../src/utils/parking'
 import {
     moveToParkingSpot,
     moveTowardMinePathAvoidingStuck,
@@ -271,7 +271,7 @@ describe('a gap one tile wide', () => {
     /** What a worker does each tick: build, or walk to where it can */
     const work = (creep: any) => {
         if (creep.pos.inRangeTo(site().pos, 3)) {
-            stepOffRoad(creep, site())
+            stepAside(creep, site())
         } else {
             moveToParkingSpot(creep, site())
         }

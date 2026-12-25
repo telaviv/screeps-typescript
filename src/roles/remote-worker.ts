@@ -13,6 +13,7 @@ import { addEnergyTask } from 'tasks/usage-utils'
 import { fromBodyPlan } from 'utils/parts'
 import { getConstructionSites, hasNoSpawns } from 'utils/room'
 import { hasNoEnergy, isFullOfEnergy } from 'utils/energy-harvesting'
+import { clearSite } from 'utils/parking'
 import { moveToRoom, moveTo } from 'utils/travel'
 import { profile, wrap } from 'utils/profiling'
 import { wander } from 'utils/creep'
@@ -280,6 +281,8 @@ class RemoteWorkerCreep {
             const err = this.creep.build(targets[0])
             if (err === ERR_NOT_IN_RANGE) {
                 moveTo(this.creep, { pos: targets[0].pos, range: 3 })
+            } else if (err === ERR_INVALID_TARGET) {
+                clearSite(targets[0])
             } else if (err !== OK) {
                 Logger.warning('remote-worker:build:failure', err, this.creep.name, targets[0].pos)
             }
